@@ -176,12 +176,12 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ## 10) Formal Verification (FV)
 
-Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the TLA+ sync model (#38) is still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the sync lock and recovery model `fv/tla/sync/` (#38) reproduces the #53 race as an expected violation and passes for the designed fix. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
 | 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
-| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | #38 |
+| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC (`fv/tla/sync/`, run by CI job `fv`) | done; the #53 race is an expected violation |
 | 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check, OpenAPI snapshot and Schemathesis run done |
 
 Invariants to keep true (the specs the FV checks encode):
