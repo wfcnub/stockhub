@@ -15,7 +15,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 | Path | What |
 |---|---|
 | `.env` | Real settings, mode 600, **not in git** (template: `deploy/.env.example`) |
-| `bin/` | `deploy.sh`, `backup.sh`, `sync.sh` (copies of `deploy/*.sh`) |
+| `bin/` | `deploy.sh`, `backup.sh`, `sync.sh`, `restore-test.sh` (copies of `deploy/*.sh`) |
 | `docker-compose.prod.yml`, `release.env` | Fetched per release by `deploy.sh`; `*.prev` kept for rollback |
 | `deployed-tag`, `pin` | State files |
 | `/var/backups/stockhub` | Nightly dumps (7 daily + 4 weekly) |
@@ -25,6 +25,8 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 - Copy `deploy/*.sh` to `/opt/stockhub/bin/`, `deploy/*.service` and `*.timer` to `/etc/systemd/system/`, create `/opt/stockhub/.env`.
 - Create `/var/backups/stockhub` and `/var/lib/stockhub` (both stockhub:stockhub, 750).
 - Enable `stockhub-backup.timer`, `stockhub-restore-test.timer` and `stockhub-sync.timer`. Enable `stockhub-deploy.timer` only after the first release tag's images exist.
+- Units run as `stockhub:stockhub` with `docker` as a supplementary group, so dumps and state files stay `stockhub:stockhub`.
+- Debian's default unit preset is "enable": add `/etc/systemd/system-preset/90-stockhub.preset` with `disable stockhub-*` so a later `systemctl preset-all` does not change which timers run.
 - Guest Proxmox firewall: inbound 3000 from the cloudflared CT and codenv only; SSH from codenv and the PVE host only.
 
 ## Requirements this puts on the app

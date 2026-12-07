@@ -6,5 +6,6 @@ Requires=docker.service
 [Service]
 Type=oneshot
 User=stockhub
-Group=docker
+Group=stockhub
+SupplementaryGroups=docker
 ExecStart=/opt/stockhub/bin/sync.sh

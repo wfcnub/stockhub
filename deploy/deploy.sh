@@ -30,10 +30,15 @@ current="$(cat "$DIR/deployed-tag" 2>/dev/null || true)"
 if [[ "$current" == "$version" ]]; then echo "already on $version"; exit 0; fi
 
 # Images are built by the release workflow after the tag is pushed: wait for both
+# Only a missing tag means "wait"; anything else (auth, network, registry error) fails the unit.
 for name in backend frontend; do
-  if ! docker manifest inspect "$IMAGE_PREFIX-$name:$version" >/dev/null 2>&1; then
-    echo "image $IMAGE_PREFIX-$name:$version not published yet; will retry"
-    exit 0
+  if ! out="$(docker manifest inspect "$IMAGE_PREFIX-$name:$version" 2>&1 >/dev/null)"; then
+    if grep -qiE 'no such manifest|manifest unknown|not found' <<<"$out"; then
+      echo "image $IMAGE_PREFIX-$name:$version not published yet; will retry"
+      exit 0
+    fi
+    echo "cannot check image $IMAGE_PREFIX-$name:$version: $out" >&2
+    exit 1
   fi
 done
 
