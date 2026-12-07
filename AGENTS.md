@@ -98,10 +98,11 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds or reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
 - Frontend (Node.js 24 from `frontend/.nvmrc`):
   - `cd frontend && npm ci && npm run dev`
-  - Gate (CI runs the same command): `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
+  - Gate (CI runs the same command): `cd frontend && npm run check` runs the API types drift check (`types:check`), lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
   - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
   - Browser tests (Playwright smoke over `/`, `/tickers`, `/tickers/[symbol]`, `/screener` in light and dark at 1440 and 390 wide, plus axe checks; CI job "Frontend (Playwright smoke and axe)") run against a production build and a mock API (`frontend/e2e/mock-api/server.mjs`, synthetic data): `cd frontend && npx playwright install chromium && npm run e2e:build && npm run e2e`. Chromium is not installed on the codenv host; there CI is the only place they run. Details: `frontend/e2e/README.md`.
   - Before/after screenshots for a UI PR: `npm run e2e:serve` and `npm run screenshots -- --out <dir>` (same pages, themes and widths every time); `frontend/e2e/README.md` shows how to serve the base branch for the "before" set. Do not rebuild this rig by hand.
+  - API types: `src/types/api.gen.ts` is generated from `backend/openapi.json` (`openapi-typescript`). After a backend API change run `cd backend && uv run python scripts/export_openapi.py`, then `cd frontend && npm run types:gen`, and commit both. `npm run types:check` fails when the committed file differs from the schema; it is the first step of `npm run check`, so the frontend CI job runs it. `src/types/index.ts` aliases the generated response types under the names components import (query-parameter types and option lists stay hand-written); `src/lib/api.ts` uses them. Chart rows carry dynamic `ma_<period>` keys (index signature), and the indicator routes answer 200 with data or `{ error }` (`IndicatorsResult`).
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
 - Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
@@ -171,7 +172,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 - Every bug fix and every new behavior comes with a test in the same PR.
 - Known bugs are pinned, not ignored: a test that asserts the correct behavior, marked `pytest.mark.xfail(strict=True, reason="#<issue>")` (frontend: `it.fails` with the issue number). When the bug is fixed the test passes, strict xfail fails CI, and the marker must be removed in the fixing PR.
 - Quant code (`divergence_detector.py`, `triangle_detector.py`, indicators) needs golden tests on hand-made series and property tests (Hypothesis) for the invariants in section 10.
-- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, #41); browser smoke and accessibility tests (Playwright and axe, #45); deploy smoke test (#47).
+- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, `backend/tests/test_schemathesis_api.py`: every operation against a seeded PostgreSQL, no 5xx and responses match the schema; findings that are not fixed yet are listed in its `KNOWN_FAILURES` with their issue and run as strict xfail, so remove an entry in the PR that fixes it); browser smoke and accessibility tests (Playwright and axe, #45); deploy smoke test (#47).
 
 ## 10) Formal Verification (FV)
 
@@ -181,7 +182,7 @@ Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and
 |---|---|---|---|
 | 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
 | 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC (`fv/tla/sync/`, run by CI job `fv`) | done; the #53 race is an expected violation |
-| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check and OpenAPI snapshot done; #41 |
+| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check, OpenAPI snapshot and Schemathesis run done |
 
 Invariants to keep true (the specs the FV checks encode):
 
