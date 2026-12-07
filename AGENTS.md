@@ -134,10 +134,13 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ### Frontend conventions
 
-- Colours: the brand green (`--primary`) is for controls only. Up/down, signals and percentage changes use `--positive`, `--negative` and `--signal-*`; charts read them through `frontend/src/lib/chartTheme.ts`. Numbers use one `id-ID` format and IDR market cap from `frontend/src/lib/format.ts`; do not format numbers per component.
-- shadcn/ui: the `shadcn` package is a devDependency; generated components live in `frontend/src/components/ui/`.
-- Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`.
-- Lightweight Charts: a chart-level `priceFormatter` overrides every price scale; set formatters per series or scale when they differ.
+- Colours: the brand green (`--primary`) is for controls only. Data uses `--positive`/`--negative` (up/down, % change), `--signal-confirmed`, `--signal-aggressive`, `--signal-pending` and `--ma-*`; no violet in signal colours. Chart-facing tokens are hex only, because `frontend/src/lib/chartTheme.ts` parses them and adds alpha with `withAlpha()`.
+- Numbers: one `id-ID` format (11.573,05) and IDR market cap, all from `frontend/src/lib/format.ts`. Never call `toLocaleString` or `toFixed` in components.
+- Tailwind 4 is CSS-first: configuration lives in `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant dark`); the PostCSS plugin is `@tailwindcss/postcss`; there is no Tailwind config file.
+- shadcn/ui: components live in `frontend/src/components/ui/`, added with `npx shadcn@latest add`. `shadcn` and `tw-animate-css` are devDependencies (only `globals.css` imports them, at build time). `cn` comes from `frontend/src/lib/utils.ts`.
+- After regenerating `frontend/src/hooks/use-mobile.ts`, restore its `useSyncExternalStore` version: the generated one calls setState in an effect, which the react-hooks lint rules reject under `--max-warnings 0`.
+- Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`. Components with a Tooltip need a `TooltipProvider` in tests. Radix Tabs activate on pointer down, so use `userEvent`, not `fireEvent.click`. Tests and scripts must not depend on the shell environment (`frontend/vitest.config.mts` blanks the API env vars).
+- Lightweight Charts: a chart-level `localization.priceFormatter` overrides every scale, including volume. Set `priceFormat` per series with `CHART_PRICE_FORMAT`, `CHART_DECIMAL_FORMAT` or `CHART_VOLUME_FORMAT` from `frontend/src/lib/format.ts`. Do not set `localization.locale`; it also translates the date axis.
 - The Next.js API proxy forwards only `GET` and `HEAD`; admin actions are disabled in the UI unless `NEXT_PUBLIC_ADMIN_ACTIONS` is set (see `API_CONTRACT.md`).
 
 ### Backend and data conventions
