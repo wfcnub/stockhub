@@ -34,7 +34,7 @@ scripts/check.sh test        # pytest only (starts the local PostgreSQL if TEST_
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run pytest                # tests
-uv run mypy app indicators   # type check (informational, not yet blocking)
+uv run mypy app indicators   # type check (blocking in scripts/check.sh and CI)
 ```
 
 From the repo root, `pre-commit install` (or `uv run --directory backend pre-commit install`)
@@ -68,7 +68,7 @@ scripts/local-pg.sh destroy        # delete everything
 
 ## API schema
 
-Every route has a Pydantic response model in `app/schemas/`. `openapi.json` is generated from the app and committed; the frontend types (#43) and Schemathesis (#41) read it. After a route or model change, run `uv run python scripts/export_openapi.py` and commit the result; `tests/test_openapi_snapshot.py` fails when it is stale.
+Every route has a Pydantic response model in `app/schemas/`. `openapi.json` is generated from the app and committed; the frontend types (`frontend/src/types/api.gen.ts`, `npm run types:check`) and Schemathesis (`tests/test_schemathesis_api.py`) read it. After a route or model change, run `uv run python scripts/export_openapi.py` and commit the result; `tests/test_openapi_snapshot.py` fails when it is stale.
 
 ## Detector tests
 
