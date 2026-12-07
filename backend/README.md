@@ -28,6 +28,9 @@ so the driver is always explicit.
 ## Quality gates
 
 ```bash
+scripts/check.sh             # the whole gate (what CI runs): ruff, format, mypy, pytest + PostgreSQL
+scripts/check.sh lint        # ruff, format, mypy only
+scripts/check.sh test        # pytest only (starts the local PostgreSQL if TEST_DATABASE_URL is unset)
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run pytest                # tests
@@ -62,6 +65,16 @@ scripts/local-pg.sh destroy        # delete everything
 - `TEST_DATABASE_URL` wins over `LOCAL_PG=1`. If the server was already running, pytest
   leaves it running.
 - Each test creates and drops its own scratch database, as in CI.
+
+## Detector tests
+
+`tests/test_divergence_*.py` and `tests/test_triangle_*.py` need no database. Golden tests use
+hand-built series (layout in `tests/detector_helpers.py`); Hypothesis property tests check the
+invariants in AGENTS.md section 10. Known bugs are strict xfails named after their issue (#50,
+#51, #52): fixing one makes its test pass, which fails the run until the marker is removed.
+`HYPOTHESIS_PROFILE=explore` runs 1000 random examples per property (about 40 s) instead of 40
+derandomized ones. A failing property prints the shrunk counterexample; paste it into a golden
+test before fixing the bug.
 
 ## Settings
 

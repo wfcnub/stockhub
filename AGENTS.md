@@ -14,7 +14,7 @@ Every fact has one home. CI fails when a home and the code disagree, so drift is
 | Contract and DB doc versions | title line of each doc and its changelog | `scripts/check_docs.py` (title equals newest changelog row; other docs link instead of restating) |
 | Repo paths named in README.md and AGENTS.md | the tree | `scripts/check_docs.py` (backticked paths must exist) |
 | "This change needs a doc change" | PR path rules | `scripts/check_docs.py --pr-base` plus `.github/pull_request_template.md` |
-| Quality gates | gate scripts (#36 backend, #42 frontend) | CI calls the same scripts agents run |
+| Quality gates | `backend/scripts/check.sh`, `npm run check` in `frontend/` | CI calls the same scripts agents run |
 | Quant and sync invariants | section 10 and the FV models (#38) | property tests, FV proofs and a source-hash manifest (#37, #38) |
 | Known bugs | GitHub issues (milestone M1) | `pytest.mark.xfail(strict=True, reason="#N")`: fixing the bug fails CI until the marker goes |
 
@@ -55,6 +55,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/lib/api.ts`: API client (contract-aligned). `frontend/src/types/index.ts`: request and response types (contract-aligned).
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
+  - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number formats). New logic of that kind goes there first.
 - `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
@@ -83,10 +84,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `cd backend && uv run alembic upgrade head` (PostgreSQL 18 only; `DATABASE_URL` required)
   - Local test PostgreSQL (user-space, no root, gitignored `backend/.local-pg/`): `cd backend && scripts/local-pg.sh setup`, then `LOCAL_PG=1 uv run pytest`; remove it with `scripts/local-pg.sh destroy`. `TEST_DATABASE_URL` takes precedence; CI uses its own PostgreSQL 18 service.
   - `cd backend && uv run uvicorn app.main:app --reload --port 8000`
-- Backend gates (CI runs the same; one gate script replaces this list with #36):
-  - `cd backend && uv run ruff check . && uv run ruff format --check .`
-  - `cd backend && uv run pytest`
-  - `cd backend && uv run mypy app indicators` (informational until #40 makes it blocking)
+- Backend gate (CI runs the same script): `cd backend && scripts/check.sh` runs `uv sync --frozen`, ruff check, ruff format --check, mypy and pytest. It uses `TEST_DATABASE_URL` if set, otherwise the local test PostgreSQL (set up on first use). Database tests that cannot run fail the gate instead of skipping (`REQUIRE_PG=1`; `CHECK_ALLOW_PG_SKIP=1` lifts it for a quick local run). `scripts/check.sh lint` and `scripts/check.sh test` run one half. mypy is informational until #40 (`MYPY_BLOCKING=1` makes it fail the gate). Run it before every backend PR and quote its last line (`GATE OK`) in the PR.
+  - Single tools while iterating: `uv run ruff check .`, `uv run pytest tests/test_x.py`, `uv run mypy app indicators`.
   - Indicator golden tests (`backend/tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
   - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`.
@@ -104,6 +103,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
 - Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
+- Required checks: branch protection lists only `ci-ok` (job in `.github/workflows/ci.yml`, passes when every job in its `needs` list succeeded) plus the Security workflow jobs. A new required CI job must be added to `ci-ok`'s `needs` in the same PR.
 
 ## 6) API and DB Alignment Rules
 
@@ -149,7 +149,9 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ### Backend and data conventions
 
-- yfinance: only `set_tz_cache_location` is public for cache placement; caches go to `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`). Yahoo returns empty data, not an error, for delisted or dropped symbols; the sync counts those as failed (`NoPriceDataError`).
+- yfinance 1.8: only `yf.set_tz_cache_location` is public for cache placement, and it sets the tz, cookie and ISIN caches; they go to `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`).
+- Yahoo returns an empty frame, not an exception, for delisted, dropped or suspended IDX symbols (it only logs "possibly delisted"); the sync counts those as failed (`NoPriceDataError`).
+- IDX symbols always need the `.JK` suffix: bare codes such as `META`, `POOL` and `TECH` are other companies on foreign markets.
 - Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
 - Today's bar is stored only after the IDX close (`SYNC_BAR_FINAL_AFTER`, default 17:00 WIB). The 17:00 figure is not yet checked against an official IDX source.
 - The worker CLI does not create the index row; create it first through `POST /indexes` or `POST /sync/init-index`.
@@ -195,6 +197,10 @@ Known findings (milestone M1; fix only in the assigned issue, pin with strict xf
 - #52 `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling.
 - #53 `data_sync.py`: prices commit before indicators; `backend/app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
 - #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
+
+These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_divergence_detector.py` (#50, #51) and `test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
+- A triangle line fitted in `breakout_relaxed` mode can report `touch_count` 1 (below `min_touches`): pinned by `test_known_relaxed_lines_keep_the_minimum_touches` (#71).
+- A confirmed regular divergence uses `p1.low` as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This matches the API contract, so it is pinned as behaviour, not a bug; whether it is the intended rule is a product question.
 
 ## 11) Agent Knowledge Hygiene
 

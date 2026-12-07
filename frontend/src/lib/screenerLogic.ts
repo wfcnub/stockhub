@@ -1,0 +1,581 @@
+import type { DivergenceConfigParams } from '@/lib/api';
+import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
+import type {
+  BreakoutDirection,
+  DivergenceScreenerItem,
+  DivergenceScreenerResponse,
+  TriangleConfigParams,
+  TriangleScreenerItem,
+  TriangleState,
+  TriangleType,
+} from '@/types';
+
+/**
+ * Pure screener logic: filter and URL parameter parsing, request parameter building, result
+ * normalisation, filtering, paging and summary counts. The screener page only wires it to state and
+ * rendering; screenerLogic.test.ts covers it.
+ */
+
+export type ScreenerMode = 'divergence' | 'triangle';
+
+export type SignalFilter = 'all' | 'regular' | 'hidden';
+export type StrategyFilter = 'all' | 'BULLISH_CONFIRMED' | 'BULLISH_AGGRESSIVE' | 'BULLISH_EMERGING';
+export type GradeFilter = 'all' | 'oversold' | 'neutral';
+
+export type TriangleTypeFilter = 'all' | TriangleType;
+export type TriangleStateFilter = 'all' | TriangleState;
+export type TriangleDirectionFilter = 'all' | BreakoutDirection;
+
+export type NormalizedSignalType = Exclude<SignalFilter, 'all'>;
+export type NormalizedStrategyType = Exclude<StrategyFilter, 'all'>;
+export type NormalizedGrade = 'oversold' | 'neutral';
+
+export const DEFAULT_ITEMS_PER_PAGE = 10;
+export const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
+
+// Contract allows 1-30 days for /screener/divergences and /screener/triangles.
+export const DEFAULT_LOOKBACK_DAYS = 7;
+export const LOOKBACK_DAYS_OPTIONS = [1, 3, 7, 14, 30] as const;
+
+export const DEFAULT_PIVOT_LEFT_WINDOW = 5;
+export const DEFAULT_CONFIRMED_RIGHT_MIN = 2;
+export const DEFAULT_CONFIRMED_RIGHT_MAX = 5;
+export const DEFAULT_AGGRESSIVE_RIGHT_MIN = 0;
+export const DEFAULT_AGGRESSIVE_RIGHT_MAX = 1;
+
+export const DEFAULT_TRIANGLE_LOOKBACK_BARS = 60;
+export const DEFAULT_TRIANGLE_PIVOT_LEFT = 3;
+export const DEFAULT_TRIANGLE_PIVOT_RIGHT = 1;
+export const DEFAULT_TRIANGLE_MIN_CONFIDENCE = 0;
+
+type DivergenceItemAliases = Partial<{
+  divergence_type: unknown;
+  logic_type: unknown;
+  signal_type: unknown;
+  strategy: unknown;
+  strategy_name: unknown;
+  strategyType: unknown;
+  grade_type: unknown;
+  signal_grade: unknown;
+}>;
+
+function normalizeToken(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  return normalized.length > 0 ? normalized : null;
+}
+
+function firstDefined(...values: unknown[]): unknown {
+  for (const value of values) {
+    if (value !== undefined && value !== null) {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+export function normalizeSignalType(value: unknown): NormalizedSignalType | null {
+  const normalized = normalizeToken(value);
+  if (!normalized) {
+    return null;
+  }
+
+  if (
+    normalized === 'regular' ||
+    normalized === 'regular_bullish' ||
+    normalized === 'bullish_regular' ||
+    normalized.includes('regular')
+  ) {
+    return 'regular';
+  }
+  if (
+    normalized === 'hidden' ||
+    normalized === 'hidden_bullish' ||
+    normalized === 'bullish_hidden' ||
+    normalized.includes('hidden')
+  ) {
+    return 'hidden';
+  }
+
+  return null;
+}
+
+export function normalizeGrade(value: unknown): NormalizedGrade | null {
+  const normalized = normalizeToken(value);
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized.includes('oversold')) {
+    return 'oversold';
+  }
+  if (normalized.includes('neutral')) {
+    return 'neutral';
+  }
+
+  return null;
+}
+
+export function normalizeStrategyType(value: unknown): NormalizedStrategyType | null {
+  const normalized = normalizeToken(value);
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized.includes('aggressive')) {
+    return 'BULLISH_AGGRESSIVE';
+  }
+  if (normalized.includes('emerging')) {
+    return 'BULLISH_EMERGING';
+  }
+  if (normalized.includes('confirmed')) {
+    return 'BULLISH_CONFIRMED';
+  }
+
+  return null;
+}
+
+export function toSignalFilter(value: string): SignalFilter {
+  if (value === 'regular' || value === 'hidden') {
+    return value;
+  }
+
+  return 'all';
+}
+
+export function toGradeFilter(value: string): GradeFilter {
+  if (value === 'oversold' || value === 'neutral') {
+    return value;
+  }
+
+  return 'all';
+}
+
+export function toStrategyFilter(value: string): StrategyFilter {
+  if (value === 'BULLISH_CONFIRMED' || value === 'BULLISH_AGGRESSIVE' || value === 'BULLISH_EMERGING') {
+    return value;
+  }
+
+  return 'all';
+}
+
+export function toMode(value: string | null): ScreenerMode {
+  return value === 'triangle' ? 'triangle' : 'divergence';
+}
+
+export function toTriangleTypeFilter(value: string | null): TriangleTypeFilter {
+  if (value === 'ascending' || value === 'descending' || value === 'symmetrical') {
+    return value;
+  }
+
+  return 'all';
+}
+
+export function toTriangleStateFilter(value: string | null): TriangleStateFilter {
+  if (value === 'potential' || value === 'breakout') {
+    return value;
+  }
+
+  return 'all';
+}
+
+export function toTriangleDirectionFilter(value: string | null): TriangleDirectionFilter {
+  if (value === 'bullish' || value === 'bearish') {
+    return value;
+  }
+
+  return 'all';
+}
+
+export function normalizeIndexCode(value: string): string {
+  return value.trim().toUpperCase();
+}
+
+export function resolveTriangleState(
+  includePotential: boolean,
+  includeBreakouts: boolean,
+  stateFilter: TriangleStateFilter,
+): TriangleStateFilter | null {
+  if (!includePotential && !includeBreakouts) {
+    return null;
+  }
+
+  if (includePotential && includeBreakouts) {
+    return stateFilter;
+  }
+
+  return includePotential ? 'potential' : 'breakout';
+}
+
+export function formatTimestamp(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleString('en-GB', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+  });
+}
+
+export function formatTriangleType(value: TriangleType): string {
+  if (value === 'ascending') {
+    return 'Ascending';
+  }
+  if (value === 'descending') {
+    return 'Descending';
+  }
+  return 'Symmetrical';
+}
+
+export function formatBreakoutDirection(value: BreakoutDirection | null): string {
+  if (!value) {
+    return '-';
+  }
+
+  return value === 'bullish' ? 'Bullish' : 'Bearish';
+}
+
+// Stable empty references so memoised values do not change identity on every render.
+export const EMPTY_DIVERGENCE_RESULTS: DivergenceScreenerItem[] = [];
+export const EMPTY_TRIANGLE_RESULTS: TriangleScreenerItem[] = [];
+
+export function normalizeDivergenceResults(response: DivergenceScreenerResponse): DivergenceScreenerItem[] {
+  return response.results.map((item) => {
+    const itemWithAliases = item as DivergenceScreenerItem & DivergenceItemAliases;
+    const signalType = normalizeSignalType(
+      firstDefined(
+        itemWithAliases.type,
+        itemWithAliases.divergence_type,
+        itemWithAliases.logic_type,
+        itemWithAliases.signal_type,
+      ),
+    );
+    const grade = normalizeGrade(
+      firstDefined(itemWithAliases.grade, itemWithAliases.grade_type, itemWithAliases.signal_grade),
+    );
+    const strategyType = normalizeStrategyType(
+      firstDefined(
+        itemWithAliases.strategy_type,
+        itemWithAliases.strategy,
+        itemWithAliases.strategy_name,
+        itemWithAliases.strategyType,
+      ),
+    );
+
+    const signalTimestamp =
+      typeof (item as { signal_timestamp?: unknown }).signal_timestamp === 'number'
+        ? Number((item as { signal_timestamp: number }).signal_timestamp)
+        : typeof item.confirmation_timestamp === 'number'
+          ? Number(item.confirmation_timestamp)
+          : Number(item.p2.timestamp);
+
+    const invalidationLevel =
+      typeof (item as { invalidation_level?: unknown }).invalidation_level === 'number'
+        ? Number((item as { invalidation_level: number }).invalidation_level)
+        : null;
+
+    const isInvalidated =
+      typeof (item as { is_invalidated?: unknown }).is_invalidated === 'boolean'
+        ? Boolean((item as { is_invalidated: boolean }).is_invalidated)
+        : false;
+
+    const inferredStrategyType =
+      strategyType ?? (invalidationLevel !== null ? 'BULLISH_AGGRESSIVE' : 'BULLISH_CONFIRMED');
+
+    const inferredGrade =
+      grade ?? (inferredStrategyType === 'BULLISH_AGGRESSIVE' && item.p2.rsi_14 <= 30 ? 'oversold' : 'neutral');
+
+    const actionHint =
+      typeof (item as { action?: unknown }).action === 'string'
+        ? String((item as { action: string }).action)
+        : inferredStrategyType === 'BULLISH_AGGRESSIVE'
+          ? 'Potential Bottom - Monitor for Open Entry.'
+          : 'Confirmed divergence setup';
+
+    return {
+      ...item,
+      type: signalType ?? 'regular',
+      strategy_type: inferredStrategyType,
+      grade: inferredGrade,
+      signal_timestamp: signalTimestamp,
+      invalidation_level: invalidationLevel,
+      is_invalidated: isInvalidated,
+      action: actionHint,
+    };
+  });
+}
+
+export interface DivergenceSettings {
+  pivotLeft: number;
+  confirmedMin: number;
+  confirmedMax: number;
+  aggressiveMin: number;
+  aggressiveMax: number;
+  includeInvalidated: boolean;
+}
+
+export interface TriangleFilters {
+  type: TriangleTypeFilter;
+  state: TriangleStateFilter;
+  direction: TriangleDirectionFilter;
+  minConfidence: number;
+  includePotential: boolean;
+  includeBreakouts: boolean;
+  lookbackBars: number;
+  pivotLeft: number;
+  pivotRight: number;
+  breakoutRelaxed: boolean;
+  indexCode: string;
+}
+
+export interface ScreenerUrlState {
+  mode: ScreenerMode;
+  itemsPerPage: number;
+  /** Zero-based; the URL carries it one-based. */
+  page: number;
+  lookbackDays: number;
+  divergence: DivergenceSettings;
+  triangle: TriangleFilters;
+}
+
+/** Reads the screener state from the URL, falling back to the defaults for anything missing or out of range. */
+export function parseScreenerUrlState(get: (key: string) => string | null): ScreenerUrlState {
+  const pageSizeValue = Number(get('page_size'));
+  const pageValue = Number(get('page'));
+  const lookbackDaysValue = Number(get('days'));
+
+  return {
+    mode: toMode(get('mode')),
+    itemsPerPage: ITEMS_PER_PAGE_OPTIONS.some((size) => size === pageSizeValue)
+      ? pageSizeValue
+      : DEFAULT_ITEMS_PER_PAGE,
+    page: Number.isInteger(pageValue) && pageValue > 0 ? pageValue - 1 : 0,
+    lookbackDays: LOOKBACK_DAYS_OPTIONS.some((option) => option === lookbackDaysValue)
+      ? lookbackDaysValue
+      : DEFAULT_LOOKBACK_DAYS,
+    divergence: {
+      pivotLeft: parseBoundedInteger(get('pivot_left'), DEFAULT_PIVOT_LEFT_WINDOW, 1, 20),
+      confirmedMin: parseBoundedInteger(get('conf_min'), DEFAULT_CONFIRMED_RIGHT_MIN, 0, 10),
+      confirmedMax: parseBoundedInteger(get('conf_max'), DEFAULT_CONFIRMED_RIGHT_MAX, 0, 10),
+      aggressiveMin: parseBoundedInteger(get('agg_min'), DEFAULT_AGGRESSIVE_RIGHT_MIN, 0, 10),
+      aggressiveMax: parseBoundedInteger(get('agg_max'), DEFAULT_AGGRESSIVE_RIGHT_MAX, 0, 10),
+      includeInvalidated: parseBooleanParam(get('audit'), false),
+    },
+    triangle: {
+      type: toTriangleTypeFilter(get('tri_type')),
+      state: toTriangleStateFilter(get('tri_state')),
+      direction: toTriangleDirectionFilter(get('tri_dir')),
+      minConfidence: parseBoundedInteger(get('tri_min_conf'), DEFAULT_TRIANGLE_MIN_CONFIDENCE, 0, 100),
+      includePotential: parseBooleanParam(get('tri_potential'), true),
+      includeBreakouts: parseBooleanParam(get('tri_breakout'), true),
+      lookbackBars: parseBoundedInteger(get('tri_lookback'), DEFAULT_TRIANGLE_LOOKBACK_BARS, 30, 180),
+      pivotLeft: parseBoundedInteger(get('tri_left'), DEFAULT_TRIANGLE_PIVOT_LEFT, 1, 10),
+      pivotRight: parseBoundedInteger(get('tri_right'), DEFAULT_TRIANGLE_PIVOT_RIGHT, 0, 10),
+      breakoutRelaxed: parseBooleanParam(get('tri_breakout_relaxed'), false),
+      indexCode: normalizeIndexCode(get('tri_index') || ''),
+    },
+  };
+}
+
+/** Adds the triangle filters that differ from their defaults to the parameters. */
+function appendTriangleParams(params: URLSearchParams, triangle: TriangleFilters): void {
+  if (triangle.type !== 'all') params.set('tri_type', triangle.type);
+  if (triangle.state !== 'all') params.set('tri_state', triangle.state);
+  if (triangle.direction !== 'all') params.set('tri_dir', triangle.direction);
+  if (triangle.minConfidence !== DEFAULT_TRIANGLE_MIN_CONFIDENCE) {
+    params.set('tri_min_conf', String(triangle.minConfidence));
+  }
+  if (!triangle.includePotential) params.set('tri_potential', '0');
+  if (!triangle.includeBreakouts) params.set('tri_breakout', '0');
+  if (triangle.lookbackBars !== DEFAULT_TRIANGLE_LOOKBACK_BARS) {
+    params.set('tri_lookback', String(triangle.lookbackBars));
+  }
+  if (triangle.pivotLeft !== DEFAULT_TRIANGLE_PIVOT_LEFT) params.set('tri_left', String(triangle.pivotLeft));
+  if (triangle.pivotRight !== DEFAULT_TRIANGLE_PIVOT_RIGHT) params.set('tri_right', String(triangle.pivotRight));
+  if (triangle.breakoutRelaxed) params.set('tri_breakout_relaxed', '1');
+
+  const indexCode = normalizeIndexCode(triangle.indexCode);
+  if (indexCode) params.set('tri_index', indexCode);
+}
+
+/** The screener URL parameters for a state: only values that differ from the defaults, only the active mode's. */
+export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchParams {
+  const params = new URLSearchParams();
+
+  if (state.mode === 'triangle') params.set('mode', 'triangle');
+  if (state.itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(state.itemsPerPage));
+  if (state.page > 0) params.set('page', String(state.page + 1));
+  if (state.lookbackDays !== DEFAULT_LOOKBACK_DAYS) params.set('days', String(state.lookbackDays));
+
+  if (state.mode === 'divergence') {
+    const { divergence } = state;
+    if (divergence.pivotLeft !== DEFAULT_PIVOT_LEFT_WINDOW) params.set('pivot_left', String(divergence.pivotLeft));
+    if (divergence.confirmedMin !== DEFAULT_CONFIRMED_RIGHT_MIN)
+      params.set('conf_min', String(divergence.confirmedMin));
+    if (divergence.confirmedMax !== DEFAULT_CONFIRMED_RIGHT_MAX)
+      params.set('conf_max', String(divergence.confirmedMax));
+    if (divergence.aggressiveMin !== DEFAULT_AGGRESSIVE_RIGHT_MIN) {
+      params.set('agg_min', String(divergence.aggressiveMin));
+    }
+    if (divergence.aggressiveMax !== DEFAULT_AGGRESSIVE_RIGHT_MAX) {
+      params.set('agg_max', String(divergence.aggressiveMax));
+    }
+    if (divergence.includeInvalidated) params.set('audit', '1');
+  } else {
+    appendTriangleParams(params, state.triangle);
+  }
+
+  return params;
+}
+
+/** The ticker page link from a triangle row; it carries the triangle filters so the chart shows the same patterns. */
+export function triangleTickerHref(symbol: string, triangle: TriangleFilters): string {
+  const params = new URLSearchParams();
+  params.set('mode', 'triangle');
+  appendTriangleParams(params, triangle);
+  return `/tickers/${symbol}?${params.toString()}`;
+}
+
+/** The API parameters for the triangle screener. */
+export function buildTriangleQueryParams(
+  triangle: TriangleFilters,
+  effectiveState: TriangleStateFilter | null,
+): TriangleConfigParams {
+  return {
+    lookback_bars: triangle.lookbackBars,
+    pivot_left_window: triangle.pivotLeft,
+    pivot_right_window: triangle.pivotRight,
+    breakout_relaxed: triangle.breakoutRelaxed,
+    triangle_types: triangle.type === 'all' ? undefined : [triangle.type],
+    direction: triangle.direction,
+    min_confidence: triangle.minConfidence,
+    state: effectiveState === null || effectiveState === 'all' ? undefined : effectiveState,
+    index_code: normalizeIndexCode(triangle.indexCode) || undefined,
+    limit: 500,
+  };
+}
+
+/** The API parameters for the divergence screener. */
+export function buildDivergenceQueryParams(settings: DivergenceSettings): DivergenceConfigParams {
+  return {
+    pivot_left_window: settings.pivotLeft,
+    confirmed_right_min: settings.confirmedMin,
+    confirmed_right_max: settings.confirmedMax,
+    aggressive_right_min: settings.aggressiveMin,
+    aggressive_right_max: settings.aggressiveMax,
+    include_invalidated: settings.includeInvalidated,
+  };
+}
+
+export interface DivergenceFilters {
+  strategy: StrategyFilter;
+  signal: SignalFilter;
+  grade: GradeFilter;
+}
+
+export function filterDivergenceResults(
+  items: DivergenceScreenerItem[],
+  filters: DivergenceFilters,
+): DivergenceScreenerItem[] {
+  return items.filter((item) => {
+    if (filters.strategy !== 'all' && normalizeStrategyType(item.strategy_type) !== filters.strategy) {
+      return false;
+    }
+
+    if (filters.signal !== 'all' && normalizeSignalType(item.type) !== filters.signal) {
+      return false;
+    }
+
+    if (filters.grade !== 'all' && normalizeGrade(item.grade) !== filters.grade) {
+      return false;
+    }
+
+    return true;
+  });
+}
+
+/** Client-side triangle filters; `effectiveState` null (neither potential nor breakout wanted) means no results. */
+export function filterTriangleResults(
+  items: TriangleScreenerItem[],
+  filters: { type: TriangleTypeFilter; direction: TriangleDirectionFilter; minConfidence: number },
+  effectiveState: TriangleStateFilter | null,
+): TriangleScreenerItem[] {
+  if (effectiveState === null) {
+    return [];
+  }
+
+  return items.filter((item) => {
+    if (filters.type !== 'all' && item.triangle_type !== filters.type) {
+      return false;
+    }
+
+    if (effectiveState !== 'all' && item.state !== effectiveState) {
+      return false;
+    }
+
+    if (filters.direction !== 'all') {
+      if (item.state !== 'breakout') {
+        return false;
+      }
+      if (item.breakout_direction !== filters.direction) {
+        return false;
+      }
+    }
+
+    return item.confidence_score >= filters.minConfidence;
+  });
+}
+
+export function paginate<T>(items: T[], page: number, itemsPerPage: number): T[] {
+  const start = page * itemsPerPage;
+  return items.slice(start, start + itemsPerPage);
+}
+
+/** The last valid zero-based page for a result count (0 when there are no results). */
+export function getMaxPage(count: number, itemsPerPage: number): number {
+  return Math.max(0, Math.ceil(count / itemsPerPage) - 1);
+}
+
+/** The one-based range shown under the table ("Showing 11 to 20 of 34"). */
+export function getVisibleRange(
+  count: number,
+  page: number,
+  itemsPerPage: number,
+): { totalPages: number; visibleStart: number; visibleEnd: number } {
+  return {
+    totalPages: Math.ceil(count / itemsPerPage),
+    visibleStart: count === 0 ? 0 : page * itemsPerPage + 1,
+    visibleEnd: Math.min((page + 1) * itemsPerPage, count),
+  };
+}
+
+export function summarizeDivergences(items: DivergenceScreenerItem[]) {
+  const count = (predicate: (item: DivergenceScreenerItem) => boolean) => items.filter(predicate).length;
+  return {
+    regular: count((item) => item.type === 'regular'),
+    hidden: count((item) => item.type === 'hidden'),
+    aggressive: count((item) => item.strategy_type === 'BULLISH_AGGRESSIVE'),
+    confirmed: count((item) => item.strategy_type === 'BULLISH_CONFIRMED'),
+    emerging: count((item) => item.strategy_type === 'BULLISH_EMERGING'),
+    invalidated: count((item) => item.is_invalidated === true),
+    oversold: count((item) => normalizeGrade(item.grade) === 'oversold'),
+  };
+}
+
+export function summarizeTriangles(items: TriangleScreenerItem[]) {
+  const count = (predicate: (item: TriangleScreenerItem) => boolean) => items.filter(predicate).length;
+  return {
+    potential: count((item) => item.state === 'potential'),
+    breakout: count((item) => item.state === 'breakout'),
+    bullish: count((item) => item.breakout_direction === 'bullish'),
+    bearish: count((item) => item.breakout_direction === 'bearish'),
+    highConfidence: count((item) => item.confidence_level === 'high'),
+  };
+}

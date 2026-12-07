@@ -54,36 +54,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Detect what exists yet
-        id: detect
-        run: |
-          echo "uv=$([ -f uv.lock ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "tests=$([ -d tests ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          [ -f uv.lock ] || echo "::notice::backend/uv.lock not found: backend checks are skipped until it is committed"
-          [ -d tests ] || echo "::notice::backend/tests not found: pytest is skipped"
       - name: Set up uv
-        if: steps.detect.outputs.uv == 'true'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - name: Install dependencies
-        if: steps.detect.outputs.uv == 'true'
-        run: uv sync --frozen
-      - name: Ruff lint
-        if: steps.detect.outputs.uv == 'true'
-        run: uv run ruff check .
-      - name: Ruff format check
-        if: steps.detect.outputs.uv == 'true'
-        run: uv run ruff format --check .
-      - name: Mypy (not blocking yet; make it required once it passes)
-        if: steps.detect.outputs.uv == 'true'
-        continue-on-error: true
-        run: uv run mypy app indicators
-      - name: Pytest
-        if: steps.detect.outputs.uv == 'true' && steps.detect.outputs.tests == 'true'
-        run: uv run pytest -q
+      # One script for agents and CI (ruff, ruff format, mypy, pytest with the PostgreSQL service
+      # above). A PostgreSQL that is missing fails the run instead of skipping the database tests.
+      - name: Backend gate
+        run: scripts/check.sh
 
   frontend:
     name: Frontend (lint, typecheck, build)
@@ -261,3 +241,21 @@ jobs:
       # (twice), deploy/sync.sh with a tiny run, backend /health, frontend / and the /api proxy
       - name: Run deploy/smoke.sh
         run: deploy/smoke.sh
+
+  # The one check name for branch protection: it passes only when every job it needs passed.
+  # Add each new required job of this workflow to `needs` (skipped or cancelled counts as a failure).
+  # Required jobs must therefore run on every PR: no path filters on them.
+  ci-ok:
+    name: ci-ok
+    if: ${{ always() }}
+    needs: [workflows, backend, frontend, docker, compose, docs, shellcheck, deploy-smoke]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if ! echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' >/dev/null; then
+            echo "::error::a required job did not succeed"; exit 1
+          fi

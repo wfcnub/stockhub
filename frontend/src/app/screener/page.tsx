@@ -22,401 +22,97 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
-import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
-import type { DivergenceConfigParams } from '@/lib/api';
+import {
+  DEFAULT_AGGRESSIVE_RIGHT_MAX,
+  DEFAULT_AGGRESSIVE_RIGHT_MIN,
+  DEFAULT_CONFIRMED_RIGHT_MAX,
+  DEFAULT_CONFIRMED_RIGHT_MIN,
+  DEFAULT_ITEMS_PER_PAGE,
+  DEFAULT_LOOKBACK_DAYS,
+  DEFAULT_PIVOT_LEFT_WINDOW,
+  DEFAULT_TRIANGLE_LOOKBACK_BARS,
+  DEFAULT_TRIANGLE_MIN_CONFIDENCE,
+  DEFAULT_TRIANGLE_PIVOT_LEFT,
+  DEFAULT_TRIANGLE_PIVOT_RIGHT,
+  EMPTY_DIVERGENCE_RESULTS,
+  EMPTY_TRIANGLE_RESULTS,
+  ITEMS_PER_PAGE_OPTIONS,
+  LOOKBACK_DAYS_OPTIONS,
+  buildDivergenceQueryParams,
+  buildScreenerSearchParams,
+  buildTriangleQueryParams,
+  filterDivergenceResults,
+  filterTriangleResults,
+  formatBreakoutDirection,
+  formatTimestamp,
+  formatTriangleType,
+  getMaxPage,
+  getVisibleRange,
+  normalizeDivergenceResults,
+  normalizeGrade,
+  paginate,
+  parseScreenerUrlState,
+  resolveTriangleState,
+  summarizeDivergences,
+  summarizeTriangles,
+  normalizeIndexCode,
+  toGradeFilter,
+  toSignalFilter,
+  toStrategyFilter,
+  toTriangleDirectionFilter,
+  toTriangleStateFilter,
+  toTriangleTypeFilter,
+  triangleTickerHref,
+} from '@/lib/screenerLogic';
 import type {
-  BreakoutDirection,
-  DivergenceScreenerItem,
-  DivergenceScreenerResponse,
-  TriangleConfigParams,
-  TriangleScreenerItem,
-  TriangleState,
-  TriangleType,
-} from '@/types';
+  GradeFilter,
+  ScreenerMode,
+  SignalFilter,
+  StrategyFilter,
+  TriangleDirectionFilter,
+  TriangleStateFilter,
+  TriangleTypeFilter,
+} from '@/lib/screenerLogic';
+import type { BreakoutDirection, DivergenceScreenerItem, TriangleScreenerItem } from '@/types';
 import { formatDecimal, formatNumber, formatPrice } from '@/lib/format';
-
-type ScreenerMode = 'divergence' | 'triangle';
-
-type SignalFilter = 'all' | 'regular' | 'hidden';
-type StrategyFilter = 'all' | 'BULLISH_CONFIRMED' | 'BULLISH_AGGRESSIVE' | 'BULLISH_EMERGING';
-type GradeFilter = 'all' | 'oversold' | 'neutral';
-
-type TriangleTypeFilter = 'all' | TriangleType;
-type TriangleStateFilter = 'all' | TriangleState;
-type TriangleDirectionFilter = 'all' | BreakoutDirection;
-
-type NormalizedSignalType = Exclude<SignalFilter, 'all'>;
-type NormalizedStrategyType = Exclude<StrategyFilter, 'all'>;
-type NormalizedGrade = 'oversold' | 'neutral';
-
-const DEFAULT_ITEMS_PER_PAGE = 10;
-const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
-
-// Contract allows 1-30 days for /screener/divergences and /screener/triangles.
-const DEFAULT_LOOKBACK_DAYS = 7;
-const LOOKBACK_DAYS_OPTIONS = [1, 3, 7, 14, 30] as const;
-
-const DEFAULT_PIVOT_LEFT_WINDOW = 5;
-const DEFAULT_CONFIRMED_RIGHT_MIN = 2;
-const DEFAULT_CONFIRMED_RIGHT_MAX = 5;
-const DEFAULT_AGGRESSIVE_RIGHT_MIN = 0;
-const DEFAULT_AGGRESSIVE_RIGHT_MAX = 1;
-
-const DEFAULT_TRIANGLE_LOOKBACK_BARS = 60;
-const DEFAULT_TRIANGLE_PIVOT_LEFT = 3;
-const DEFAULT_TRIANGLE_PIVOT_RIGHT = 1;
-const DEFAULT_TRIANGLE_MIN_CONFIDENCE = 0;
-
-type DivergenceItemAliases = Partial<{
-  divergence_type: unknown;
-  logic_type: unknown;
-  signal_type: unknown;
-  strategy: unknown;
-  strategy_name: unknown;
-  strategyType: unknown;
-  grade_type: unknown;
-  signal_grade: unknown;
-}>;
-
-function normalizeToken(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-
-  return normalized.length > 0 ? normalized : null;
-}
-
-function firstDefined(...values: unknown[]): unknown {
-  for (const value of values) {
-    if (value !== undefined && value !== null) {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-function normalizeSignalType(value: unknown): NormalizedSignalType | null {
-  const normalized = normalizeToken(value);
-  if (!normalized) {
-    return null;
-  }
-
-  if (
-    normalized === 'regular' ||
-    normalized === 'regular_bullish' ||
-    normalized === 'bullish_regular' ||
-    normalized.includes('regular')
-  ) {
-    return 'regular';
-  }
-  if (
-    normalized === 'hidden' ||
-    normalized === 'hidden_bullish' ||
-    normalized === 'bullish_hidden' ||
-    normalized.includes('hidden')
-  ) {
-    return 'hidden';
-  }
-
-  return null;
-}
-
-function normalizeGrade(value: unknown): NormalizedGrade | null {
-  const normalized = normalizeToken(value);
-  if (!normalized) {
-    return null;
-  }
-
-  if (normalized.includes('oversold')) {
-    return 'oversold';
-  }
-  if (normalized.includes('neutral')) {
-    return 'neutral';
-  }
-
-  return null;
-}
-
-function normalizeStrategyType(value: unknown): NormalizedStrategyType | null {
-  const normalized = normalizeToken(value);
-  if (!normalized) {
-    return null;
-  }
-
-  if (normalized.includes('aggressive')) {
-    return 'BULLISH_AGGRESSIVE';
-  }
-  if (normalized.includes('emerging')) {
-    return 'BULLISH_EMERGING';
-  }
-  if (normalized.includes('confirmed')) {
-    return 'BULLISH_CONFIRMED';
-  }
-
-  return null;
-}
-
-function toSignalFilter(value: string): SignalFilter {
-  if (value === 'regular' || value === 'hidden') {
-    return value;
-  }
-
-  return 'all';
-}
-
-function toGradeFilter(value: string): GradeFilter {
-  if (value === 'oversold' || value === 'neutral') {
-    return value;
-  }
-
-  return 'all';
-}
-
-function toStrategyFilter(value: string): StrategyFilter {
-  if (value === 'BULLISH_CONFIRMED' || value === 'BULLISH_AGGRESSIVE' || value === 'BULLISH_EMERGING') {
-    return value;
-  }
-
-  return 'all';
-}
-
-function toMode(value: string | null): ScreenerMode {
-  return value === 'triangle' ? 'triangle' : 'divergence';
-}
-
-function toTriangleTypeFilter(value: string | null): TriangleTypeFilter {
-  if (value === 'ascending' || value === 'descending' || value === 'symmetrical') {
-    return value;
-  }
-
-  return 'all';
-}
-
-function toTriangleStateFilter(value: string | null): TriangleStateFilter {
-  if (value === 'potential' || value === 'breakout') {
-    return value;
-  }
-
-  return 'all';
-}
-
-function toTriangleDirectionFilter(value: string | null): TriangleDirectionFilter {
-  if (value === 'bullish' || value === 'bearish') {
-    return value;
-  }
-
-  return 'all';
-}
-
-function normalizeIndexCode(value: string): string {
-  return value.trim().toUpperCase();
-}
-
-function resolveTriangleState(
-  includePotential: boolean,
-  includeBreakouts: boolean,
-  stateFilter: TriangleStateFilter,
-): TriangleStateFilter | null {
-  if (!includePotential && !includeBreakouts) {
-    return null;
-  }
-
-  if (includePotential && includeBreakouts) {
-    return stateFilter;
-  }
-
-  return includePotential ? 'potential' : 'breakout';
-}
-
-function formatTimestamp(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString('en-GB', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-  });
-}
-
-function formatTriangleType(value: TriangleType): string {
-  if (value === 'ascending') {
-    return 'Ascending';
-  }
-  if (value === 'descending') {
-    return 'Descending';
-  }
-  return 'Symmetrical';
-}
-
-function formatBreakoutDirection(value: BreakoutDirection | null): string {
-  if (!value) {
-    return '-';
-  }
-
-  return value === 'bullish' ? 'Bullish' : 'Bearish';
-}
-
-// Stable empty references so memoised values do not change identity on every render.
-const EMPTY_DIVERGENCE_RESULTS: DivergenceScreenerItem[] = [];
-const EMPTY_TRIANGLE_RESULTS: TriangleScreenerItem[] = [];
-
-function normalizeDivergenceResults(response: DivergenceScreenerResponse): DivergenceScreenerItem[] {
-  return response.results.map((item) => {
-    const itemWithAliases = item as DivergenceScreenerItem & DivergenceItemAliases;
-    const signalType = normalizeSignalType(
-      firstDefined(
-        itemWithAliases.type,
-        itemWithAliases.divergence_type,
-        itemWithAliases.logic_type,
-        itemWithAliases.signal_type,
-      ),
-    );
-    const grade = normalizeGrade(
-      firstDefined(itemWithAliases.grade, itemWithAliases.grade_type, itemWithAliases.signal_grade),
-    );
-    const strategyType = normalizeStrategyType(
-      firstDefined(
-        itemWithAliases.strategy_type,
-        itemWithAliases.strategy,
-        itemWithAliases.strategy_name,
-        itemWithAliases.strategyType,
-      ),
-    );
-
-    const signalTimestamp =
-      typeof (item as { signal_timestamp?: unknown }).signal_timestamp === 'number'
-        ? Number((item as { signal_timestamp: number }).signal_timestamp)
-        : typeof item.confirmation_timestamp === 'number'
-          ? Number(item.confirmation_timestamp)
-          : Number(item.p2.timestamp);
-
-    const invalidationLevel =
-      typeof (item as { invalidation_level?: unknown }).invalidation_level === 'number'
-        ? Number((item as { invalidation_level: number }).invalidation_level)
-        : null;
-
-    const isInvalidated =
-      typeof (item as { is_invalidated?: unknown }).is_invalidated === 'boolean'
-        ? Boolean((item as { is_invalidated: boolean }).is_invalidated)
-        : false;
-
-    const inferredStrategyType =
-      strategyType ?? (invalidationLevel !== null ? 'BULLISH_AGGRESSIVE' : 'BULLISH_CONFIRMED');
-
-    const inferredGrade =
-      grade ?? (inferredStrategyType === 'BULLISH_AGGRESSIVE' && item.p2.rsi_14 <= 30 ? 'oversold' : 'neutral');
-
-    const actionHint =
-      typeof (item as { action?: unknown }).action === 'string'
-        ? String((item as { action: string }).action)
-        : inferredStrategyType === 'BULLISH_AGGRESSIVE'
-          ? 'Potential Bottom - Monitor for Open Entry.'
-          : 'Confirmed divergence setup';
-
-    return {
-      ...item,
-      type: signalType ?? 'regular',
-      strategy_type: inferredStrategyType,
-      grade: inferredGrade,
-      signal_timestamp: signalTimestamp,
-      invalidation_level: invalidationLevel,
-      is_invalidated: isInvalidated,
-      action: actionHint,
-    };
-  });
-}
 
 function ScreenerContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const initialMode = toMode(searchParams.get('mode'));
-  const initialPageSizeValue = Number(searchParams.get('page_size'));
-  const initialItemsPerPage = ITEMS_PER_PAGE_OPTIONS.some((size) => size === initialPageSizeValue)
-    ? initialPageSizeValue
-    : DEFAULT_ITEMS_PER_PAGE;
-  const initialPageValue = Number(searchParams.get('page'));
-  const initialPage = Number.isInteger(initialPageValue) && initialPageValue > 0 ? initialPageValue - 1 : 0;
+  const initial = parseScreenerUrlState((key) => searchParams.get(key));
 
-  const initialLookbackDaysValue = Number(searchParams.get('days'));
-  const initialLookbackDays = LOOKBACK_DAYS_OPTIONS.some((option) => option === initialLookbackDaysValue)
-    ? initialLookbackDaysValue
-    : DEFAULT_LOOKBACK_DAYS;
-
-  const initialPivotLeft = parseBoundedInteger(searchParams.get('pivot_left'), DEFAULT_PIVOT_LEFT_WINDOW, 1, 20);
-  const initialConfirmedMin = parseBoundedInteger(searchParams.get('conf_min'), DEFAULT_CONFIRMED_RIGHT_MIN, 0, 10);
-  const initialConfirmedMax = parseBoundedInteger(searchParams.get('conf_max'), DEFAULT_CONFIRMED_RIGHT_MAX, 0, 10);
-  const initialAggressiveMin = parseBoundedInteger(searchParams.get('agg_min'), DEFAULT_AGGRESSIVE_RIGHT_MIN, 0, 10);
-  const initialAggressiveMax = parseBoundedInteger(searchParams.get('agg_max'), DEFAULT_AGGRESSIVE_RIGHT_MAX, 0, 10);
-  const initialAuditMode = parseBooleanParam(searchParams.get('audit'), false);
-
-  const initialTriangleTypeFilter = toTriangleTypeFilter(searchParams.get('tri_type'));
-  const initialTriangleStateFilter = toTriangleStateFilter(searchParams.get('tri_state'));
-  const initialTriangleDirectionFilter = toTriangleDirectionFilter(searchParams.get('tri_dir'));
-  const initialTriangleMinConfidence = parseBoundedInteger(
-    searchParams.get('tri_min_conf'),
-    DEFAULT_TRIANGLE_MIN_CONFIDENCE,
-    0,
-    100,
-  );
-  const initialTriangleIncludePotential = parseBooleanParam(searchParams.get('tri_potential'), true);
-  const initialTriangleIncludeBreakouts = parseBooleanParam(searchParams.get('tri_breakout'), true);
-  const initialTriangleLookbackBars = parseBoundedInteger(
-    searchParams.get('tri_lookback'),
-    DEFAULT_TRIANGLE_LOOKBACK_BARS,
-    30,
-    180,
-  );
-  const initialTrianglePivotLeft = parseBoundedInteger(
-    searchParams.get('tri_left'),
-    DEFAULT_TRIANGLE_PIVOT_LEFT,
-    1,
-    10,
-  );
-  const initialTrianglePivotRight = parseBoundedInteger(
-    searchParams.get('tri_right'),
-    DEFAULT_TRIANGLE_PIVOT_RIGHT,
-    0,
-    10,
-  );
-  const initialTriangleBreakoutRelaxed = parseBooleanParam(searchParams.get('tri_breakout_relaxed'), false);
-  const initialTriangleIndexCode = normalizeIndexCode(searchParams.get('tri_index') || '');
-
-  const [mode, setMode] = useState<ScreenerMode>(initialMode);
+  const [mode, setMode] = useState<ScreenerMode>(initial.mode);
 
   const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>('all');
   const [signalFilter, setSignalFilter] = useState<SignalFilter>('all');
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('all');
 
-  const [triangleTypeFilter, setTriangleTypeFilter] = useState<TriangleTypeFilter>(initialTriangleTypeFilter);
-  const [triangleStateFilter, setTriangleStateFilter] = useState<TriangleStateFilter>(initialTriangleStateFilter);
-  const [triangleDirectionFilter, setTriangleDirectionFilter] =
-    useState<TriangleDirectionFilter>(initialTriangleDirectionFilter);
-  const [triangleMinConfidence, setTriangleMinConfidence] = useState(initialTriangleMinConfidence);
+  const [triangleTypeFilter, setTriangleTypeFilter] = useState<TriangleTypeFilter>(initial.triangle.type);
+  const [triangleStateFilter, setTriangleStateFilter] = useState<TriangleStateFilter>(initial.triangle.state);
+  const [triangleDirectionFilter, setTriangleDirectionFilter] = useState<TriangleDirectionFilter>(
+    initial.triangle.direction,
+  );
+  const [triangleMinConfidence, setTriangleMinConfidence] = useState(initial.triangle.minConfidence);
 
-  const [itemsPerPage, setItemsPerPage] = useState(initialItemsPerPage);
-  const [page, setPage] = useState(initialPage);
+  const [itemsPerPage, setItemsPerPage] = useState(initial.itemsPerPage);
+  const [page, setPage] = useState(initial.page);
 
-  const [lookbackDays, setLookbackDays] = useState(initialLookbackDays);
-  const [pivotLeftWindow, setPivotLeftWindow] = useState(initialPivotLeft);
-  const [confirmedRightMin, setConfirmedRightMin] = useState(initialConfirmedMin);
-  const [confirmedRightMax, setConfirmedRightMax] = useState(initialConfirmedMax);
-  const [aggressiveRightMin, setAggressiveRightMin] = useState(initialAggressiveMin);
-  const [aggressiveRightMax, setAggressiveRightMax] = useState(initialAggressiveMax);
-  const [includeInvalidated, setIncludeInvalidated] = useState(initialAuditMode);
+  const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
+  const [pivotLeftWindow, setPivotLeftWindow] = useState(initial.divergence.pivotLeft);
+  const [confirmedRightMin, setConfirmedRightMin] = useState(initial.divergence.confirmedMin);
+  const [confirmedRightMax, setConfirmedRightMax] = useState(initial.divergence.confirmedMax);
+  const [aggressiveRightMin, setAggressiveRightMin] = useState(initial.divergence.aggressiveMin);
+  const [aggressiveRightMax, setAggressiveRightMax] = useState(initial.divergence.aggressiveMax);
+  const [includeInvalidated, setIncludeInvalidated] = useState(initial.divergence.includeInvalidated);
 
-  const [triangleIncludePotential, setTriangleIncludePotential] = useState(initialTriangleIncludePotential);
-  const [triangleIncludeBreakouts, setTriangleIncludeBreakouts] = useState(initialTriangleIncludeBreakouts);
-  const [triangleLookbackBars, setTriangleLookbackBars] = useState(initialTriangleLookbackBars);
-  const [trianglePivotLeftWindow, setTrianglePivotLeftWindow] = useState(initialTrianglePivotLeft);
-  const [trianglePivotRightWindow, setTrianglePivotRightWindow] = useState(initialTrianglePivotRight);
-  const [triangleBreakoutRelaxed, setTriangleBreakoutRelaxed] = useState(initialTriangleBreakoutRelaxed);
-  const [triangleIndexCode, setTriangleIndexCode] = useState(initialTriangleIndexCode);
+  const [triangleIncludePotential, setTriangleIncludePotential] = useState(initial.triangle.includePotential);
+  const [triangleIncludeBreakouts, setTriangleIncludeBreakouts] = useState(initial.triangle.includeBreakouts);
+  const [triangleLookbackBars, setTriangleLookbackBars] = useState(initial.triangle.lookbackBars);
+  const [trianglePivotLeftWindow, setTrianglePivotLeftWindow] = useState(initial.triangle.pivotLeft);
+  const [trianglePivotRightWindow, setTrianglePivotRightWindow] = useState(initial.triangle.pivotRight);
+  const [triangleBreakoutRelaxed, setTriangleBreakoutRelaxed] = useState(initial.triangle.breakoutRelaxed);
+  const [triangleIndexCode, setTriangleIndexCode] = useState(initial.triangle.indexCode);
 
   const effectiveTriangleState = useMemo(() => {
     return resolveTriangleState(triangleIncludePotential, triangleIncludeBreakouts, triangleStateFilter);
@@ -424,34 +120,19 @@ function ScreenerContent() {
 
   const buildTriangleTickerHref = useCallback(
     (symbol: string) => {
-      const params = new URLSearchParams();
-      params.set('mode', 'triangle');
-
-      if (triangleTypeFilter !== 'all') params.set('tri_type', triangleTypeFilter);
-      if (triangleStateFilter !== 'all') params.set('tri_state', triangleStateFilter);
-      if (triangleDirectionFilter !== 'all') params.set('tri_dir', triangleDirectionFilter);
-      if (triangleMinConfidence !== DEFAULT_TRIANGLE_MIN_CONFIDENCE) {
-        params.set('tri_min_conf', String(triangleMinConfidence));
-      }
-      if (!triangleIncludePotential) params.set('tri_potential', '0');
-      if (!triangleIncludeBreakouts) params.set('tri_breakout', '0');
-      if (triangleLookbackBars !== DEFAULT_TRIANGLE_LOOKBACK_BARS) {
-        params.set('tri_lookback', String(triangleLookbackBars));
-      }
-      if (trianglePivotLeftWindow !== DEFAULT_TRIANGLE_PIVOT_LEFT) {
-        params.set('tri_left', String(trianglePivotLeftWindow));
-      }
-      if (trianglePivotRightWindow !== DEFAULT_TRIANGLE_PIVOT_RIGHT) {
-        params.set('tri_right', String(trianglePivotRightWindow));
-      }
-      if (triangleBreakoutRelaxed) params.set('tri_breakout_relaxed', '1');
-
-      const normalizedIndexCode = normalizeIndexCode(triangleIndexCode);
-      if (normalizedIndexCode) {
-        params.set('tri_index', normalizedIndexCode);
-      }
-
-      return `/tickers/${symbol}?${params.toString()}`;
+      return triangleTickerHref(symbol, {
+        type: triangleTypeFilter,
+        state: triangleStateFilter,
+        direction: triangleDirectionFilter,
+        minConfidence: triangleMinConfidence,
+        includePotential: triangleIncludePotential,
+        includeBreakouts: triangleIncludeBreakouts,
+        lookbackBars: triangleLookbackBars,
+        pivotLeft: trianglePivotLeftWindow,
+        pivotRight: trianglePivotRightWindow,
+        breakoutRelaxed: triangleBreakoutRelaxed,
+        indexCode: triangleIndexCode,
+      });
     },
     [
       triangleTypeFilter,
@@ -470,32 +151,36 @@ function ScreenerContent() {
 
   // Screener calls are slow, so results are cached per parameter set (see lib/queries.ts); changing a
   // parameter fetches (or reuses) the matching result, and a request that is no longer needed is cancelled.
-  const divergenceParams: DivergenceConfigParams = {
-    pivot_left_window: pivotLeftWindow,
-    confirmed_right_min: confirmedRightMin,
-    confirmed_right_max: confirmedRightMax,
-    aggressive_right_min: aggressiveRightMin,
-    aggressive_right_max: aggressiveRightMax,
-    include_invalidated: includeInvalidated,
-  };
+  const divergenceParams = buildDivergenceQueryParams({
+    pivotLeft: pivotLeftWindow,
+    confirmedMin: confirmedRightMin,
+    confirmedMax: confirmedRightMax,
+    aggressiveMin: aggressiveRightMin,
+    aggressiveMax: aggressiveRightMax,
+    includeInvalidated,
+  });
   const divergenceQuery = useQuery({
     ...divergenceScreenerQuery(lookbackDays, divergenceParams),
     enabled: mode === 'divergence',
     select: normalizeDivergenceResults,
   });
 
-  const triangleParams: TriangleConfigParams = {
-    lookback_bars: triangleLookbackBars,
-    pivot_left_window: trianglePivotLeftWindow,
-    pivot_right_window: trianglePivotRightWindow,
-    breakout_relaxed: triangleBreakoutRelaxed,
-    triangle_types: triangleTypeFilter === 'all' ? undefined : [triangleTypeFilter],
-    direction: triangleDirectionFilter,
-    min_confidence: triangleMinConfidence,
-    state: effectiveTriangleState === null || effectiveTriangleState === 'all' ? undefined : effectiveTriangleState,
-    index_code: normalizeIndexCode(triangleIndexCode) || undefined,
-    limit: 500,
-  };
+  const triangleParams = buildTriangleQueryParams(
+    {
+      type: triangleTypeFilter,
+      state: triangleStateFilter,
+      direction: triangleDirectionFilter,
+      minConfidence: triangleMinConfidence,
+      includePotential: triangleIncludePotential,
+      includeBreakouts: triangleIncludeBreakouts,
+      lookbackBars: triangleLookbackBars,
+      pivotLeft: trianglePivotLeftWindow,
+      pivotRight: trianglePivotRightWindow,
+      breakoutRelaxed: triangleBreakoutRelaxed,
+      indexCode: triangleIndexCode,
+    },
+    effectiveTriangleState,
+  );
   // Neither "potential" nor "breakout" selected: nothing to ask the server for.
   const triangleQuery = useQuery({
     ...triangleScreenerQuery(lookbackDays, triangleParams),
@@ -521,40 +206,33 @@ function ScreenerContent() {
   };
 
   useEffect(() => {
-    const params = new URLSearchParams();
-
-    if (mode === 'triangle') {
-      params.set('mode', 'triangle');
-    }
-
-    if (itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(itemsPerPage));
-    if (page > 0) params.set('page', String(page + 1));
-    if (lookbackDays !== DEFAULT_LOOKBACK_DAYS) params.set('days', String(lookbackDays));
-
-    if (mode === 'divergence') {
-      if (pivotLeftWindow !== DEFAULT_PIVOT_LEFT_WINDOW) params.set('pivot_left', String(pivotLeftWindow));
-      if (confirmedRightMin !== DEFAULT_CONFIRMED_RIGHT_MIN) params.set('conf_min', String(confirmedRightMin));
-      if (confirmedRightMax !== DEFAULT_CONFIRMED_RIGHT_MAX) params.set('conf_max', String(confirmedRightMax));
-      if (aggressiveRightMin !== DEFAULT_AGGRESSIVE_RIGHT_MIN) params.set('agg_min', String(aggressiveRightMin));
-      if (aggressiveRightMax !== DEFAULT_AGGRESSIVE_RIGHT_MAX) params.set('agg_max', String(aggressiveRightMax));
-      if (includeInvalidated) params.set('audit', '1');
-    } else {
-      if (triangleTypeFilter !== 'all') params.set('tri_type', triangleTypeFilter);
-      if (triangleStateFilter !== 'all') params.set('tri_state', triangleStateFilter);
-      if (triangleDirectionFilter !== 'all') params.set('tri_dir', triangleDirectionFilter);
-      if (triangleMinConfidence !== DEFAULT_TRIANGLE_MIN_CONFIDENCE)
-        params.set('tri_min_conf', String(triangleMinConfidence));
-      if (!triangleIncludePotential) params.set('tri_potential', '0');
-      if (!triangleIncludeBreakouts) params.set('tri_breakout', '0');
-      if (triangleLookbackBars !== DEFAULT_TRIANGLE_LOOKBACK_BARS)
-        params.set('tri_lookback', String(triangleLookbackBars));
-      if (trianglePivotLeftWindow !== DEFAULT_TRIANGLE_PIVOT_LEFT)
-        params.set('tri_left', String(trianglePivotLeftWindow));
-      if (trianglePivotRightWindow !== DEFAULT_TRIANGLE_PIVOT_RIGHT)
-        params.set('tri_right', String(trianglePivotRightWindow));
-      if (triangleBreakoutRelaxed) params.set('tri_breakout_relaxed', '1');
-      if (normalizeIndexCode(triangleIndexCode)) params.set('tri_index', normalizeIndexCode(triangleIndexCode));
-    }
+    const params = buildScreenerSearchParams({
+      mode,
+      itemsPerPage,
+      page,
+      lookbackDays,
+      divergence: {
+        pivotLeft: pivotLeftWindow,
+        confirmedMin: confirmedRightMin,
+        confirmedMax: confirmedRightMax,
+        aggressiveMin: aggressiveRightMin,
+        aggressiveMax: aggressiveRightMax,
+        includeInvalidated,
+      },
+      triangle: {
+        type: triangleTypeFilter,
+        state: triangleStateFilter,
+        direction: triangleDirectionFilter,
+        minConfidence: triangleMinConfidence,
+        includePotential: triangleIncludePotential,
+        includeBreakouts: triangleIncludeBreakouts,
+        lookbackBars: triangleLookbackBars,
+        pivotLeft: trianglePivotLeftWindow,
+        pivotRight: trianglePivotRightWindow,
+        breakoutRelaxed: triangleBreakoutRelaxed,
+        indexCode: triangleIndexCode,
+      },
+    });
 
     const currentQueryString = searchParams.toString();
     const queryString = params.toString();
@@ -590,83 +268,46 @@ function ScreenerContent() {
     searchParams,
   ]);
 
-  const filteredDivergenceResults = useMemo(() => {
-    return divergenceResults.filter((item) => {
-      const normalizedStrategy = normalizeStrategyType(item.strategy_type);
-      const normalizedSignalType = normalizeSignalType(item.type);
-      const normalizedGrade = normalizeGrade(item.grade);
+  const filteredDivergenceResults = useMemo(
+    () =>
+      filterDivergenceResults(divergenceResults, {
+        strategy: strategyFilter,
+        signal: signalFilter,
+        grade: gradeFilter,
+      }),
+    [gradeFilter, divergenceResults, signalFilter, strategyFilter],
+  );
 
-      if (strategyFilter !== 'all' && normalizedStrategy !== strategyFilter) {
-        return false;
-      }
-
-      if (signalFilter !== 'all' && normalizedSignalType !== signalFilter) {
-        return false;
-      }
-
-      if (gradeFilter === 'oversold') {
-        if (normalizedGrade !== 'oversold') {
-          return false;
-        }
-      } else if (gradeFilter !== 'all' && normalizedGrade !== gradeFilter) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [gradeFilter, divergenceResults, signalFilter, strategyFilter]);
-
-  const filteredTriangleResults = useMemo(() => {
-    if (effectiveTriangleState === null) {
-      return [];
-    }
-
-    return triangleResults.filter((item) => {
-      if (triangleTypeFilter !== 'all' && item.triangle_type !== triangleTypeFilter) {
-        return false;
-      }
-
-      if (effectiveTriangleState !== 'all' && item.state !== effectiveTriangleState) {
-        return false;
-      }
-
-      if (triangleDirectionFilter !== 'all') {
-        if (item.state !== 'breakout') {
-          return false;
-        }
-        if (item.breakout_direction !== triangleDirectionFilter) {
-          return false;
-        }
-      }
-
-      if (item.confidence_score < triangleMinConfidence) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [effectiveTriangleState, triangleResults, triangleTypeFilter, triangleDirectionFilter, triangleMinConfidence]);
+  const filteredTriangleResults = useMemo(
+    () =>
+      filterTriangleResults(
+        triangleResults,
+        { type: triangleTypeFilter, direction: triangleDirectionFilter, minConfidence: triangleMinConfidence },
+        effectiveTriangleState,
+      ),
+    [effectiveTriangleState, triangleResults, triangleTypeFilter, triangleDirectionFilter, triangleMinConfidence],
+  );
 
   const activeFilteredCount = mode === 'divergence' ? filteredDivergenceResults.length : filteredTriangleResults.length;
 
   // Keep the page inside the filtered result count. Adjusting state while rendering is React's
   // recommended alternative to an effect for derived state.
   if (!isLoading) {
-    const maxPage = Math.max(0, Math.ceil(activeFilteredCount / itemsPerPage) - 1);
+    const maxPage = getMaxPage(activeFilteredCount, itemsPerPage);
     if (page > maxPage) {
       setPage(maxPage);
     }
   }
 
-  const paginatedDivergenceResults = useMemo(() => {
-    const start = page * itemsPerPage;
-    return filteredDivergenceResults.slice(start, start + itemsPerPage);
-  }, [filteredDivergenceResults, itemsPerPage, page]);
+  const paginatedDivergenceResults = useMemo(
+    () => paginate(filteredDivergenceResults, page, itemsPerPage),
+    [filteredDivergenceResults, itemsPerPage, page],
+  );
 
-  const paginatedTriangleResults = useMemo(() => {
-    const start = page * itemsPerPage;
-    return filteredTriangleResults.slice(start, start + itemsPerPage);
-  }, [filteredTriangleResults, itemsPerPage, page]);
+  const paginatedTriangleResults = useMemo(
+    () => paginate(filteredTriangleResults, page, itemsPerPage),
+    [filteredTriangleResults, itemsPerPage, page],
+  );
 
   const handleLookbackDaysChange = (value: number) => {
     setLookbackDays(LOOKBACK_DAYS_OPTIONS.some((option) => option === value) ? value : DEFAULT_LOOKBACK_DAYS);
@@ -711,23 +352,10 @@ function ScreenerContent() {
     setPage(0);
   };
 
-  const regularCount = divergenceResults.filter((item) => item.type === 'regular').length;
-  const hiddenCount = divergenceResults.filter((item) => item.type === 'hidden').length;
-  const aggressiveCount = divergenceResults.filter((item) => item.strategy_type === 'BULLISH_AGGRESSIVE').length;
-  const confirmedCount = divergenceResults.filter((item) => item.strategy_type === 'BULLISH_CONFIRMED').length;
-  const emergingCount = divergenceResults.filter((item) => item.strategy_type === 'BULLISH_EMERGING').length;
-  const invalidatedCount = divergenceResults.filter((item) => item.is_invalidated === true).length;
-  const oversoldCount = divergenceResults.filter((item) => normalizeGrade(item.grade) === 'oversold').length;
+  const divergenceCounts = summarizeDivergences(divergenceResults);
+  const triangleCounts = summarizeTriangles(triangleResults);
 
-  const trianglePotentialCount = triangleResults.filter((item) => item.state === 'potential').length;
-  const triangleBreakoutCount = triangleResults.filter((item) => item.state === 'breakout').length;
-  const triangleBullishCount = triangleResults.filter((item) => item.breakout_direction === 'bullish').length;
-  const triangleBearishCount = triangleResults.filter((item) => item.breakout_direction === 'bearish').length;
-  const triangleHighConfidenceCount = triangleResults.filter((item) => item.confidence_level === 'high').length;
-
-  const totalPages = Math.ceil(activeFilteredCount / itemsPerPage);
-  const visibleStart = activeFilteredCount === 0 ? 0 : page * itemsPerPage + 1;
-  const visibleEnd = Math.min((page + 1) * itemsPerPage, activeFilteredCount);
+  const { totalPages, visibleStart, visibleEnd } = getVisibleRange(activeFilteredCount, page, itemsPerPage);
 
   const divergenceColumns = useMemo<ColumnDef<DivergenceScreenerItem>[]>(
     () => [
@@ -972,28 +600,28 @@ function ScreenerContent() {
         <StatStrip
           isLoading={isLoading}
           items={[
-            { label: 'Regular bullish', value: regularCount },
-            { label: 'Hidden bullish', value: hiddenCount },
-            { label: 'Confirmed', value: confirmedCount, color: STRATEGY_COLORS.BULLISH_CONFIRMED },
-            { label: 'Aggressive', value: aggressiveCount, color: STRATEGY_COLORS.BULLISH_AGGRESSIVE },
+            { label: 'Regular bullish', value: divergenceCounts.regular },
+            { label: 'Hidden bullish', value: divergenceCounts.hidden },
+            { label: 'Confirmed', value: divergenceCounts.confirmed, color: STRATEGY_COLORS.BULLISH_CONFIRMED },
+            { label: 'Aggressive', value: divergenceCounts.aggressive, color: STRATEGY_COLORS.BULLISH_AGGRESSIVE },
             {
               label: 'Emerging',
-              value: emergingCount,
+              value: divergenceCounts.emerging,
               color: STRATEGY_COLORS.BULLISH_EMERGING,
-              note: includeInvalidated ? `Invalidated: ${invalidatedCount}` : undefined,
+              note: includeInvalidated ? `Invalidated: ${divergenceCounts.invalidated}` : undefined,
             },
-            { label: 'Oversold grade', value: oversoldCount, color: 'var(--warning)' },
+            { label: 'Oversold grade', value: divergenceCounts.oversold, color: 'var(--warning)' },
           ]}
         />
       ) : (
         <StatStrip
           isLoading={isLoading}
           items={[
-            { label: 'Potential', value: trianglePotentialCount, color: 'var(--signal-pending)' },
-            { label: 'Breakouts', value: triangleBreakoutCount },
-            { label: 'Bullish breakouts', value: triangleBullishCount, color: 'var(--positive)' },
-            { label: 'Bearish breakouts', value: triangleBearishCount, color: 'var(--negative)' },
-            { label: 'High confidence', value: triangleHighConfidenceCount },
+            { label: 'Potential', value: triangleCounts.potential, color: 'var(--signal-pending)' },
+            { label: 'Breakouts', value: triangleCounts.breakout },
+            { label: 'Bullish breakouts', value: triangleCounts.bullish, color: 'var(--positive)' },
+            { label: 'Bearish breakouts', value: triangleCounts.bearish, color: 'var(--negative)' },
+            { label: 'High confidence', value: triangleCounts.highConfidence },
           ]}
         />
       )}

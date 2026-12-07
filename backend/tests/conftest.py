@@ -22,10 +22,25 @@ os.environ.setdefault(
     "DATABASE_URL", "postgresql+psycopg://stockhub:unused@127.0.0.1:1/stockhub_unit"
 )
 
+from hypothesis import HealthCheck, settings  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
 
 from app.config import _normalize_database_url  # noqa: E402
+
+# Property tests: the default profile is derandomized (same examples on every run, so CI cannot
+# flake) and small. HYPOTHESIS_PROFILE=explore runs a thousand random examples per test.
+settings.register_profile(
+    "stockhub",
+    max_examples=40,
+    derandomize=True,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.register_profile(
+    "explore", max_examples=1000, deadline=None, suppress_health_check=[HealthCheck.too_slow]
+)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "stockhub"))
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LOCAL_PG_SCRIPT = BACKEND_DIR / "scripts" / "local-pg.sh"
@@ -46,10 +61,13 @@ def pg_server_url() -> Iterator[URL]:
     if raw:
         yield make_url(_normalize_database_url(raw))
         return
+    # REQUIRE_PG=1 (set by scripts/check.sh and CI) turns a missing database into a failure, so
+    # the gate cannot pass with the integration tests silently skipped.
+    unavailable = pytest.fail if os.environ.get("REQUIRE_PG") == "1" else pytest.skip
     if os.environ.get("LOCAL_PG") != "1":
-        pytest.skip("TEST_DATABASE_URL not set: PostgreSQL integration tests skipped")
+        unavailable("TEST_DATABASE_URL not set: PostgreSQL integration tests unavailable")
     if not (LOCAL_PG_DIR / "data" / "PG_VERSION").exists():
-        pytest.skip("LOCAL_PG=1 but no local server; run: scripts/local-pg.sh setup")
+        unavailable("LOCAL_PG=1 but no local server; run: scripts/local-pg.sh setup")
     started_here = _local_pg("status") != "running"
     _local_pg("start")
     try:
