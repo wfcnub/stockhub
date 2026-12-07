@@ -9,6 +9,7 @@ from app.db.database import get_db
 from app.models import Index, Ticker
 from app.schemas.common import errors
 from app.schemas.signals import TickerTrianglesResponse, TriangleScreenerResponse
+from app.services._coerce import as_int
 from app.services.triangle_detector import (
     BREAKOUT_DIRECTION_BEARISH,
     BREAKOUT_DIRECTION_BULLISH,
@@ -113,7 +114,7 @@ def _event_matches(
         if event_direction != direction:
             return False
 
-    confidence_score = int(event.get("confidence_score", 0))
+    confidence_score = as_int(event.get("confidence_score", 0))
     if confidence_score < min_confidence:
         return False
 

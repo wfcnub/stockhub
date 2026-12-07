@@ -8,6 +8,7 @@ from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.models import DailyPrice, TechnicalIndicator, Ticker
+from app.services._coerce import as_float, as_int
 
 # Default configuration values
 DEFAULT_PIVOT_LEFT_WINDOW = 5
@@ -548,8 +549,8 @@ class DivergenceDetectorService:
         if invalidation_level_raw is None or signal_timestamp_raw is None:
             return False
 
-        invalidation_level = float(invalidation_level_raw)
-        signal_timestamp = int(signal_timestamp_raw)
+        invalidation_level = as_float(invalidation_level_raw)
+        signal_timestamp = as_int(signal_timestamp_raw)
 
         for point in points:
             if self._to_unix_seconds(point.date) <= signal_timestamp:
@@ -595,7 +596,7 @@ class DivergenceDetectorService:
 
         events.sort(
             key=lambda event: (
-                int(event["signal_timestamp"]),
+                as_int(event["signal_timestamp"]),
                 self._strategy_priority(str(event["strategy_type"])),
             )
         )
@@ -633,7 +634,7 @@ class DivergenceDetectorService:
                 if is_invalidated and not include_invalidated:
                     continue
 
-                signal_timestamp = int(event["signal_timestamp"])
+                signal_timestamp = as_int(event["signal_timestamp"])
                 if signal_timestamp < cutoff_timestamp:
                     continue
 
@@ -648,7 +649,7 @@ class DivergenceDetectorService:
 
         results.sort(
             key=lambda event: (
-                -int(event["signal_timestamp"]),
+                -as_int(event["signal_timestamp"]),
                 self._strategy_priority(str(event["strategy_type"])),
             )
         )

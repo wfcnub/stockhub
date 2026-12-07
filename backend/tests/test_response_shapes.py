@@ -123,3 +123,18 @@ def test_indicator_routes_keep_the_200_error_body_and_omit_unset_keys(client: Te
         "macd_sma",
         "macd_ema",
     }
+
+
+@pytest.mark.xfail(
+    strict=True, reason="#85: latest price with a null open, high, low or volume is a 500"
+)
+def test_latest_price_with_null_fields_is_not_a_server_error(
+    client: TestClient, migrated_url: str
+) -> None:
+    engine = create_engine(migrated_url)
+    with Session(engine) as s:
+        ticker = s.query(Ticker).one()
+        s.add(DailyPrice(ticker_id=ticker.id, date=TODAY + timedelta(days=1), close=5.0))
+        s.commit()
+    engine.dispose()
+    assert client.get("/api/v1/prices/BBCA/latest").status_code == 200

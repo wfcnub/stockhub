@@ -8,6 +8,7 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from app.models import DailyPrice, Ticker
+from app.services._coerce import as_int
 
 DEFAULT_LOOKBACK_BARS = 60
 DEFAULT_PIVOT_LEFT_WINDOW = 3
@@ -273,11 +274,11 @@ class TriangleDetectorService:
         min_pattern_bars = 10
 
         best_long_candidate: Optional[tuple[float, float, int, int, int, float]] = None
-        best_long_key: Optional[tuple[float, int, int, int]] = None
+        best_long_key: Optional[tuple[float, ...]] = None
         # tuple: (slope, intercept, touch_count, span, start_index, recent_avg_height)
 
         best_fallback_candidate: Optional[tuple[float, float, int, int, int, float]] = None
-        best_fallback_key: Optional[tuple[int, int, float, int]] = None
+        best_fallback_key: Optional[tuple[float, ...]] = None
         # tuple: (slope, intercept, touch_count, span, start_index, recent_avg_height)
 
         for left_pointer in range(len(candidate_pairs) - 1):
@@ -389,7 +390,7 @@ class TriangleDetectorService:
                     if self.config.prefer_converging_lines:
                         if use_highs:
                             # Prefer flatter/falling resistance first, then tighter recent height.
-                            long_key = (
+                            long_key: tuple[float, ...] = (
                                 slope,
                                 recent_avg_height,
                                 -start_index,
@@ -427,7 +428,7 @@ class TriangleDetectorService:
 
                 if self.config.prefer_converging_lines:
                     if use_highs:
-                        fallback_key = (
+                        fallback_key: tuple[float, ...] = (
                             slope,
                             -touch_count,
                             -span,
@@ -853,9 +854,9 @@ class TriangleDetectorService:
         events = [event.as_dict()]
         events.sort(
             key=lambda item: (
-                -int(item["signal_timestamp"]),
+                -as_int(item["signal_timestamp"]),
                 self._state_priority(str(item["state"])),
-                -int(item["confidence_score"]),
+                -as_int(item["confidence_score"]),
             )
         )
         return events
@@ -879,7 +880,7 @@ class TriangleDetectorService:
         for ticker in tickers:
             events = self.detect_for_ticker(ticker.id)
             for event in events:
-                signal_timestamp = int(event["signal_timestamp"])
+                signal_timestamp = as_int(event["signal_timestamp"])
                 if signal_timestamp < cutoff_timestamp:
                     continue
 
@@ -893,9 +894,9 @@ class TriangleDetectorService:
 
         results.sort(
             key=lambda item: (
-                -int(item["signal_timestamp"]),
+                -as_int(item["signal_timestamp"]),
                 self._state_priority(str(item["state"])),
-                -int(item["confidence_score"]),
+                -as_int(item["confidence_score"]),
             )
         )
         return results

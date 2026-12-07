@@ -13,8 +13,7 @@
 #     database fails the run. CHECK_ALLOW_PG_SKIP=1 lifts that for a quick local run.
 #
 # Environment:
-#   MYPY_BLOCKING   1 = a mypy error fails the gate. Default 0 until issue #40 makes mypy clean;
-#                   mypy still runs and its result is printed.
+#   MYPY_BLOCKING   1 (default) = a mypy error fails the gate. 0 only prints it, for a quick local run.
 #   CHECK_SKIP_SYNC 1 = do not run `uv sync --frozen` first.
 set -euo pipefail
 
@@ -46,10 +45,10 @@ run_lint() {
   step "mypy app indicators"
   if uv run mypy app indicators; then
     :
-  elif [[ "${MYPY_BLOCKING:-0}" == 1 ]]; then
+  elif [[ "${MYPY_BLOCKING:-1}" == 1 ]]; then
     failed+=("mypy")
   else
-    echo "mypy found errors; not blocking yet (MYPY_BLOCKING=0, see issue #40)"
+    echo "mypy found errors; not blocking (MYPY_BLOCKING=0)"
   fi
 }
 

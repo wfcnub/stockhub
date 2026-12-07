@@ -3,8 +3,10 @@ from typing import List
 
 from curl_cffi import requests
 
+from .base import TickerListFetcher
 
-class JciTickerListFetcher:
+
+class JciTickerListFetcher(TickerListFetcher):
     """Fetches ticker list from IDX (Jakarta Composite Index) via curl_cffi"""
 
     def __init__(self, timeout: int = 30):
