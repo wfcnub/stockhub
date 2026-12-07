@@ -55,6 +55,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/lib/api.ts`: API client (contract-aligned). `frontend/src/types/index.ts`: request and response types (contract-aligned).
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
+  - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number formats). New logic of that kind goes there first.
 - `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
