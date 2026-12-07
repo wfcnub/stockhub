@@ -996,7 +996,7 @@ function SwitchField({
   );
 }
 
-function SymbolCell({ symbol, name, href }: { symbol: string; name: string; href: string }) {
+function SymbolCell({ symbol, name, href }: { symbol: string; name: string | null; href: string }) {
   return (
     <div className="min-w-0">
       <Link

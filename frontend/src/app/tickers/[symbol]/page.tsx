@@ -134,10 +134,12 @@ export default function TickerDetailPage() {
 
       return {
         ...point,
+        // The generated `indicators` type has an index signature for the dynamic `ma_<period>` keys,
+        // which TypeScript cannot reconcile with the object-valued `macd`; the cast keeps the shape.
         indicators: {
           ...point.indicators,
           macd: selectedMacd,
-        },
+        } as ChartDataPoint['indicators'],
       };
     });
   }, [rawChartData, selectedMacdType]);

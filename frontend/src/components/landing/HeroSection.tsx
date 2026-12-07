@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { formatInteger } from '@/lib/format';
 
-function formatSyncDate(dateString: string | undefined): string {
+function formatSyncDate(dateString: string | null | undefined): string {
   if (!dateString) return 'not yet';
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return 'not yet';

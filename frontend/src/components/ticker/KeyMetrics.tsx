@@ -7,7 +7,7 @@ import { formatNumber, formatPercent, formatRupiahCompact } from '@/lib/format';
 
 interface KeyMetricsProps {
   symbol: string;
-  name: string;
+  name: string | null;
   sector: string | null;
   metrics: KeyMetricsType | null;
 }

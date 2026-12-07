@@ -53,6 +53,7 @@ function divergenceItem(overrides: Record<string, unknown> = {}): DivergenceScre
     confirmation_timestamp: 300,
     signal_timestamp: 300,
     invalidation_level: null,
+    is_invalidated: false,
     action: '',
     ...overrides,
   } as DivergenceScreenerItem;
