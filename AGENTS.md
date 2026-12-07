@@ -72,7 +72,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 5. **Gates.** Run the gate script of every area you touched (section 5) and the docs check. CI runs the same commands.
 6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest.
 7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
-8. **Review and merge** (lead). Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
+8. **Review and merge** (lead). Required checks are `ci-ok` (aggregates every CI job; add new CI jobs to its `needs`) plus the Security workflow's "Secret scan (gitleaks)" and "Vulnerability and misconfiguration scan (trivy)". Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
 9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
 10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green.
 
@@ -159,7 +159,9 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ### Environment facts (codenv dev host)
 
-- No Docker, shellcheck, Java or Chrome on codenv; actionlint and hadolint are installed. Anything that needs the missing tools runs in CI on GitHub runners. Installing tools on codenv or CT 202 goes through Elymas.
+- No Docker, shellcheck, jq, Java or Chrome on codenv; actionlint, hadolint, gitleaks, uv and Node.js are installed. Anything that needs the missing tools runs in CI on GitHub runners (they have Docker, shellcheck and jq); shellcheck can also be fetched to `/tmp` for a local run. Installing tools on codenv or CT 202 goes through Elymas.
+- Compose: `COMPOSE_PROJECT_NAME` overrides the `name:` in a compose file (`deploy/smoke.sh` uses this to stay apart from the real stack).
+- The agents' GitHub tokens cannot read Dependabot alerts, set labels or milestones on issues, or change repository settings; Aditya does those in the GitHub UI.
 - The Bash tool's working directory resets after each call: use absolute paths or `git -C`.
 
 ## 9) Testing Strategy
