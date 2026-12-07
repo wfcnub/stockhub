@@ -31,17 +31,49 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 
 ## Requirements this puts on the app
 - Backend `GET /health` (root path) returning 200 only when the database answers: image healthcheck, deploy health gate and Elymas's monitor use it. **Without it the deploy rolls back.**
-- `backend/uv.lock` committed; until then the backend image is not built or published.
+- `backend/uv.lock` is committed and the image installs from it (`uv sync --frozen --no-dev`).
 - Schema: `deploy.sh` runs `alembic upgrade head` in a one-shot backend container before the stack restarts (idempotent; migrations live in `backend/migrations`, the image carries `alembic.ini` and `migrations/`).
-- Daily sync: `sync.sh` creates the index row if missing, then runs `python -m app.sync run --index JCI` in a one-shot backend container (Mon-Fri 17:30 WIB, after the 17:00 WIB final-bar cutoff). Worker exit codes: `0` ok or cancelled; `1` failed (the unit fails, so it shows in `systemctl --failed`); `2` finished but some tickers failed (logged as a warning, unit succeeds; details in `sync_status` and `sync_jobs.error_message`); `3` another sync is already running (skipped, unit succeeds). `POST /api/v1/sync/start` still works for manual runs from inside the backend.
+- Daily sync: `sync.sh` creates the index row if missing, then runs `python -m app.sync run --index JCI` in a one-shot backend container (Mon-Fri 17:30 WIB, after the 17:00 WIB final-bar cutoff). `POST /api/v1/sync/start` still works for manual runs from inside the backend. Exit codes are in the table below.
 - The API has **no authentication**. Access (edge) is the only gate, and Next must forward only GET/HEAD to `/api` until the admin token exists. The backend and database publish no ports.
+
+## Sync exit codes (`sync.sh`, `stockhub-sync.service`)
+| Worker exit | Meaning | `sync.sh` does | Unit result |
+|---|---|---|---|
+| `0` | Completed, or cancelled through `/sync/stop` | logs `sync ok` | success |
+| `1` | Failed | logs `ERROR`, exits 1 | **failed** (shows in `systemctl --failed`) |
+| `2` | Completed, but some tickers failed (details in `sync_status` and `sync_jobs.error_message`) | logs a `WARNING`, exits 0 | success |
+| `3` | Another sync for the index is already running (PostgreSQL advisory lock) | logs a skip, exits 0 | success |
+| other | Infrastructure error (compose, image, database) | logs `ERROR`, exits 1 | **failed** |
+
+## Who owns what
+| Area | Owner |
+|---|---|
+| Workflows, Dockerfiles, compose files, `deploy/*.sh`, the unit and timer files, the dump scripts, dump files and their local retention on the guest | Kanae (DevOps agent): proposes and commits; Muichiro pushes and merges |
+| Anything that changes a server: installing the `deploy/` files, enabling timers, packages, ports, firewall, Cloudflare tunnel, the Proxmox backup job, the Drive upload, Drive retention and pruning, restore drills and backup alerts | Elymas (homelab maintainer), with Aditya's approval |
+| Release tags `vX.Y.Z` | Muichiro |
+
+Kanae does not change servers. A deploy-side change that needs the guest is requested from Elymas.
+
+## Schedule (WIB, Asia/Jakarta)
+| Time | Job | Owner |
+|---|---|---|
+| every 10 min | `stockhub-deploy.timer`: look for a new release tag | Kanae (files), Elymas (enabled) |
+| Mon-Fri 17:30 | `stockhub-sync.timer`: daily sync | Kanae |
+| daily 00:30 | `stockhub-backup.timer`: `pg_dump` on the guest | Kanae |
+| daily 01:00 | Proxmox backup and Google Drive pickup (hook on the host) | Elymas |
+| 1st of month 04:00 | `stockhub-restore-test.timer` | Kanae |
 
 ## Backups
 - `backup.sh` (00:30 WIB) writes `pg_dump` files to `/var/backups/stockhub`: `daily-` (7 kept), `weekly-` (Sundays, 4 kept), `monthly-` (1st, about 3 months). In-progress files are hidden `.daily-*.tmp`.
 - The directory is `stockhub:stockhub`, mode 750, files 640. The dumps hold all data but no secrets.
 - **Off-host copy (Aditya's Google Drive):** done from the Proxmox host, not from this guest, so no Drive token lives on the internet-facing guest. A hook at the end of Elymas's nightly vzdump job (01:00 WIB) runs `pct pull` for the finished `daily-*`, `weekly-*` and `monthly-*.sql.gz` files (older than 1 minute, hidden `.tmp` files ignored) and `rclone copy`s them to an encrypted crypt remote with the `drive.file` scope. Drive retention is pruned by the hook: daily 14 days, weekly 90 days, monthly 400 days. The Drive token and crypt config stay root-only on the host; the crypt password is kept in the OpenBot Vault and an offline copy with Aditya (without it the backups are unrecoverable). The dump therefore has to finish well before 01:00 WIB; a late dump is simply picked up the next night.
 - **Restore test:** `restore-test.sh` (monthly, 1st at 04:00 WIB, `stockhub-restore-test.timer`) restores the newest dump into a throwaway `postgres:18-alpine` container (no network, random password) and checks tables and row counts. Result: journald and a one-line `/var/lib/stockhub/last-restore-test` (`date=YYYY-MM-DD file=... result=OK|FAIL tables=N rows=N`); the host's nightly hook reads it with `pct pull` and fails (so the health check warns) when it says FAIL or is older than 35 days. `restore-test.sh <file>` tests any dump, which is how Elymas runs the Drive drill (download through crypt on the host, push to the guest as a 640 file, test, delete) after the first real backup and then quarterly.
-- Restore into the live database (an emergency, after stopping the backend): `gunzip -c daily-YYYY-MM-DD.sql.gz | docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. The dumps use `--clean --if-exists`. A major PostgreSQL upgrade is dump and restore into a new `postgres:<major>` volume, never a data volume mounted on a different major.
+- **Restore into the live database** (an emergency; ask Elymas to be on hand). The dumps use `--clean --if-exists`.
+  1. Pick the dump in `/var/backups/stockhub` (or get one from Drive through Elymas) and test it first: `bin/restore-test.sh <file>` must print `restore test OK`.
+  2. Stop the API so nothing writes: `docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env stop backend frontend`.
+  3. Load it: `gunzip -c <file> | docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
+  4. Bring the stack back with `bin/deploy.sh` (it runs `alembic upgrade head`, restarts and health-checks), then check `/health` and the site.
+  A major PostgreSQL upgrade is dump and restore into a new `postgres:<major>` volume, never a data volume mounted on a different major.
 
 ## Not tested yet
-The images and compose files have not been run: codenv has no Docker. The first real test is the CI build, then the first deploy on the guest.
+The images, compose files and scripts have not run on a real Docker host from codenv (it has no Docker). The deploy smoke job in CI (issue #47) is the first automatic test; the first deploy on the guest is the first real one.
