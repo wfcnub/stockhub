@@ -19,12 +19,14 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
+from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
 from app.models.ticker import Ticker
+from app.services.company_info import parse_key_metrics, parse_profile
 from app.sync.market_time import drop_unfinished_bars, now_wib
 from app.tools.ticker_list_fetchers import get_ticker_list_fetcher
 from app.tools.ticker_list_fetchers.snapshot import load_snapshot_tickers
-from app.tools.yfinance import download_stock_data
+from app.tools.yfinance import download_stock_data, fetch_company_info
 from indicators.base import BaseIndicator, IndicatorResult
 from indicators.registry import IndicatorRegistry
 
@@ -34,10 +36,20 @@ logger = logging.getLogger(__name__)
 FetchBars = Callable[[str, str, str, str], Optional[pd.DataFrame]]
 # index code -> ticker symbols without suffix
 FetchTickerList = Callable[[str], Iterable[str]]
+# (symbol, suffix) -> Yahoo-style quote summary ("info") dict
+FetchInfo = Callable[[str, str], Dict[str, Any]]
 
 PRICE_COLUMNS = ("open", "high", "low", "close", "volume", "adj_close")
 UPSERT_CHUNK = 2000  # rows per statement; well below PostgreSQL's 65535 bind-parameter limit
 ERROR_MESSAGE_MAX = 500
+
+
+class NoPriceDataError(RuntimeError):
+    """The source returned no bars for a ticker that has no stored history (or a --full run).
+
+    Typical causes on IDX: a long trading suspension or a delisting (Yahoo drops the symbol), or
+    a symbol that does not exist under the index's suffix.
+    """
 
 
 def _indicator(name: str, **params: Any) -> BaseIndicator:
@@ -75,11 +87,13 @@ class DataSyncService:
         fetch_bars: Optional[FetchBars] = None,
         fetch_ticker_list: Optional[FetchTickerList] = None,
         now: Optional[Callable[[], datetime]] = None,
+        fetch_info: Optional[FetchInfo] = None,
     ):
         self.db = db
         self.fetch_bars = fetch_bars or download_stock_data
         self.fetch_ticker_list = fetch_ticker_list or _default_fetch_ticker_list
         self.now = now or now_wib
+        self.fetch_info = fetch_info or fetch_company_info
 
     def sync_index_ticker_list(self, index: Index) -> Dict[str, Any]:
         """
@@ -194,6 +208,14 @@ class DataSyncService:
             end = f"{now.date().isoformat()} 23:59:59"
 
             df = self.fetch_bars(symbol, start, end, suffix)
+            if (df is None or df.empty) and (last_stored is None or full_recompute):
+                # Empty on an incremental run is normal (holiday, no trade yet); on a first or
+                # full sync it means the source does not know the symbol, so it must show up
+                # as a failure instead of a silent "completed" with no data.
+                raise NoPriceDataError(
+                    f"source returned no price data for {symbol}{suffix} "
+                    "(suspended, delisted or unknown symbol)"
+                )
             if df is not None and not df.empty:
                 df = drop_unfinished_bars(df, now)
 
@@ -208,6 +230,13 @@ class DataSyncService:
                 if full_recompute or earliest_changed is not None:
                     indicators_written = self._calculate_and_upsert_indicators(ticker_id, since)
 
+            # Prices and indicators are committed at this point; company info is best effort
+            # and never fails the ticker (see update_company_info).
+            info_updated = False
+            refresh_info = prices_written > 0 or last_stored is None or full_recompute
+            if settings.SYNC_COMPANY_INFO and refresh_info:
+                info_updated = self.update_company_info(ticker, suffix, now.date())
+
             sync_status.status = "completed"
             sync_status.last_sync_date = self.get_last_sync_date(ticker_id)
             sync_status.last_sync_timestamp = datetime.now(timezone.utc)
@@ -217,6 +246,7 @@ class DataSyncService:
                 "symbol": symbol,
                 "new_prices": prices_written,
                 "indicators_calculated": indicators_written,
+                "company_info_updated": info_updated,
             }
             if prices_written == 0:
                 result["message"] = "No new data available"
@@ -226,6 +256,46 @@ class DataSyncService:
             self.db.rollback()
             self.record_ticker_error(ticker_id, exc)
             raise
+
+    def update_company_info(self, ticker: Ticker, suffix: str, observed: date) -> bool:
+        """Refresh name/sector/industry and upsert today's key_metrics row from the source.
+
+        Best effort, in its own transaction: a failure is logged and rolled back, and the ticker
+        still counts as synced (prices are the critical data). Returns True if anything was
+        written. Empty fields never overwrite stored values.
+        """
+        ticker_id, symbol = ticker.id, ticker.symbol
+        try:
+            info = self.fetch_info(symbol, suffix) or {}
+            profile = parse_profile(info)
+            metrics = parse_key_metrics(info)
+            if not profile and not metrics:
+                logger.info("No company info from source for %s%s", symbol, suffix)
+                return False
+            row = self.db.get(Ticker, ticker_id)
+            if row is not None:
+                for field, value in profile.items():
+                    setattr(row, field, value)
+            if metrics:
+                values = {"ticker_id": ticker_id, "observation_date": observed, **metrics}
+                stmt = insert(KeyMetric).values(values)
+                self.db.execute(
+                    stmt.on_conflict_do_update(
+                        constraint="uq_key_metrics_ticker_id_observation_date",
+                        set_={
+                            **{col: stmt.excluded[col] for col in metrics},
+                            "last_updated": func.now(),
+                        },
+                    )
+                )
+            self.db.commit()
+            return True
+        except Exception as exc:
+            self.db.rollback()
+            logger.warning(
+                "Company info update failed for %s: %s: %s", symbol, type(exc).__name__, exc
+            )
+            return False
 
     def record_ticker_error(self, ticker_id: int, exc: BaseException) -> None:
         """Persist a per-ticker failure in sync_status (best effort, own transaction)."""

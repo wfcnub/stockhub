@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # A job still `pending` this long after creation, with no worker holding its lock,
     # is treated as abandoned.
     SYNC_PENDING_GRACE_SECONDS: int = 300
+    # Refresh tickers.name/sector/industry and today's key_metrics row from the data source
+    # after a ticker's prices (one extra request per synced ticker; failures never fail a ticker).
+    SYNC_COMPANY_INFO: bool = True
 
     # Moving average windows (as specified)
     MA_WINDOWS: Annotated[list[int], NoDecode] = [5, 10, 15, 20, 50, 100, 200]
