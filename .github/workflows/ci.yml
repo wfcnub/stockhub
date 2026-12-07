@@ -171,6 +171,35 @@ jobs:
             echo "dev compose accepted a missing POSTGRES_PASSWORD"; exit 1
           fi
 
+  docs:
+    name: Docs drift
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Docs match code
+        if: github.event_name != 'pull_request'
+        working-directory: backend
+        run: uv run python ../scripts/check_docs.py
+      - name: Docs match code and PR path rules
+        if: github.event_name == 'pull_request'
+        working-directory: backend
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: origin/${{ github.base_ref }}
+        run: uv run python ../scripts/check_docs.py --pr-base "$BASE_REF"
+
   shellcheck:
     name: Shell scripts (shellcheck)
     runs-on: ubuntu-24.04
