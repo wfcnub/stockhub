@@ -45,10 +45,8 @@ This file briefs coding agents working in this repository.
   - `cd backend && uv run alembic upgrade head` (PostgreSQL 18 only; `DATABASE_URL` required)
   - Local test PostgreSQL (user-space, no root, gitignored `backend/.local-pg/`): `cd backend && scripts/local-pg.sh setup`, then `LOCAL_PG=1 uv run pytest`; remove it with `scripts/local-pg.sh destroy`. `TEST_DATABASE_URL` takes precedence; CI uses its own PostgreSQL 18 service.
   - `cd backend && uv run uvicorn app.main:app --reload --port 8000`
-- Backend quality gates (CI runs the same):
-  - `cd backend && uv run ruff check . && uv run ruff format --check .`
-  - `cd backend && uv run pytest`
-  - `cd backend && uv run mypy app indicators` (informational until the models move to `Mapped[]`)
+- Backend quality gate (CI runs the same script): `cd backend && scripts/check.sh` runs `uv sync --frozen`, ruff check, ruff format --check, mypy and pytest. It uses `TEST_DATABASE_URL` if set, otherwise the local test PostgreSQL (set up on first use). Database tests that cannot run fail the gate instead of skipping (`REQUIRE_PG=1`; `CHECK_ALLOW_PG_SKIP=1` lifts it for a quick local run). `scripts/check.sh lint` and `scripts/check.sh test` run one half. mypy is informational until issue #40 (`MYPY_BLOCKING=1` makes it fail the gate). Run it before every backend PR and quote its last line (`GATE OK`) in the PR.
+  - Single tools while iterating: `uv run ruff check .`, `uv run pytest tests/test_x.py`, `uv run mypy app indicators`.
   - Indicator golden tests (`tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
   - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`. PostgreSQL tests run when `TEST_DATABASE_URL` points at a PostgreSQL 18 server whose role has CREATEDB.

@@ -28,6 +28,9 @@ so the driver is always explicit.
 ## Quality gates
 
 ```bash
+scripts/check.sh             # the whole gate (what CI runs): ruff, format, mypy, pytest + PostgreSQL
+scripts/check.sh lint        # ruff, format, mypy only
+scripts/check.sh test        # pytest only (starts the local PostgreSQL if TEST_DATABASE_URL is unset)
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run pytest                # tests
