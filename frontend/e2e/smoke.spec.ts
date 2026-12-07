@@ -22,11 +22,11 @@ test.describe('navigation', () => {
   test('the sidebar links open the main pages on desktop', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/');
-    await page.getByRole('link', { name: 'Tickers' }).click();
+    await page.getByRole('link', { name: 'Tickers', exact: true }).click();
     await expect(page).toHaveURL(/\/tickers$/);
-    await page.getByRole('link', { name: 'Screener' }).click();
+    await page.getByRole('link', { name: 'Screener', exact: true }).click();
     await expect(page).toHaveURL(/\/screener$/);
-    await page.getByRole('link', { name: 'Dashboard' }).click();
+    await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
   });
 

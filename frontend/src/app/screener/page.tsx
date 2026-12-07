@@ -957,9 +957,14 @@ function ScreenerContent() {
       }
     >
       <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
+        {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
         <TabsList aria-label="Screening mode">
-          <TabsTrigger value="divergence">Divergence</TabsTrigger>
-          <TabsTrigger value="triangle">Triangle</TabsTrigger>
+          <TabsTrigger value="divergence" aria-controls={undefined}>
+            Divergence
+          </TabsTrigger>
+          <TabsTrigger value="triangle" aria-controls={undefined}>
+            Triangle
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
