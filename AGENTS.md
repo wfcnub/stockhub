@@ -55,7 +55,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/lib/api.ts`: API client (contract-aligned). `frontend/src/types/index.ts`: request and response types (contract-aligned).
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
-- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`).
+- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
 - Root: `start.sh` / `stop.sh` (one-command local stack), `docker-compose.yml` (dev), `docker-compose.prod.yml` (guest).
@@ -100,6 +100,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Gate (CI runs the same command): `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
   - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
+- Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
+- Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
 
 ## 6) API and DB Alignment Rules
 
