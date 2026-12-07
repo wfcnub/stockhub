@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { KeyMetrics } from './KeyMetrics';
 
 describe('KeyMetrics', () => {
-  it('formats large numbers and percentages', () => {
+  it('formats IDR market cap and numbers with Indonesian separators', () => {
     render(
       <KeyMetrics
         symbol="BBCA"
@@ -22,9 +22,9 @@ describe('KeyMetrics', () => {
     );
 
     expect(screen.getByText('BBCA')).toBeInTheDocument();
-    expect(screen.getByText('$950.00T')).toBeInTheDocument();
-    expect(screen.getByText('25.5')).toBeInTheDocument();
-    expect(screen.getByText('1.20%')).toBeInTheDocument();
+    expect(screen.getByText('Rp 950,00 T')).toBeInTheDocument();
+    expect(screen.getByText('25,5')).toBeInTheDocument();
+    expect(screen.getByText('1,20%')).toBeInTheDocument();
   });
 
   it('shows dashes when metrics are unavailable', () => {

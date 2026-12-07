@@ -33,6 +33,7 @@ import type {
   TriangleState,
   TriangleType,
 } from '@/types';
+import { formatDecimal, formatNumber, formatPrice } from '@/lib/format';
 
 type ScreenerMode = 'divergence' | 'triangle';
 
@@ -239,20 +240,6 @@ function formatTimestamp(unixSeconds: number): string {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
-  });
-}
-
-function formatPrice(value: number): string {
-  return value.toLocaleString('id-ID', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
-}
-
-function formatRsi(value: number): string {
-  return value.toLocaleString('id-ID', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
   });
 }
 
@@ -812,7 +799,7 @@ function ScreenerContent() {
         header: 'P1 low / RSI',
         cell: ({ row }) => (
           <span className="text-muted-foreground tabular-nums">
-            {formatPrice(row.original.p1.low)} / {formatRsi(row.original.p1.rsi_14)}
+            {formatPrice(row.original.p1.low)} / {formatDecimal(row.original.p1.rsi_14)}
           </span>
         ),
       },
@@ -821,7 +808,7 @@ function ScreenerContent() {
         header: 'P2 low / RSI',
         cell: ({ row }) => (
           <span className="text-muted-foreground tabular-nums">
-            {formatPrice(row.original.p2.low)} / {formatRsi(row.original.p2.rsi_14)}
+            {formatPrice(row.original.p2.low)} / {formatDecimal(row.original.p2.rsi_14)}
           </span>
         ),
       },
@@ -873,7 +860,7 @@ function ScreenerContent() {
         header: 'Confidence',
         cell: ({ row }) => (
           <span className="tabular-nums">
-            <span className="font-semibold">{row.original.confidence_score}</span>{' '}
+            <span className="font-semibold tabular-nums">{formatNumber(row.original.confidence_score, 1)}</span>{' '}
             <span className="text-muted-foreground capitalize">{row.original.confidence_level}</span>
           </span>
         ),
@@ -897,12 +884,7 @@ function ScreenerContent() {
         header: 'Volume ratio',
         cell: ({ row }) => (
           <span className="tabular-nums">
-            {row.original.volume_ratio !== null
-              ? row.original.volume_ratio.toLocaleString('en-US', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })
-              : '-'}
+            {row.original.volume_ratio !== null ? formatDecimal(row.original.volume_ratio) : '-'}
           </span>
         ),
       },

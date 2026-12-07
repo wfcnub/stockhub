@@ -1,0 +1,95 @@
+/**
+ * Shared number formats for the whole UI.
+ *
+ * StockHub shows IDX stocks priced in rupiah, so numbers use the Indonesian convention (id-ID):
+ * "." groups thousands and "," marks decimals (11.573,05). Use these helpers in tables, metrics,
+ * tooltips and charts instead of calling toLocaleString or toFixed directly.
+ */
+
+export const NUMBER_LOCALE = 'id-ID';
+
+const EMPTY = '-';
+
+type Maybe = number | null | undefined;
+
+const formatterCache = new Map<string, Intl.NumberFormat>();
+
+function getFormatter(minimumFractionDigits: number, maximumFractionDigits: number): Intl.NumberFormat {
+  const key = `${minimumFractionDigits}:${maximumFractionDigits}`;
+  let formatter = formatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(NUMBER_LOCALE, { minimumFractionDigits, maximumFractionDigits });
+    formatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function isMissing(value: Maybe): value is null | undefined {
+  return value === null || value === undefined || Number.isNaN(value);
+}
+
+/** A plain number with up to `maxDigits` decimals, trailing zeros dropped: 25,5 or 1.234. */
+export function formatNumber(value: Maybe, maxDigits = 2): string {
+  if (isMissing(value)) return EMPTY;
+  return getFormatter(0, maxDigits).format(value);
+}
+
+/** A number with exactly `digits` decimals: 48,92. */
+export function formatDecimal(value: Maybe, digits = 2): string {
+  if (isMissing(value)) return EMPTY;
+  return getFormatter(digits, digits).format(value);
+}
+
+/** A whole count: 1.234. */
+export function formatInteger(value: Maybe): string {
+  if (isMissing(value)) return EMPTY;
+  return getFormatter(0, 0).format(Math.round(value));
+}
+
+/** A price in rupiah without the symbol: whole prices show no decimals (9.875), others two (11.573,05). */
+export function formatPrice(value: Maybe): string {
+  if (isMissing(value)) return EMPTY;
+  return Number.isInteger(value) ? formatInteger(value) : formatDecimal(value, 2);
+}
+
+/** A percentage with two decimals: 2,85%. */
+export function formatPercent(value: Maybe, digits = 2): string {
+  if (isMissing(value)) return EMPTY;
+  return `${formatDecimal(value, digits)}%`;
+}
+
+const COMPACT_STEPS = [
+  { size: 1e12, suffix: 'T' },
+  { size: 1e9, suffix: 'B' },
+  { size: 1e6, suffix: 'M' },
+] as const;
+
+/** A large number shortened with T (trillion), B (billion) or M (million): 1.120,00 T. */
+export function formatCompact(value: Maybe): string {
+  if (isMissing(value)) return EMPTY;
+  const step = COMPACT_STEPS.find(({ size }) => Math.abs(value) >= size);
+  return step ? `${formatDecimal(value / step.size, 2)} ${step.suffix}` : formatNumber(value, 2);
+}
+
+/** An amount in rupiah, shortened: Rp 1.120,00 T. */
+export function formatRupiahCompact(value: Maybe): string {
+  if (isMissing(value)) return EMPTY;
+  return `Rp ${formatCompact(value)}`;
+}
+
+/** Lightweight Charts series formats built on the helpers above (axis, last-value and crosshair labels). */
+export const CHART_PRICE_FORMAT = {
+  type: 'custom',
+  formatter: (value: number) => formatPrice(value),
+  minMove: 0.01,
+} as const;
+export const CHART_DECIMAL_FORMAT = {
+  type: 'custom',
+  formatter: (value: number) => formatDecimal(value, 2),
+  minMove: 0.01,
+} as const;
+export const CHART_VOLUME_FORMAT = {
+  type: 'custom',
+  formatter: (value: number) => formatCompact(value),
+  minMove: 1,
+} as const;

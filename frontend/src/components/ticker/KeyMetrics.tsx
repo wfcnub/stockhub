@@ -3,6 +3,7 @@
 import type { KeyMetrics as KeyMetricsType } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import { formatNumber, formatPercent, formatRupiahCompact } from '@/lib/format';
 
 interface KeyMetricsProps {
   symbol: string;
@@ -11,31 +12,9 @@ interface KeyMetricsProps {
   metrics: KeyMetricsType | null;
 }
 
-function formatNumber(value: number | null | undefined, prefix = '', suffix = ''): string {
-  if (value === null || value === undefined) return '-';
-
-  // Format large numbers (market cap)
-  if (Math.abs(value) >= 1e12) {
-    return `${prefix}${(value / 1e12).toFixed(2)}T${suffix}`;
-  }
-  if (Math.abs(value) >= 1e9) {
-    return `${prefix}${(value / 1e9).toFixed(2)}B${suffix}`;
-  }
-  if (Math.abs(value) >= 1e6) {
-    return `${prefix}${(value / 1e6).toFixed(2)}M${suffix}`;
-  }
-
-  return `${prefix}${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${suffix}`;
-}
-
-function formatPercent(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '-';
-  return `${value.toFixed(2)}%`;
-}
-
 export function KeyMetrics({ symbol, name, sector, metrics }: KeyMetricsProps) {
   const metricsData = [
-    { label: 'Market cap', value: formatNumber(metrics?.market_cap, '$') },
+    { label: 'Market cap (IDR)', value: formatRupiahCompact(metrics?.market_cap) },
     { label: 'P/E ratio', value: formatNumber(metrics?.pe_ratio) },
     { label: 'PBV', value: formatNumber(metrics?.pbv) },
     { label: 'Dividend yield', value: formatPercent(metrics?.dividend_yield) },

@@ -6,6 +6,9 @@ import { useTheme } from 'next-themes';
 import type { ChartDataPoint, MACDMovingAverageType } from '@/types';
 import { getChartThemeColors } from '@/lib/chartTheme';
 import { Card } from '@/components/ui/card';
+import { formatDecimal } from '@/lib/format';
+
+const formatChartDecimal = (value: number) => formatDecimal(value, 2);
 
 interface IndicatorsChartProps {
   data: ChartDataPoint[];
@@ -37,6 +40,7 @@ export function RSIChart({ data, height = 150 }: IndicatorsChartProps) {
       },
       width: chartContainerRef.current.clientWidth,
       height,
+      localization: { priceFormatter: formatChartDecimal },
       rightPriceScale: {
         borderVisible: false,
       },
@@ -142,6 +146,7 @@ export function MACDChart({ data, height = 150, mode = 'sma' }: MACDChartProps) 
       },
       width: chartContainerRef.current.clientWidth,
       height,
+      localization: { priceFormatter: formatChartDecimal },
       rightPriceScale: {
         borderVisible: false,
       },

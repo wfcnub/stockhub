@@ -7,6 +7,7 @@ import { statsQuery } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { formatInteger } from '@/lib/format';
 
 function formatSyncDate(dateString: string | undefined): string {
   if (!dateString) return 'not yet';
@@ -49,7 +50,7 @@ export function HeroSection() {
             <p className="mt-5 max-w-xl text-base text-pretty text-muted-foreground md:text-lg">
               Daily prices for{' '}
               <span className="font-semibold text-foreground tabular-nums">
-                {stats?.total_tickers?.toLocaleString() ?? '—'}
+                {stats ? formatInteger(stats.total_tickers) : '—'}
               </span>{' '}
               tickers in{' '}
               <span className="font-semibold text-foreground tabular-nums">{stats?.total_indexes ?? '—'}</span> indexes,
@@ -96,7 +97,7 @@ export function HeroSection() {
                     <li key={index.code} className="flex items-baseline justify-between gap-3">
                       <span className="truncate font-medium">{index.name}</span>
                       <span className="shrink-0 text-muted-foreground tabular-nums">
-                        {index.ticker_count.toLocaleString()} tickers
+                        {formatInteger(index.ticker_count)} tickers
                       </span>
                     </li>
                   ))}
