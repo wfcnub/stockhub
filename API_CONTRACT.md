@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.1)
+# StockHub API Contract (v1.2.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1017,6 +1017,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.2 | 2026-12-07 | No shape or behaviour change. Documentation fix: divergence events are invalidated by a later candle with `low < invalidation_level` (strict), as the code and section 7 already say; the `low <= invalidation_level` wording in rows 1.0.4 and 1.1.0 is superseded. Whether `p1.low` is the right level for confirmed events is an open product question (#72). |
 | 1.2.1 | 2026-12-07 | No shape changes. The sync now fills ticker `name`/`sector`/`industry` and a daily `key_metrics` row from Yahoo Finance (units documented under `GET /tickers/{symbol}`). A ticker with no source data on a first or full sync now counts in `failed_tickers` (`NoPriceDataError`). |
 | 1.2.0 | 2026-11-15 | Sync runs in a separate worker process (`python -m app.sync`), never in the API. `POST /sync/start` now returns `409` when a sync for the index is active, `400` for a bad `start_date` and `500` if the worker can't start; `sync_id` gains a random suffix. `GET /sync/progress` adds `progress.failed_tickers`. Today's bar is stored only after the IDX close (configurable). |
 | 1.1.1 | 2026-11-15 | `GET /health` now checks the database and returns `503` with `{status: unhealthy}` when it is unavailable. `GET /` reports the backend package version (`1.1.0`). Fixed route order so `GET /indicators/available-types` is no longer shadowed by `/indicators/{ticker_symbol}`. No request or response shape changes otherwise. |

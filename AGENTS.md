@@ -63,7 +63,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 
 ## 4) Workflow (every change)
 
-1. **Issue first.** Work starts from a GitHub issue with an owner label and a milestone. The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
+1. **Issue first.** Work starts from a GitHub issue that names its owner and milestone (the lead's token cannot set issue labels or milestones, so the first line of the body says `Owner: <name>. Milestone: <M0 or M1>.` and the lead's assignment message repeats it). The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
 2. **Milestone order.** Milestones run in order (M0 SDLC guardrails before M1 bugs and improvements). Do not fix a known bug inside an unrelated PR: pin it with a strict xfail test linked to its issue (section 9).
 3. **Fresh worktree.** Never edit the main checkout at `/srv/stockhub`. Start every branch from fresh `origin/master`:
    `git -C /srv/stockhub fetch && git -C /srv/stockhub worktree add /srv/stockhub/.worktrees/<branch> -b <branch> origin/master`.
