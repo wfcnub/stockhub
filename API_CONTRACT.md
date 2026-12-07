@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.0)
+# StockHub API Contract (v1.2.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -273,6 +273,10 @@ Returns ticker profile and latest key metrics (if available).
   }
 }
 ```
+
+Notes:
+- `name`, `sector` and `industry` come from Yahoo Finance's quote summary, filled by the sync worker (`name` is Yahoo's long name, e.g. `PT Bank Central Asia Tbk`; `sector`/`industry` use Yahoo's classification, e.g. `Financial Services` / `Banks - Regional`, not IDX-IC). They stay `null` until a sync has run for the ticker; a later empty answer never clears them.
+- `key_metrics` is the latest `key_metrics` row (one per ticker per sync day, `observation_date` in Asia/Jakarta). Units: `market_cap` in the quote currency (IDR), `pe_ratio` trailing, `pbv` and `eps` (trailing) as plain numbers, `dividend_yield` and `roe` in percent. Any field can be `null`; `key_metrics` is `null` when no row exists.
 
 **Error (404):**
 ```json
@@ -805,6 +809,8 @@ Notes:
 - One sync per index at a time (PostgreSQL advisory lock). A job whose worker is gone is marked `failed` on the next worker or API start; a fresh `pending` job gets a grace period (`SYNC_PENDING_GRACE_SECONDS`, default 300).
 - Today's bar is stored only once it is final, after `SYNC_BAR_FINAL_AFTER` (default 17:00 Asia/Jakarta). Each run re-fetches the last `SYNC_REFETCH_DAYS` (default 7) days so source revisions are applied.
 - A job is `failed` only if every ticker failed; otherwise it is `completed` and `progress.failed_tickers` counts the failures (details per ticker in `sync_status.error_message`).
+- A ticker for which the source returns no bars at all on its first sync (no stored prices) or on a `--full` run counts as failed, with `sync_status.error_message` starting `NoPriceDataError:` (typically a long IDX suspension or a delisting). An empty answer on an incremental run is normal (holiday) and not a failure.
+- After a ticker's prices and indicators are stored, the worker refreshes its `name`/`sector`/`industry` and today's `key_metrics` row (`SYNC_COMPANY_INFO`, default on; skipped when an incremental run brought no new or revised bar). This step is best effort and never fails the ticker.
 - The scheduled daily sync runs the same worker from a systemd timer (`python -m app.sync run --index JCI`), not through this endpoint.
 - Through the frontend proxy this endpoint is blocked (`405`) until the admin token exists.
 
@@ -1011,6 +1017,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.1 | 2026-12-07 | No shape changes. The sync now fills ticker `name`/`sector`/`industry` and a daily `key_metrics` row from Yahoo Finance (units documented under `GET /tickers/{symbol}`). A ticker with no source data on a first or full sync now counts in `failed_tickers` (`NoPriceDataError`). |
 | 1.2.0 | 2026-11-15 | Sync runs in a separate worker process (`python -m app.sync`), never in the API. `POST /sync/start` now returns `409` when a sync for the index is active, `400` for a bad `start_date` and `500` if the worker can't start; `sync_id` gains a random suffix. `GET /sync/progress` adds `progress.failed_tickers`. Today's bar is stored only after the IDX close (configurable). |
 | 1.1.1 | 2026-11-15 | `GET /health` now checks the database and returns `503` with `{status: unhealthy}` when it is unavailable. `GET /` reports the backend package version (`1.1.0`). Fixed route order so `GET /indicators/available-types` is no longer shadowed by `/indicators/{ticker_symbol}`. No request or response shape changes otherwise. |
 | 1.1.0 | 2026-04-28 | Stable triangle feature release: Full documentation of `/charts/{ticker_symbol}/triangles` and `/screener/triangles` endpoints with triangle-type (symmetrical, ascending, descending), state (potential, breakout), direction (bullish, bearish), confidence progression (1-2+ closes), volume ratio, and all supporting query parameters. Triangle detection is on-demand from existing `prices` data (no schema changes). Frontend integration complete with ticker chart overlays and screener mode switching. Also aligned invalidation logic across screener and chart divergence endpoints: backend now uses `low <= invalidation_level` (was `close`), emerging events are now checked for invalidation alongside aggressive, chart endpoint (`/charts/{ticker_symbol}/divergences`) now supports `include_invalidated` param and returns `is_invalidated` per row and `include_invalidated` in response envelope to match screener behavior. Frontend TickerChart now uses server-provided `is_invalidated` instead of client-side duplicate logic. |
