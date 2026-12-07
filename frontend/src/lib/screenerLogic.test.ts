@@ -1,0 +1,422 @@
+import { describe, expect, it } from 'vitest';
+import type { DivergenceScreenerItem, DivergenceScreenerResponse, TriangleScreenerItem } from '@/types';
+import {
+  DEFAULT_ITEMS_PER_PAGE,
+  buildDivergenceQueryParams,
+  buildScreenerSearchParams,
+  buildTriangleQueryParams,
+  filterDivergenceResults,
+  filterTriangleResults,
+  formatBreakoutDirection,
+  formatTriangleType,
+  getMaxPage,
+  getVisibleRange,
+  normalizeDivergenceResults,
+  normalizeGrade,
+  normalizeIndexCode,
+  normalizeSignalType,
+  normalizeStrategyType,
+  paginate,
+  parseScreenerUrlState,
+  resolveTriangleState,
+  summarizeDivergences,
+  summarizeTriangles,
+  toGradeFilter,
+  toMode,
+  toSignalFilter,
+  toStrategyFilter,
+  triangleTickerHref,
+} from './screenerLogic';
+import type { ScreenerUrlState, TriangleFilters } from './screenerLogic';
+
+const fromQuery = (query: string) => {
+  const params = new URLSearchParams(query);
+  return parseScreenerUrlState((key) => params.get(key));
+};
+
+const defaults: ScreenerUrlState = fromQuery('');
+
+function divergenceItem(overrides: Record<string, unknown> = {}): DivergenceScreenerItem {
+  return {
+    symbol: 'BBCA',
+    name: 'Bank Central Asia Tbk',
+    strategy_type: 'BULLISH_CONFIRMED',
+    type: 'regular',
+    logic_type: 'regular',
+    line_style: 'dashed',
+    color_hex: '#000000',
+    grade: 'neutral',
+    confirmation_degree: 2,
+    p1: { timestamp: 100, low: 10, rsi_14: 30 },
+    p2: { timestamp: 200, low: 9, rsi_14: 35 },
+    trough_timestamp: 200,
+    confirmation_timestamp: 300,
+    signal_timestamp: 300,
+    invalidation_level: null,
+    action: '',
+    ...overrides,
+  } as DivergenceScreenerItem;
+}
+
+function triangleItem(overrides: Record<string, unknown> = {}): TriangleScreenerItem {
+  return {
+    symbol: 'TLKM',
+    name: 'Telkom Indonesia Tbk',
+    triangle_type: 'symmetrical',
+    state: 'breakout',
+    breakout_direction: 'bullish',
+    line_style: 'solid',
+    color_hex: '#000000',
+    confidence_level: 'medium',
+    confidence_score: 70,
+    upper_touch_count: 3,
+    lower_touch_count: 2,
+    total_touch_count: 5,
+    breakout_close_count: 2,
+    volume_ratio: 1.4,
+    upper_line: { start_timestamp: 0, start_price: 120, end_timestamp: 1, end_price: 110 },
+    lower_line: { start_timestamp: 0, start_price: 80, end_timestamp: 1, end_price: 90 },
+    formation_start_timestamp: 0,
+    apex_timestamp: 1,
+    signal_timestamp: 1,
+    invalidation_level: null,
+    action: '',
+    ...overrides,
+  } as TriangleScreenerItem;
+}
+
+describe('normalising API values', () => {
+  it('reads signal types from loose spellings', () => {
+    expect(normalizeSignalType('Regular Bullish')).toBe('regular');
+    expect(normalizeSignalType('bullish_hidden')).toBe('hidden');
+    expect(normalizeSignalType('other')).toBeNull();
+    expect(normalizeSignalType(5)).toBeNull();
+    expect(normalizeSignalType('  ')).toBeNull();
+  });
+
+  it('reads grades and strategies from loose spellings', () => {
+    expect(normalizeGrade('Oversold')).toBe('oversold');
+    expect(normalizeGrade('neutral zone')).toBe('neutral');
+    expect(normalizeGrade('x')).toBeNull();
+    expect(normalizeStrategyType('Bullish Aggressive')).toBe('BULLISH_AGGRESSIVE');
+    expect(normalizeStrategyType('emerging')).toBe('BULLISH_EMERGING');
+    expect(normalizeStrategyType('BULLISH_CONFIRMED')).toBe('BULLISH_CONFIRMED');
+    expect(normalizeStrategyType(null)).toBeNull();
+  });
+
+  it('turns unknown filter values into "all"', () => {
+    expect(toSignalFilter('hidden')).toBe('hidden');
+    expect(toSignalFilter('x')).toBe('all');
+    expect(toGradeFilter('neutral')).toBe('neutral');
+    expect(toGradeFilter('x')).toBe('all');
+    expect(toStrategyFilter('BULLISH_EMERGING')).toBe('BULLISH_EMERGING');
+    expect(toStrategyFilter('x')).toBe('all');
+    expect(toMode('triangle')).toBe('triangle');
+    expect(toMode(null)).toBe('divergence');
+    expect(normalizeIndexCode('  lq45 ')).toBe('LQ45');
+  });
+
+  it('labels triangles and directions', () => {
+    expect(formatTriangleType('ascending')).toBe('Ascending');
+    expect(formatTriangleType('descending')).toBe('Descending');
+    expect(formatTriangleType('symmetrical')).toBe('Symmetrical');
+    expect(formatBreakoutDirection(null)).toBe('-');
+    expect(formatBreakoutDirection('bullish')).toBe('Bullish');
+    expect(formatBreakoutDirection('bearish')).toBe('Bearish');
+  });
+
+  it('resolves the triangle state from the two include switches', () => {
+    expect(resolveTriangleState(false, false, 'all')).toBeNull();
+    expect(resolveTriangleState(true, true, 'breakout')).toBe('breakout');
+    expect(resolveTriangleState(true, false, 'all')).toBe('potential');
+    expect(resolveTriangleState(false, true, 'all')).toBe('breakout');
+  });
+});
+
+describe('normalizeDivergenceResults', () => {
+  const normalize = (item: Record<string, unknown>) =>
+    normalizeDivergenceResults({
+      results: [divergenceItem({ action: undefined, ...item })],
+    } as unknown as DivergenceScreenerResponse)[0];
+
+  it('keeps well-formed items', () => {
+    expect(normalize({})).toMatchObject({
+      type: 'regular',
+      strategy_type: 'BULLISH_CONFIRMED',
+      grade: 'neutral',
+      signal_timestamp: 300,
+      invalidation_level: null,
+      is_invalidated: false,
+      action: 'Confirmed divergence setup',
+    });
+  });
+
+  it('reads aliased fields', () => {
+    expect(
+      normalize({ type: undefined, divergence_type: 'hidden_bullish', strategy_type: undefined, strategy: 'Emerging' }),
+    ).toMatchObject({
+      type: 'hidden',
+      strategy_type: 'BULLISH_EMERGING',
+    });
+  });
+
+  it('infers an aggressive strategy from an invalidation level, and oversold from a low RSI', () => {
+    const item = normalize({
+      strategy_type: undefined,
+      grade: undefined,
+      invalidation_level: 8.5,
+      p2: { timestamp: 200, low: 9, rsi_14: 28 },
+    });
+    expect(item).toMatchObject({
+      strategy_type: 'BULLISH_AGGRESSIVE',
+      grade: 'oversold',
+      invalidation_level: 8.5,
+      action: 'Potential Bottom - Monitor for Open Entry.',
+    });
+    expect(normalize({ strategy_type: undefined, grade: undefined, invalidation_level: 8.5 }).grade).toBe('neutral');
+  });
+
+  it('falls back from signal to confirmation to p2 timestamp', () => {
+    expect(normalize({ signal_timestamp: undefined }).signal_timestamp).toBe(300);
+    expect(normalize({ signal_timestamp: undefined, confirmation_timestamp: undefined }).signal_timestamp).toBe(200);
+  });
+
+  it('keeps the server action and invalidation flag', () => {
+    expect(normalize({ action: 'Watch', is_invalidated: true })).toMatchObject({
+      action: 'Watch',
+      is_invalidated: true,
+    });
+  });
+});
+
+describe('URL state', () => {
+  it('uses the defaults for an empty query', () => {
+    expect(defaults).toMatchObject({ mode: 'divergence', itemsPerPage: 10, page: 0, lookbackDays: 7 });
+    expect(defaults.divergence).toEqual({
+      pivotLeft: 5,
+      confirmedMin: 2,
+      confirmedMax: 5,
+      aggressiveMin: 0,
+      aggressiveMax: 1,
+      includeInvalidated: false,
+    });
+    expect(defaults.triangle).toEqual({
+      type: 'all',
+      state: 'all',
+      direction: 'all',
+      minConfidence: 0,
+      includePotential: true,
+      includeBreakouts: true,
+      lookbackBars: 60,
+      pivotLeft: 3,
+      pivotRight: 1,
+      breakoutRelaxed: false,
+      indexCode: '',
+    });
+  });
+
+  it('keeps valid values and replaces invalid or out-of-range ones', () => {
+    const state = fromQuery(
+      'mode=triangle&page_size=20&page=3&days=14&pivot_left=99&conf_min=-4&audit=1&tri_type=ascending&tri_state=nope&tri_min_conf=250&tri_lookback=10&tri_index=lq45',
+    );
+    expect(state).toMatchObject({ mode: 'triangle', itemsPerPage: 20, page: 2, lookbackDays: 14 });
+    expect(state.divergence).toMatchObject({ pivotLeft: 5, confirmedMin: 2, includeInvalidated: true });
+    expect(state.triangle).toMatchObject({
+      type: 'ascending',
+      state: 'all',
+      minConfidence: 0,
+      lookbackBars: 60,
+      indexCode: 'LQ45',
+    });
+    expect(fromQuery('page_size=7&days=5&page=0').itemsPerPage).toBe(DEFAULT_ITEMS_PER_PAGE);
+    expect(fromQuery('page_size=7&days=5&page=0')).toMatchObject({ lookbackDays: 7, page: 0 });
+  });
+
+  it('writes nothing for the defaults', () => {
+    expect(buildScreenerSearchParams(defaults).toString()).toBe('');
+  });
+
+  it('writes only the active mode and what differs from the defaults', () => {
+    const divergence = buildScreenerSearchParams({
+      ...defaults,
+      itemsPerPage: 50,
+      page: 2,
+      lookbackDays: 30,
+      divergence: { ...defaults.divergence, pivotLeft: 8, includeInvalidated: true },
+      triangle: { ...defaults.triangle, type: 'ascending' },
+    });
+    expect(divergence.toString()).toBe('page_size=50&page=3&days=30&pivot_left=8&audit=1');
+
+    const triangle = buildScreenerSearchParams({
+      ...defaults,
+      mode: 'triangle',
+      divergence: { ...defaults.divergence, pivotLeft: 8 },
+      triangle: {
+        ...defaults.triangle,
+        type: 'ascending',
+        includePotential: false,
+        breakoutRelaxed: true,
+        indexCode: ' lq45',
+      },
+    });
+    expect(triangle.toString()).toBe(
+      'mode=triangle&tri_type=ascending&tri_potential=0&tri_breakout_relaxed=1&tri_index=LQ45',
+    );
+  });
+
+  it('round-trips a state through the URL', () => {
+    const state: ScreenerUrlState = {
+      mode: 'triangle',
+      itemsPerPage: 20,
+      page: 1,
+      lookbackDays: 3,
+      divergence: defaults.divergence,
+      triangle: {
+        type: 'descending',
+        state: 'breakout',
+        direction: 'bearish',
+        minConfidence: 40,
+        includePotential: true,
+        includeBreakouts: false,
+        lookbackBars: 90,
+        pivotLeft: 4,
+        pivotRight: 2,
+        breakoutRelaxed: true,
+        indexCode: 'IDX30',
+      },
+    };
+    expect(fromQuery(buildScreenerSearchParams(state).toString())).toEqual(state);
+  });
+
+  it('links to the ticker page with the triangle filters', () => {
+    const triangle: TriangleFilters = { ...defaults.triangle };
+    expect(triangleTickerHref('BBCA', triangle)).toBe('/tickers/BBCA?mode=triangle');
+    expect(
+      triangleTickerHref('BBCA', { ...triangle, direction: 'bullish', minConfidence: 50, indexCode: 'lq45' }),
+    ).toBe('/tickers/BBCA?mode=triangle&tri_dir=bullish&tri_min_conf=50&tri_index=LQ45');
+  });
+});
+
+describe('request parameters', () => {
+  it('maps the divergence settings', () => {
+    expect(buildDivergenceQueryParams({ ...defaults.divergence, includeInvalidated: true })).toEqual({
+      pivot_left_window: 5,
+      confirmed_right_min: 2,
+      confirmed_right_max: 5,
+      aggressive_right_min: 0,
+      aggressive_right_max: 1,
+      include_invalidated: true,
+    });
+  });
+
+  it('maps the triangle filters, leaving out "all"', () => {
+    expect(buildTriangleQueryParams(defaults.triangle, 'all')).toMatchObject({
+      lookback_bars: 60,
+      pivot_left_window: 3,
+      pivot_right_window: 1,
+      breakout_relaxed: false,
+      triangle_types: undefined,
+      direction: 'all',
+      min_confidence: 0,
+      state: undefined,
+      index_code: undefined,
+      limit: 500,
+    });
+    expect(
+      buildTriangleQueryParams({ ...defaults.triangle, type: 'ascending', indexCode: ' lq45 ' }, 'potential'),
+    ).toMatchObject({ triangle_types: ['ascending'], state: 'potential', index_code: 'LQ45' });
+    expect(buildTriangleQueryParams(defaults.triangle, null).state).toBeUndefined();
+  });
+});
+
+describe('filtering', () => {
+  const items = [
+    divergenceItem({ symbol: 'A', strategy_type: 'BULLISH_CONFIRMED', type: 'regular', grade: 'oversold' }),
+    divergenceItem({ symbol: 'B', strategy_type: 'BULLISH_AGGRESSIVE', type: 'hidden', grade: 'neutral' }),
+    divergenceItem({ symbol: 'C', strategy_type: 'BULLISH_EMERGING', type: 'regular', grade: 'neutral' }),
+  ];
+  const symbols = (list: Array<{ symbol: string }>) => list.map((item) => item.symbol);
+
+  it('filters divergences by strategy, signal type and grade', () => {
+    expect(symbols(filterDivergenceResults(items, { strategy: 'all', signal: 'all', grade: 'all' }))).toEqual([
+      'A',
+      'B',
+      'C',
+    ]);
+    expect(
+      symbols(filterDivergenceResults(items, { strategy: 'BULLISH_AGGRESSIVE', signal: 'all', grade: 'all' })),
+    ).toEqual(['B']);
+    expect(symbols(filterDivergenceResults(items, { strategy: 'all', signal: 'regular', grade: 'all' }))).toEqual([
+      'A',
+      'C',
+    ]);
+    expect(symbols(filterDivergenceResults(items, { strategy: 'all', signal: 'all', grade: 'oversold' }))).toEqual([
+      'A',
+    ]);
+    expect(symbols(filterDivergenceResults(items, { strategy: 'all', signal: 'regular', grade: 'neutral' }))).toEqual([
+      'C',
+    ]);
+  });
+
+  const triangles = [
+    triangleItem({ symbol: 'P', state: 'potential', breakout_direction: null, confidence_score: 90 }),
+    triangleItem({ symbol: 'U', breakout_direction: 'bullish', confidence_score: 60 }),
+    triangleItem({ symbol: 'D', breakout_direction: 'bearish', confidence_score: 40, triangle_type: 'descending' }),
+  ];
+  const none = { type: 'all', direction: 'all', minConfidence: 0 } as const;
+
+  it('filters triangles by type, state, direction and confidence', () => {
+    expect(symbols(filterTriangleResults(triangles, none, 'all'))).toEqual(['P', 'U', 'D']);
+    expect(symbols(filterTriangleResults(triangles, none, 'potential'))).toEqual(['P']);
+    expect(symbols(filterTriangleResults(triangles, { ...none, type: 'descending' }, 'all'))).toEqual(['D']);
+    expect(symbols(filterTriangleResults(triangles, { ...none, direction: 'bullish' }, 'all'))).toEqual(['U']);
+    expect(symbols(filterTriangleResults(triangles, { ...none, minConfidence: 60 }, 'all'))).toEqual(['P', 'U']);
+  });
+
+  it('returns nothing when neither potential nor breakouts are wanted', () => {
+    expect(filterTriangleResults(triangles, none, null)).toEqual([]);
+  });
+});
+
+describe('paging and summaries', () => {
+  const list = Array.from({ length: 25 }, (_, i) => i + 1);
+
+  it('slices pages', () => {
+    expect(paginate(list, 0, 10)).toEqual(list.slice(0, 10));
+    expect(paginate(list, 2, 10)).toEqual([21, 22, 23, 24, 25]);
+    expect(paginate(list, 5, 10)).toEqual([]);
+  });
+
+  it('finds the last page', () => {
+    expect(getMaxPage(0, 10)).toBe(0);
+    expect(getMaxPage(10, 10)).toBe(0);
+    expect(getMaxPage(11, 10)).toBe(1);
+    expect(getMaxPage(25, 10)).toBe(2);
+  });
+
+  it('gives the one-based range under the table', () => {
+    expect(getVisibleRange(25, 0, 10)).toEqual({ totalPages: 3, visibleStart: 1, visibleEnd: 10 });
+    expect(getVisibleRange(25, 2, 10)).toEqual({ totalPages: 3, visibleStart: 21, visibleEnd: 25 });
+    expect(getVisibleRange(0, 0, 10)).toEqual({ totalPages: 0, visibleStart: 0, visibleEnd: 0 });
+  });
+
+  it('counts divergences', () => {
+    expect(
+      summarizeDivergences([
+        divergenceItem({ type: 'regular', strategy_type: 'BULLISH_CONFIRMED', grade: 'oversold' }),
+        divergenceItem({ type: 'hidden', strategy_type: 'BULLISH_AGGRESSIVE', is_invalidated: true }),
+        divergenceItem({ type: 'regular', strategy_type: 'BULLISH_EMERGING' }),
+      ]),
+    ).toEqual({ regular: 2, hidden: 1, aggressive: 1, confirmed: 1, emerging: 1, invalidated: 1, oversold: 1 });
+  });
+
+  it('counts triangles', () => {
+    expect(
+      summarizeTriangles([
+        triangleItem({ state: 'potential', breakout_direction: null, confidence_level: 'high' }),
+        triangleItem({ breakout_direction: 'bullish' }),
+        triangleItem({ breakout_direction: 'bearish', confidence_level: 'high' }),
+      ]),
+    ).toEqual({ potential: 1, breakout: 2, bullish: 1, bearish: 1, highConfidence: 2 });
+  });
+});
