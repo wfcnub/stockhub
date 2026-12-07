@@ -15,7 +15,7 @@ Every fact has one home. CI fails when a home and the code disagree, so drift is
 | Repo paths named in README.md and AGENTS.md | the tree | `scripts/check_docs.py` (backticked paths must exist) |
 | "This change needs a doc change" | PR path rules | `scripts/check_docs.py --pr-base` plus `.github/pull_request_template.md` |
 | Quality gates | `backend/scripts/check.sh`, `npm run check` in `frontend/` | CI calls the same scripts agents run |
-| Quant and sync invariants | section 10 and the FV models (#38) | property tests, FV proofs and a source-hash manifest (#37, #38) |
+| Quant and sync invariants | section 10, `fv/manifest.toml` | property tests (`backend/tests/test_*_properties.py`), FV proofs and the source-hash manifest (`scripts/check_fv_manifest.py`, CI job `fv`) |
 | Known bugs | GitHub issues (milestone M1) | `pytest.mark.xfail(strict=True, reason="#N")`: fixing the bug fails CI until the marker goes |
 
 Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.py` (add `--pr-base origin/master` and `PR_BODY="$(cat body.md)"` to test the PR rules).
@@ -173,11 +173,11 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ## 10) Formal Verification (FV)
 
-Status: pilot, moving into the repo and CI under milestone M0 (#37, #38, #41). Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`); the TLA+ sync model (#38) and Schemathesis (#41) are still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
-| 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Bend model in the shared sandbox; moving to the repo (#38) |
+| 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
 | 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | #38 |
 | 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check done; #39, #41 |
 
@@ -189,9 +189,9 @@ Invariants to keep true (the specs the FV checks encode):
 - **Sync:** at most one worker writes an index at a time; a ticker marked `completed` has indicators for every committed price, also after a crash and an incremental retry; recovery never fails a job whose worker holds the lock; `0 <= failed_tickers <= processed_tickers <= total_tickers`; no bar for today enters `prices` before market close (WIB).
 - **API and DB:** no input produces an unhandled 5xx; hard deletes leave no orphan rows; natural keys stay unique (including `NULLS NOT DISTINCT` on `technical_indicators`); stored timestamps are timezone-aware UTC.
 
-Model drift rule: an FV model records which source functions it models and a hash of their source (#38). When you change covered code, update the model, re-run it and refresh the hash in the same PR. A law that now fails is a finding to report as an issue, never something to delete.
+Model drift rule: `fv/manifest.toml` lists each model, the source symbols it models and a hash of their code (AST, so formatting and comments do not count). CI fails when covered code changes without the manifest. When you change covered code, update the model, re-run it and refresh the hash in the same PR (steps in `fv/README.md`). A law that now fails is a finding to report as an issue, never something to delete.
 
-Until #38 lands, the Bend model lives in the shared sandbox `/var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox/` (run `BEND_NO_TELEMETRY=1 ~/.bend/bin/bend PROOF.bend`, expect `ALL PROOFS CHECK`).
+Run every model: `cd backend && uv run python ../scripts/check_fv_manifest.py --run` (Bend on codenv is `~/.bend/bin/bend`; put it on `PATH`). The old shared sandbox copy is retired; `fv/bend/` is the only copy.
 
 Known findings (milestone M1; fix only in the assigned issue, pin with strict xfail until then):
 

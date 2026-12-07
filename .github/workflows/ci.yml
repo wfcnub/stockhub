@@ -245,10 +245,41 @@ jobs:
   # The one check name for branch protection: it passes only when every job it needs passed.
   # Add each new required job of this workflow to `needs` (skipped or cancelled counts as a failure).
   # Required jobs must therefore run on every PR: no path filters on them.
+  fv:
+    name: Formal verification (Bend proofs, model manifest)
+    runs-on: ubuntu-24.04
+    env:
+      BEND_VERSION: "2.0.40"
+      # sha256 of bend-2.0.40-linux-x64.tar.gz, as published in https://bend-lang.com/install.sh
+      BEND_SHA256: c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b
+      BEND_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install Bend (pinned version and checksum)
+        run: |
+          name="bend-${BEND_VERSION}-linux-x64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "/tmp/$name" \
+            "https://github.com/bendlang/bend/releases/download/v${BEND_VERSION}/$name"
+          echo "${BEND_SHA256}  /tmp/$name" | sha256sum -c -
+          mkdir -p "$HOME/.bend"
+          tar xzf "/tmp/$name" -C "$HOME/.bend" --strip-components=1
+          echo "$HOME/.bend/bin" >> "$GITHUB_PATH"
+      - name: Manifest matches code, and every model checks
+        working-directory: backend
+        run: uv run --no-project python ../scripts/check_fv_manifest.py --run
+
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [workflows, backend, frontend, frontend-e2e, docker, compose, docs, shellcheck, deploy-smoke]
+    needs: [workflows, backend, frontend, frontend-e2e, docker, compose, docs, fv, shellcheck, deploy-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: Every required job succeeded
