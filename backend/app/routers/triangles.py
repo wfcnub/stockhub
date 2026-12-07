@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import Index, Ticker
+from app.schemas.common import errors
+from app.schemas.signals import TickerTrianglesResponse, TriangleScreenerResponse
 from app.services.triangle_detector import (
     BREAKOUT_DIRECTION_BEARISH,
     BREAKOUT_DIRECTION_BULLISH,
@@ -118,7 +120,11 @@ def _event_matches(
     return True
 
 
-@router.get("/charts/{ticker_symbol}/triangles")
+@router.get(
+    "/charts/{ticker_symbol}/triangles",
+    response_model=TickerTrianglesResponse,
+    responses=errors(400, 404),
+)
 def get_ticker_triangles(
     ticker_symbol: str,
     lookback_bars: int = Query(
@@ -208,7 +214,11 @@ def get_ticker_triangles(
     }
 
 
-@router.get("/screener/triangles")
+@router.get(
+    "/screener/triangles",
+    response_model=TriangleScreenerResponse,
+    responses=errors(400, 404),
+)
 def get_triangle_screener(
     days: int = Query(
         7,

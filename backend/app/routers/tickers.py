@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker
+from app.schemas.common import errors
+from app.schemas.market import ChartResponse, TickerDetail, TickerListResponse
 
 router = APIRouter(prefix="/tickers", tags=["tickers"])
 
 
-@router.get("/")
+@router.get("/", response_model=TickerListResponse, responses=errors(400))
 def get_tickers(
     search: Optional[str] = Query(None, description="Search by symbol or name"),
     index: Optional[str] = Query(None, description="Filter by index code"),
@@ -85,7 +87,7 @@ def get_tickers(
     }
 
 
-@router.get("/{symbol}")
+@router.get("/{symbol}", response_model=TickerDetail, responses=errors(404))
 def get_ticker(symbol: str, db: Session = Depends(get_db)):
     """
     Get ticker details by symbol.
@@ -132,7 +134,12 @@ def get_ticker(symbol: str, db: Session = Depends(get_db)):
     return response
 
 
-@router.get("/{symbol}/chart")
+@router.get(
+    "/{symbol}/chart",
+    response_model=ChartResponse,
+    responses=errors(400, 404),
+    response_model_exclude_unset=True,
+)
 def get_ticker_chart(
     symbol: str,
     range: str = Query("ALL", description="Preset range: 1M, 3M, 6M, 1Y, 5Y, ALL"),

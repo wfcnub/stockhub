@@ -10,6 +10,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import get_db
 from app.models import Index, SyncJob, Ticker
+from app.schemas.common import errors
+from app.schemas.sync import (
+    DiscoverResponse,
+    InitIndexResponse,
+    MigrateMacdResponse,
+    SyncProgressResponse,
+    SyncStartResponse,
+    SyncStatusResponse,
+    SyncStopResponse,
+)
 from app.services.data_sync import DataSyncService
 from app.sync.runner import ACTIVE_STATUSES, create_job, recover_stale_jobs
 
@@ -44,7 +54,11 @@ def _spawn_sync_worker(sync_id: str, start_date: Optional[str]) -> None:
     subprocess.Popen(cmd, cwd=BACKEND_DIR, stdin=subprocess.DEVNULL, start_new_session=True)
 
 
-@router.post("/start")
+@router.post(
+    "/start",
+    response_model=SyncStartResponse,
+    responses=errors(400, 404, 409, 500),
+)
 def start_sync(
     index_code: str = Query(..., description="Index code to sync (e.g., JCI)"),
     start_date: Optional[str] = Query(None, description="Start date YYYY-MM-DD"),
@@ -100,7 +114,7 @@ def start_sync(
     }
 
 
-@router.get("/progress")
+@router.get("/progress", response_model=SyncProgressResponse, responses=errors(404))
 def get_sync_progress(
     sync_id: Optional[str] = Query(
         None,
@@ -139,7 +153,7 @@ def get_sync_progress(
     }
 
 
-@router.post("/stop")
+@router.post("/stop", response_model=SyncStopResponse, responses=errors(404))
 def stop_sync(
     sync_id: Optional[str] = Query(
         None,
@@ -178,7 +192,12 @@ def stop_sync(
     }
 
 
-@router.post("/migrate-macd")
+@router.post(
+    "/migrate-macd",
+    response_model=MigrateMacdResponse,
+    responses=errors(404),
+    response_model_exclude_unset=True,
+)
 def migrate_macd_data(
     index_code: Optional[str] = Query(None, description="Optional index code scope (e.g., JCI)"),
     include_inactive: bool = Query(False, description="Include inactive tickers"),
@@ -209,7 +228,7 @@ def migrate_macd_data(
     }
 
 
-@router.post("/init-index")
+@router.post("/init-index", response_model=InitIndexResponse, responses=errors(400))
 def init_index(
     code: str = Query(..., description="Index code (e.g., JCI)"),
     name: str = Query(..., description="Index name"),
@@ -238,7 +257,11 @@ def init_index(
     }
 
 
-@router.post("/discover/{index_code}")
+@router.post(
+    "/discover/{index_code}",
+    response_model=DiscoverResponse,
+    responses=errors(404, 500),
+)
 def discover_tickers(index_code: str, db: Session = Depends(get_db)):
     """
     Discover and sync ticker list for an index from the remote source.
@@ -272,7 +295,7 @@ def discover_tickers(index_code: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Failed to sync ticker list: {str(e)}")
 
 
-@router.get("/status/{symbol}")
+@router.get("/status/{symbol}", response_model=SyncStatusResponse, responses=errors(404))
 def get_sync_status(symbol: str, db: Session = Depends(get_db)):
     """Get last sync status for a ticker"""
     ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()

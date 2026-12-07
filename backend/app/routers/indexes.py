@@ -5,45 +5,23 @@ Index management router - CRUD operations for market indexes
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import Index, Ticker
-
-
-# Request/Response schemas
-class IndexCreate(BaseModel):
-    code: str
-    name: str
-    yfinance_suffix: Optional[str] = ""
-
-
-class IndexUpdate(BaseModel):
-    code: Optional[str] = None
-    name: Optional[str] = None
-    is_active: Optional[bool] = None
-    yfinance_suffix: Optional[str] = None
-
-
-class IndexResponse(BaseModel):
-    id: int
-    code: str
-    name: str
-    yfinance_suffix: str
-    ticker_count: int
-    is_active: bool
-    last_synced_at: Optional[str] = None
-    created_at: str
-
-    class Config:
-        from_attributes = True
-
+from app.schemas.common import errors
+from app.schemas.market import (
+    IndexCreate,
+    IndexDeleteResponse,
+    IndexListResponse,
+    IndexResponse,
+    IndexUpdate,
+)
 
 router = APIRouter(prefix="/indexes", tags=["indexes"])
 
 
-@router.get("")
+@router.get("", response_model=IndexListResponse)
 def list_indexes(
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     db: Session = Depends(get_db),
@@ -78,7 +56,7 @@ def list_indexes(
     }
 
 
-@router.get("/{index_id}")
+@router.get("/{index_id}", response_model=IndexResponse, responses=errors(404))
 def get_index(index_id: int, db: Session = Depends(get_db)):
     """
     Get a single index by ID.
@@ -102,7 +80,7 @@ def get_index(index_id: int, db: Session = Depends(get_db)):
     }
 
 
-@router.post("")
+@router.post("", response_model=IndexResponse, responses=errors(400))
 def create_index(index_data: IndexCreate, db: Session = Depends(get_db)):
     """
     Create a new market index.
@@ -137,7 +115,7 @@ def create_index(index_data: IndexCreate, db: Session = Depends(get_db)):
     }
 
 
-@router.patch("/{index_id}")
+@router.patch("/{index_id}", response_model=IndexResponse, responses=errors(400, 404))
 def update_index(index_id: int, index_data: IndexUpdate, db: Session = Depends(get_db)):
     """
     Update an existing index.
@@ -184,7 +162,12 @@ def update_index(index_id: int, index_data: IndexUpdate, db: Session = Depends(g
     }
 
 
-@router.delete("/{index_id}")
+@router.delete(
+    "/{index_id}",
+    response_model=IndexDeleteResponse,
+    responses=errors(404),
+    response_model_exclude_unset=True,
+)
 def delete_index(
     index_id: int,
     hard_delete: bool = Query(

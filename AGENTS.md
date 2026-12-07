@@ -8,7 +8,7 @@ Every fact has one home. CI fails when a home and the code disagree, so drift is
 
 | Fact | Home | Guard |
 |---|---|---|
-| Routes, params, shapes, errors | `API_CONTRACT.md` | `scripts/check_docs.py` (routes); typed OpenAPI snapshot and generated frontend types (#39, #43) |
+| Routes, params, shapes, errors | `API_CONTRACT.md` | `scripts/check_docs.py` (routes); Pydantic response models on every route and the committed `backend/openapi.json` (`backend/tests/test_openapi_snapshot.py` regenerates and diffs it); generated frontend types (#43) |
 | Tables, columns, constraints | `DB_DESIGN.md` | `scripts/check_docs.py` (tables and columns) |
 | Stack versions (Next.js, React, Tailwind, Python, PostgreSQL, Node.js) | `frontend/package.json`, `backend/pyproject.toml`, compose files, `frontend/.nvmrc` | `scripts/check_docs.py` (any version named in README.md or AGENTS.md must match) |
 | Contract and DB doc versions | title line of each doc and its changelog | `scripts/check_docs.py` (title equals newest changelog row; other docs link instead of restating) |
@@ -44,6 +44,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 - `backend/`: FastAPI app, SQLAlchemy models, sync and indicator services.
   - `backend/app/main.py`: app entrypoint, CORS, router wiring.
   - `backend/app/routers/`: HTTP endpoints (`stats`, `indexes`, `tickers`, `prices`, `indicators`, `sync`, `divergences`, `triangles`).
+  - `backend/app/schemas/`: Pydantic response models of every route (`common`, `market`, `signals`, `sync`). `backend/openapi.json` is generated from them.
   - `backend/app/models/`: DB models (tables listed in `DB_DESIGN.md`).
   - `backend/app/services/`: domain logic (sync pipeline, divergence and triangle detection).
   - `backend/app/sync/`: the sync worker CLI and its runner.
@@ -85,6 +86,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Local test PostgreSQL (user-space, no root, gitignored `backend/.local-pg/`): `cd backend && scripts/local-pg.sh setup`, then `LOCAL_PG=1 uv run pytest`; remove it with `scripts/local-pg.sh destroy`. `TEST_DATABASE_URL` takes precedence; CI uses its own PostgreSQL 18 service.
   - `cd backend && uv run uvicorn app.main:app --reload --port 8000`
 - Backend gate (CI runs the same script): `cd backend && scripts/check.sh` runs `uv sync --frozen`, ruff check, ruff format --check, mypy and pytest. It uses `TEST_DATABASE_URL` if set, otherwise the local test PostgreSQL (set up on first use). Database tests that cannot run fail the gate instead of skipping (`REQUIRE_PG=1`; `CHECK_ALLOW_PG_SKIP=1` lifts it for a quick local run). `scripts/check.sh lint` and `scripts/check.sh test` run one half. mypy is informational until #40 (`MYPY_BLOCKING=1` makes it fail the gate). Run it before every backend PR and quote its last line (`GATE OK`) in the PR.
+  - OpenAPI snapshot: after any route, parameter or response-model change run `cd backend && uv run python scripts/export_openapi.py` and commit `backend/openapi.json` (`--check` only compares). Every route needs a `response_model`; routes whose handler leaves keys out also set `response_model_exclude_unset=True` so the JSON stays as the handler built it.
   - Single tools while iterating: `uv run ruff check .`, `uv run pytest tests/test_x.py`, `uv run mypy app indicators`.
   - Indicator golden tests (`backend/tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
@@ -106,7 +108,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 ## 6) API and DB Alignment Rules
 
 - All public API routes are under `/api/v1` (plus `/health` and `/`).
-- If endpoint behavior changes (params, defaults, response fields, status mapping, errors), update in the same PR: router or service, `frontend/src/lib/api.ts`, `frontend/src/types/index.ts`, `API_CONTRACT.md` (with a changelog row and title version bump).
+- If endpoint behavior changes (params, defaults, response fields, status mapping, errors), update in the same PR: router or service, the response model in `backend/app/schemas/`, `backend/openapi.json`, `frontend/src/lib/api.ts`, `frontend/src/types/index.ts`, `API_CONTRACT.md` (with a changelog row and title version bump).
 - If a model, table, constraint or index changes, update in the same PR: the SQLAlchemy models, an Alembic migration, impacted routers and services, `DB_DESIGN.md` (table docs, SQL schema, changelog row and title version bump).
 - README.md and other docs link to these files instead of copying route or table lists.
 
@@ -174,7 +176,7 @@ Status: pilot, moving into the repo and CI under milestone M0 (#37, #38, #41). A
 |---|---|---|---|
 | 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Bend model in the shared sandbox; moving to the repo (#38) |
 | 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | #38 |
-| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check done; #39, #41 |
+| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check and OpenAPI snapshot done; #41 |
 
 Invariants to keep true (the specs the FV checks encode):
 

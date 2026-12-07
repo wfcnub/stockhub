@@ -1,0 +1,93 @@
+"""Divergence and triangle responses."""
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+
+class DivergencePoint(BaseModel):
+    timestamp: int
+    low: float
+    close: float
+    rsi_14: float
+
+
+class DivergenceEvent(BaseModel):
+    strategy_type: Literal["BULLISH_CONFIRMED", "BULLISH_AGGRESSIVE", "BULLISH_EMERGING"]
+    type: Literal["regular", "hidden"]
+    logic_type: Literal["regular", "hidden"]
+    line_style: Literal["dashed", "dotted"]
+    color_hex: str
+    grade: Literal["oversold", "neutral"]
+    confirmation_degree: int
+    p1: DivergencePoint
+    p2: DivergencePoint
+    trough_timestamp: int
+    confirmation_timestamp: int
+    signal_timestamp: int
+    invalidation_level: float
+    action: str
+    is_invalidated: bool
+
+
+class DivergenceScreenerEvent(DivergenceEvent):
+    symbol: str
+    name: str | None
+
+
+class TickerDivergencesResponse(BaseModel):
+    symbol: str
+    include_invalidated: bool
+    events: list[DivergenceEvent]
+
+
+class DivergenceScreenerResponse(BaseModel):
+    lookback_days: int
+    include_invalidated: bool
+    count: int
+    results: list[DivergenceScreenerEvent]
+
+
+class TriangleLine(BaseModel):
+    start_timestamp: int
+    start_price: float
+    end_timestamp: int
+    end_price: float
+
+
+class TriangleEvent(BaseModel):
+    triangle_type: Literal["symmetrical", "ascending", "descending"]
+    state: Literal["potential", "breakout"]
+    breakout_direction: Literal["bullish", "bearish"] | None
+    line_style: Literal["dashed", "solid"]
+    color_hex: str
+    confidence_level: Literal["low", "medium", "high"]
+    confidence_score: int
+    upper_touch_count: int
+    lower_touch_count: int
+    total_touch_count: int
+    breakout_close_count: int
+    volume_ratio: float | None
+    upper_line: TriangleLine
+    lower_line: TriangleLine
+    formation_start_timestamp: int
+    apex_timestamp: int
+    signal_timestamp: int
+    invalidation_level: float | None
+    action: str
+
+
+class TriangleScreenerEvent(TriangleEvent):
+    symbol: str
+    name: str | None
+
+
+class TickerTrianglesResponse(BaseModel):
+    symbol: str
+    events: list[TriangleEvent]
+
+
+class TriangleScreenerResponse(BaseModel):
+    lookback_days: int
+    count: int
+    results: list[TriangleScreenerEvent]

@@ -1,0 +1,232 @@
+"""Stats, indexes, tickers, prices, indicators."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# --- stats and screener -------------------------------------------------------------------------
+class StatsIndex(BaseModel):
+    code: str
+    name: str
+    yfinance_suffix: str
+    ticker_count: int
+    last_sync: str | None
+
+
+class StatsResponse(BaseModel):
+    total_tickers: int
+    total_indexes: int
+    last_global_sync: str | None
+    indexes: list[StatsIndex]
+
+
+class ScreenerRow(BaseModel):
+    symbol: str
+    name: str | None
+    sector: str | None
+    latest_close: float | None
+    latest_volume: int | None
+
+
+class ScreenerResponse(BaseModel):
+    total: int
+    results: list[ScreenerRow]
+
+
+class ScreenerPresetResponse(BaseModel):
+    """Returned for `preset=bullish_divergence` (not implemented yet: always empty)."""
+
+    preset: str
+    results: list[ScreenerRow]
+
+
+# --- indexes ------------------------------------------------------------------------------------
+class IndexCreate(BaseModel):
+    code: str
+    name: str
+    yfinance_suffix: str | None = ""
+
+
+class IndexUpdate(BaseModel):
+    code: str | None = None
+    name: str | None = None
+    is_active: bool | None = None
+    yfinance_suffix: str | None = None
+
+
+class IndexResponse(BaseModel):
+    id: int
+    code: str
+    name: str
+    yfinance_suffix: str
+    ticker_count: int
+    is_active: bool
+    last_synced_at: str | None
+    created_at: str | None
+
+
+class IndexListResponse(BaseModel):
+    total: int
+    data: list[IndexResponse]
+
+
+class IndexDeleteResponse(BaseModel):
+    """Soft delete also returns `is_active: false`; hard delete omits it."""
+
+    deleted: bool
+    hard_delete: bool
+    id: int
+    code: str
+    is_active: bool | None = None
+    message: str
+
+
+# --- tickers ------------------------------------------------------------------------------------
+class TickerListItem(BaseModel):
+    symbol: str
+    name: str | None
+    sector: str | None
+    industry: str | None
+    index: str | None
+
+
+class TickerListResponse(BaseModel):
+    total: int
+    data: list[TickerListItem]
+
+
+class KeyMetrics(BaseModel):
+    market_cap: int | None
+    pe_ratio: float | None
+    pbv: float | None
+    dividend_yield: float | None
+    eps: float | None
+    roe: float | None
+    observation_date: str
+
+
+class TickerDetail(TickerListItem):
+    key_metrics: KeyMetrics | None
+
+
+class MacdPoint(BaseModel):
+    value: float
+    signal: float | None
+    histogram: float | None
+    ma_type: Literal["sma", "ema"]
+
+
+class ChartIndicators(BaseModel):
+    """Indicator values of one chart bar.
+
+    `ma_<period>` keys (for example `ma_20`) are numbers and vary with the stored SMA windows,
+    so they are open-ended extras. `macd` is the mode picked by `macd_ma_type`; `macd_modes`
+    holds every stored mode.
+    """
+
+    model_config = ConfigDict(extra="allow")
+    __pydantic_extra__: dict[str, float | None]
+
+    rsi_14: float | None = None
+    macd: MacdPoint | None = None
+    macd_modes: dict[str, MacdPoint] | None = None
+
+
+class ChartPrice(BaseModel):
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float
+    volume: int | None
+
+
+class ChartPoint(BaseModel):
+    date: str
+    price: ChartPrice
+    indicators: ChartIndicators
+
+
+class ChartResponse(BaseModel):
+    symbol: str
+    range: str
+    macd_ma_type: Literal["sma", "ema"]
+    data: list[ChartPoint]
+
+
+# --- prices -------------------------------------------------------------------------------------
+class PriceTicker(BaseModel):
+    symbol: str
+    name: str | None
+
+
+class PriceBar(BaseModel):
+    date: str
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float
+    volume: int | None
+    adj_close: float | None
+
+
+class PriceHistoryResponse(BaseModel):
+    ticker: PriceTicker
+    data: list[PriceBar]
+    count: int
+
+
+class LatestPriceBar(BaseModel):
+    date: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+    adj_close: float | None
+
+
+class LatestPriceResponse(BaseModel):
+    ticker: PriceTicker
+    data: LatestPriceBar
+
+
+# --- indicators ---------------------------------------------------------------------------------
+class IndicatorTypeInfo(BaseModel):
+    type: str
+    name: str
+    default_periods: list[int] | None
+    params: dict[str, int] | None = None
+    modes: list[str] | None = None
+    default_mode: str | None = None
+    storage_types: list[str] | None = None
+
+
+class AvailableIndicatorTypesResponse(BaseModel):
+    indicator_types: list[IndicatorTypeInfo]
+
+
+class IndicatorRow(BaseModel):
+    date: str
+    indicator_type: str
+    window_period: int | None
+    value: float | None
+    extra_data: str | None = Field(description="JSON text (MACD signal and histogram) or null")
+
+
+class IndicatorsResponse(BaseModel):
+    ticker: str
+    indicators: list[IndicatorRow]
+
+
+class LatestIndicatorRow(BaseModel):
+    indicator_type: str
+    window_period: int | None
+    value: float | None
+    extra_data: str | None
+
+
+class LatestIndicatorsResponse(BaseModel):
+    ticker: str
+    date: str | None
+    indicators: list[LatestIndicatorRow]

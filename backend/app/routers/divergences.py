@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import Ticker
+from app.schemas.common import errors
+from app.schemas.signals import DivergenceScreenerResponse, TickerDivergencesResponse
 from app.services.divergence_detector import DivergenceConfig, DivergenceDetectorService
 
 router = APIRouter(tags=["divergences"])
@@ -40,7 +42,11 @@ def _build_divergence_config(
     )
 
 
-@router.get("/charts/{ticker_symbol}/divergences")
+@router.get(
+    "/charts/{ticker_symbol}/divergences",
+    response_model=TickerDivergencesResponse,
+    responses=errors(400, 404),
+)
 def get_ticker_divergences(
     ticker_symbol: str,
     pivot_left_window: int = Query(
@@ -117,7 +123,11 @@ def get_ticker_divergences(
     }
 
 
-@router.get("/screener/divergences")
+@router.get(
+    "/screener/divergences",
+    response_model=DivergenceScreenerResponse,
+    responses=errors(400),
+)
 def get_divergence_screener(
     days: int = Query(
         7,
