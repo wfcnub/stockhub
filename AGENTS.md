@@ -59,9 +59,9 @@ This file briefs coding agents working in this repository.
   - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds/reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
 - Frontend local:
   - `cd frontend && npm run dev`
-- Frontend quality gates:
-  - `cd frontend && npm run lint`
-  - `cd frontend && npm run build`
+- Frontend quality gate (CI runs the same command):
+  - `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL` if you want the build to match CI (`/api/v1`).
+  - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
 
 ## 4) API/DB Alignment Rules
 
