@@ -323,7 +323,7 @@ export function TickerChart({
     const volumeData = data.map((d) => ({
       time: d.date as string,
       value: isFiniteNumber(d.price.volume) ? d.price.volume : 0,
-      color: d.price.close >= d.price.open ? themeColors.volumeUp : themeColors.volumeDown,
+      color: d.price.close >= (d.price.open ?? 0) ? themeColors.volumeUp : themeColors.volumeDown,
     }));
 
     candlestickSeries.setData(candleData);
@@ -447,7 +447,7 @@ export function TickerChart({
         const triangleColor = getTriangleColor(event, themeColors);
         const opacity = getTriangleOpacity(event.confidence_level);
         const lineColor = withAlpha(triangleColor, opacity);
-        const lineStyle = event.line_style === 'dotted' ? 'dotted' : event.line_style === 'dashed' ? 'dashed' : 'solid';
+        const lineStyle = event.line_style === 'dashed' ? 'dashed' : 'solid';
         const lineWidth = getTriangleLineWidth(event.confidence_level);
 
         const upperStartTime = timestampToChartDate(event.upper_line.start_timestamp);
@@ -758,7 +758,11 @@ export function TickerChart({
               </div>
               <div>
                 L {formatPrice(cursorReadout.low)} ·{' '}
-                <span className={cursorReadout.close >= cursorReadout.open ? 'text-positive' : 'text-negative'}>
+                <span
+                  className={
+                    (cursorReadout.close ?? 0) >= (cursorReadout.open ?? 0) ? 'text-positive' : 'text-negative'
+                  }
+                >
                   C {formatPrice(cursorReadout.close)}
                 </span>
               </div>

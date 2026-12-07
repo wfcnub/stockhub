@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "check": "npm run types:check && npm run lint && npm run typecheck && npm test && npm run build",
     "types:gen": "node scripts/api-types.mjs gen",
     "types:check": "node scripts/api-types.mjs check",
     "e2e:build": "NEXT_PUBLIC_API_URL=/api/v1 next build",

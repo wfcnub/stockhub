@@ -5,7 +5,8 @@
  *   node scripts/api-types.mjs check [--input <openapi.json>]   fail when the file differs from the schema
  *
  * Input, first match: --input; the backend's committed ../backend/openapi.json (when it exists); else the
- * schema is exported from the backend app with `uv run python scripts/export_openapi.py`. The check
+ * schema is exported from the backend app with `uv run python scripts/export_openapi.py`.
+ * `npm run check` runs the check first. The check
  * regenerates in memory and never writes, so a stale file fails it with the first differing lines.
  * `npm run types:gen` and `npm run types:check` call this script.
  */

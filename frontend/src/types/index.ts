@@ -1,109 +1,45 @@
-// API Contract v1.1.0 Types
+// API types for the StockHub backend.
+//
+// Response and request-body types are aliases of the generated ones (`api.gen.ts`, built from
+// backend/openapi.json by `npm run types:gen`), so components keep their imports.
+// Query-parameter types and the UI option lists are hand-written: they describe what the UI sends,
+// not what the API returns.
+//
+// Notes on the generated shapes:
+// - Chart rows: `ChartDataPoint['indicators']` has dynamic `ma_<period>` keys (the backend model is
+//   `extra="allow"`), typed by the index signature `[key: string]: number | null`. Read them with a
+//   `` `ma_${period}` `` key; `rsi_14`, `macd` and `macd_modes` are the fixed members.
+// - `GET /indicators/{symbol}` and `/latest` answer HTTP 200 with either the data or `{ error }`
+//   (`NotFoundBody`), so a 200 does not mean data. The UI does not call them; see `IndicatorsResult`.
+
+import type { components } from './api.gen';
+
+type Schemas = components['schemas'];
 
 // ============ Platform Statistics ============
 
-export interface IndexInfo {
-  code: string;
-  name: string;
-  yfinance_suffix?: string | null;
-  ticker_count: number;
-  last_sync: string;
-}
-
-export interface Stats {
-  total_tickers: number;
-  total_indexes: number;
-  last_global_sync: string;
-  indexes: IndexInfo[];
-}
+export type IndexInfo = Schemas['StatsIndex'];
+export type Stats = Schemas['StatsResponse'];
 
 // ============ Index Selection ============
 
-export interface Index {
-  id: number;
-  code: string;
-  name: string;
-  yfinance_suffix?: string | null;
-  ticker_count?: number;
-  is_active: boolean;
-  last_synced_at?: string | null;
-  created_at?: string | null;
-}
-
-export interface IndexesResponse {
-  total?: number;
-  data: Index[];
-}
-
-export interface CreateIndexRequest {
-  code: string;
-  name: string;
-  yfinance_suffix?: string;
-}
-
-export interface UpdateIndexRequest {
-  code?: string;
-  name?: string;
-  yfinance_suffix?: string;
-  is_active?: boolean;
-}
-
-export interface DeleteIndexResponse {
-  deleted: boolean;
-  hard_delete: boolean;
-  id: number;
-  code: string;
-  is_active?: boolean;
-  message: string;
-}
+export type Index = Schemas['IndexResponse'];
+export type IndexesResponse = Schemas['IndexListResponse'];
+export type CreateIndexRequest = Schemas['IndexCreate'];
+export type UpdateIndexRequest = Schemas['IndexUpdate'];
+export type DeleteIndexResponse = Schemas['IndexDeleteResponse'];
 
 // ============ Sync Operations ============
 
-export interface SyncStartRequest {
-  index_code: string;
-}
-
-export type SyncStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
-
-export interface SyncStartResponse {
-  sync_id: string;
-  index_code: string;
-  status: SyncStatus;
-  message: string;
-}
-
-export interface SyncStopResponse {
-  sync_id: string;
-  status: SyncStatus;
-  message: string;
-}
-
-export interface SyncProgress {
-  sync_id: string;
-  status: SyncStatus;
-  progress: {
-    total_tickers: number;
-    processed_tickers: number;
-    percent_complete: number;
-    current_ticker: string | null;
-    estimated_remaining_seconds: number | null;
-  };
-}
+export type SyncStatus = Schemas['SyncProgressResponse']['status'];
+export type SyncStartResponse = Schemas['SyncStartResponse'];
+export type SyncStopResponse = Schemas['SyncStopResponse'];
+export type SyncProgress = Schemas['SyncProgressResponse'];
 
 // ============ Ticker Discovery ============
 
-export interface TickerListItem {
-  symbol: string;
-  name: string;
-  sector: string | null;
-  industry: string | null;
-  index: string;
-}
-
-export interface TickersResponse {
-  total: number;
-  data: TickerListItem[];
-}
+export type TickerListItem = Schemas['TickerListItem'];
+export type TickersResponse = Schemas['TickerListResponse'];
 
 export interface TickersQueryParams {
   offset?: number;
@@ -118,81 +54,27 @@ export interface TickersQueryParams {
 
 // ============ Ticker Details ============
 
-export interface KeyMetrics {
-  market_cap: number | null;
-  pe_ratio: number | null;
-  pbv: number | null;
-  dividend_yield: number | null;
-  eps: number | null;
-  roe: number | null;
-  observation_date: string;
-}
-
-export interface TickerDetails {
-  symbol: string;
-  name: string;
-  sector: string | null;
-  industry?: string | null;
-  index?: string | null;
-  key_metrics: KeyMetrics | null;
-}
+export type KeyMetrics = Schemas['KeyMetrics'];
+export type TickerDetails = Schemas['TickerDetail'];
 
 // ============ Chart Data ============
 
-export interface ChartDataPoint {
-  date: string;
-  price: {
-    open: number;
-    high: number;
-    low: number;
-    close: number;
-    volume: number;
-  };
-  indicators: {
-    ma_10?: number;
-    ma_15?: number;
-    ma_20?: number;
-    ma_50?: number;
-    ma_100?: number;
-    ma_200?: number;
-    rsi_14?: number;
-    macd?: {
-      value: number;
-      signal: number;
-      histogram: number;
-      ma_type?: MACDMovingAverageType;
-    };
-    macd_modes?: {
-      sma?: {
-        value: number;
-        signal: number;
-        histogram: number;
-        ma_type?: MACDMovingAverageType;
-      };
-      ema?: {
-        value: number;
-        signal: number;
-        histogram: number;
-        ma_type?: MACDMovingAverageType;
-      };
-    };
-  };
-}
-
-export type MACDMovingAverageType = 'sma' | 'ema';
-
-export interface ChartDataResponse {
-  symbol: string;
-  range: string;
-  macd_ma_type?: MACDMovingAverageType;
-  data: ChartDataPoint[];
-}
+export type ChartDataPoint = Schemas['ChartPoint'];
+export type MACDMovingAverageType = Schemas['ChartResponse']['macd_ma_type'];
+export type ChartDataResponse = Schemas['ChartResponse'];
 
 export interface ChartQueryParams {
   range?: '1M' | '3M' | '6M' | '1Y' | '5Y' | 'ALL';
   ma_periods?: string; // Comma-separated, e.g., "10,15,20,50,100,200"
   macd_ma_type?: MACDMovingAverageType;
 }
+
+// ============ Indicators (not used by the UI yet) ============
+
+export type NotFoundBody = Schemas['NotFoundBody'];
+/** Indicator routes answer 200 with the data or `{ error }`; narrow with `'error' in result`. */
+export type IndicatorsResult = Schemas['IndicatorsResponse'] | NotFoundBody;
+export type LatestIndicatorsResult = Schemas['LatestIndicatorsResponse'] | NotFoundBody;
 
 // ============ Screener ============
 
@@ -209,71 +91,32 @@ export interface ScreenerQueryParams {
   limit?: number; // 1-500, default 50
 }
 
-// Preset mode (e.g. preset=bullish_divergence)
-export interface ScreenerPresetResult {
-  symbol: string;
-  name: string;
-}
-
-export interface ScreenerPresetResponse {
-  preset: string;
-  results: ScreenerPresetResult[];
-}
-
-// Custom filter mode
-export interface ScreenerCustomResult {
-  symbol: string;
-  name: string;
-  sector: string | null;
-  latest_close: number | null;
-  latest_volume: number | null;
-}
-
-export interface ScreenerCustomResponse {
-  total: number;
-  results: ScreenerCustomResult[];
-}
-
+// Both modes return rows of the same shape (`ScreenerRow`); preset mode (preset=bullish_divergence)
+// answers `{ preset, results }`, custom filters `{ total, results }`.
+export type ScreenerPresetResult = Schemas['ScreenerRow'];
+export type ScreenerPresetResponse = Schemas['ScreenerPresetResponse'];
+export type ScreenerCustomResult = Schemas['ScreenerRow'];
+export type ScreenerCustomResponse = Schemas['ScreenerResponse'];
 export type ScreenerResponse = ScreenerPresetResponse | ScreenerCustomResponse;
-
 export type ScreenerResult = ScreenerPresetResult;
 
 // ============ Divergence Detection ============
 
-export type DivergenceType = 'regular' | 'hidden';
-export type DivergenceGrade = 'oversold' | 'neutral';
-export type DivergenceStrategyType = 'BULLISH_CONFIRMED' | 'BULLISH_AGGRESSIVE' | 'BULLISH_EMERGING';
-export type DivergenceLineStyle = 'dashed' | 'dotted';
-
-export interface DivergencePoint {
-  timestamp: number;
-  low: number;
-  rsi_14: number;
-}
-
-export interface DivergenceEvent {
-  strategy_type: DivergenceStrategyType;
-  type: DivergenceType;
-  logic_type: DivergenceType;
-  line_style: DivergenceLineStyle;
-  color_hex: string;
-  grade: DivergenceGrade;
-  confirmation_degree: number;
-  p1: DivergencePoint;
-  p2: DivergencePoint;
-  trough_timestamp: number;
-  confirmation_timestamp: number;
-  signal_timestamp: number;
+// The schema types `invalidation_level` as a plain number; the UI also tolerates a missing level
+// (`screenerLogic.normalizeDivergenceResults` maps it to null), so the alias widens it.
+type WithNullableInvalidation<T extends { invalidation_level: number }> = Omit<T, 'invalidation_level'> & {
   invalidation_level: number | null;
-  is_invalidated?: boolean;
-  action: string;
-}
+};
 
-export interface TickerDivergencesResponse {
-  symbol: string;
-  include_invalidated?: boolean;
-  events: DivergenceEvent[];
-}
+export type DivergenceEvent = WithNullableInvalidation<Schemas['DivergenceEvent']>;
+export type DivergenceType = DivergenceEvent['type'];
+export type DivergenceGrade = DivergenceEvent['grade'];
+export type DivergenceStrategyType = DivergenceEvent['strategy_type'];
+export type DivergenceLineStyle = DivergenceEvent['line_style'];
+export type DivergencePoint = Schemas['DivergencePoint'];
+export type TickerDivergencesResponse = Schemas['TickerDivergencesResponse'];
+export type DivergenceScreenerItem = WithNullableInvalidation<Schemas['DivergenceScreenerEvent']>;
+export type DivergenceScreenerResponse = Schemas['DivergenceScreenerResponse'];
 
 export interface DivergenceConfigParams {
   pivot_left_window?: number;
@@ -285,74 +128,17 @@ export interface DivergenceConfigParams {
   limit?: number;
 }
 
-export interface DivergenceScreenerItem extends DivergenceEvent {
-  symbol: string;
-  name: string;
-}
-
-export interface DivergenceScreenerResponse {
-  lookback_days: number;
-  include_invalidated?: boolean;
-  count: number;
-  results: DivergenceScreenerItem[];
-}
-
 // ============ Triangle Detection ============
 
-export type TriangleType = 'symmetrical' | 'ascending' | 'descending';
-export type TriangleState = 'potential' | 'breakout';
-export type BreakoutDirection = 'bullish' | 'bearish';
-export type TriangleConfidenceLevel = 'low' | 'medium' | 'high';
-
-export interface TriangleLineAnchor {
-  timestamp: number;
-  price: number;
-}
-
-export interface TriangleLine {
-  start_timestamp: number;
-  start_price: number;
-  end_timestamp: number;
-  end_price: number;
-}
-
-export interface TriangleEvent {
-  triangle_type: TriangleType;
-  state: TriangleState;
-  breakout_direction: BreakoutDirection | null;
-  line_style: 'solid' | 'dashed' | 'dotted';
-  color_hex: string;
-  confidence_level: TriangleConfidenceLevel;
-  confidence_score: number;
-  upper_touch_count: number;
-  lower_touch_count: number;
-  total_touch_count: number;
-  breakout_close_count: number;
-  volume_ratio: number | null;
-  upper_line: TriangleLine;
-  lower_line: TriangleLine;
-  formation_start_timestamp: number;
-  apex_timestamp: number;
-  signal_timestamp: number;
-  invalidation_level: number | null;
-  action: string;
-}
-
-export interface TickerTrianglesResponse {
-  symbol: string;
-  events: TriangleEvent[];
-}
-
-export interface TriangleScreenerItem extends TriangleEvent {
-  symbol: string;
-  name: string;
-}
-
-export interface TriangleScreenerResponse {
-  lookback_days: number;
-  count: number;
-  results: TriangleScreenerItem[];
-}
+export type TriangleEvent = Schemas['TriangleEvent'];
+export type TriangleType = TriangleEvent['triangle_type'];
+export type TriangleState = TriangleEvent['state'];
+export type BreakoutDirection = NonNullable<TriangleEvent['breakout_direction']>;
+export type TriangleConfidenceLevel = TriangleEvent['confidence_level'];
+export type TriangleLine = Schemas['TriangleLine'];
+export type TickerTrianglesResponse = Schemas['TickerTrianglesResponse'];
+export type TriangleScreenerItem = Schemas['TriangleScreenerEvent'];
+export type TriangleScreenerResponse = Schemas['TriangleScreenerResponse'];
 
 export interface TriangleConfigParams {
   lookback_bars?: number;

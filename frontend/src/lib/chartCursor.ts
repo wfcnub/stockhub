@@ -6,10 +6,10 @@ import { isFiniteNumber } from '@/lib/chartOverlays';
 
 export interface CursorReadout {
   date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
   volume: number | null;
   rsi: number | null;
   maValues: Array<{ period: number; value: number | null }>;
