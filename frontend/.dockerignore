@@ -10,3 +10,8 @@ coverage
 Dockerfile
 .dockerignore
 README.md
+e2e
+scripts
+playwright.config.ts
+playwright-report
+test-results

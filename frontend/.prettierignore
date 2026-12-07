@@ -3,3 +3,5 @@ node_modules
 coverage
 package-lock.json
 next-env.d.ts
+playwright-report
+test-results
