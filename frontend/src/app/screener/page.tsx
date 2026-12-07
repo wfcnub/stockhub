@@ -4,7 +4,23 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { type ColumnDef } from '@tanstack/react-table';
+import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { ResultsTable } from '@/components/screener/ResultsTable';
+import { SignalBadge } from '@/components/screener/SignalBadge';
+import { StatStrip } from '@/components/screener/StatStrip';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
 import type { DivergenceConfigParams } from '@/lib/api';
@@ -726,874 +742,682 @@ function ScreenerContent() {
   const visibleStart = activeFilteredCount === 0 ? 0 : page * itemsPerPage + 1;
   const visibleEnd = Math.min((page + 1) * itemsPerPage, activeFilteredCount);
 
+  const divergenceColumns = useMemo<ColumnDef<DivergenceScreenerItem>[]>(
+    () => [
+      {
+        id: 'signal_date',
+        header: 'Signal date',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{formatTimestamp(row.original.signal_timestamp)}</span>
+        ),
+      },
+      {
+        id: 'symbol',
+        header: 'Symbol',
+        cell: ({ row }) => (
+          <SymbolCell
+            symbol={row.original.symbol}
+            name={row.original.name}
+            href={buildTriangleTickerHref(row.original.symbol)}
+          />
+        ),
+      },
+      {
+        id: 'strategy',
+        header: 'Strategy',
+        cell: ({ row }) => {
+          const strategy = row.original.strategy_type;
+          return (
+            <div className="flex items-center gap-1.5">
+              <SignalBadge color={STRATEGY_COLORS[strategy] ?? STRATEGY_COLORS.BULLISH_CONFIRMED}>
+                {strategy === 'BULLISH_AGGRESSIVE'
+                  ? 'Aggressive'
+                  : strategy === 'BULLISH_EMERGING'
+                    ? 'Emerging'
+                    : 'Confirmed'}
+              </SignalBadge>
+              {row.original.is_invalidated ? (
+                <Badge variant="outline" className="border-destructive/40 text-destructive">
+                  Invalidated
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'type',
+        header: 'Type',
+        cell: ({ row }) => <SignalBadge>{row.original.type}</SignalBadge>,
+      },
+      {
+        id: 'grade',
+        header: 'Grade',
+        cell: ({ row }) => {
+          const grade = normalizeGrade(row.original.grade) ?? 'neutral';
+          return <SignalBadge color={grade === 'oversold' ? 'var(--warning)' : undefined}>{grade}</SignalBadge>;
+        },
+      },
+      {
+        id: 'confirmation',
+        header: 'Conf.',
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {(row.original as { confirmation_degree?: number }).confirmation_degree ?? '-'}
+          </span>
+        ),
+      },
+      {
+        id: 'p1',
+        header: 'P1 low / RSI',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {formatPrice(row.original.p1.low)} / {formatRsi(row.original.p1.rsi_14)}
+          </span>
+        ),
+      },
+      {
+        id: 'p2',
+        header: 'P2 low / RSI',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {formatPrice(row.original.p2.low)} / {formatRsi(row.original.p2.rsi_14)}
+          </span>
+        ),
+      },
+    ],
+    [buildTriangleTickerHref],
+  );
+
+  const triangleColumns = useMemo<ColumnDef<TriangleScreenerItem>[]>(
+    () => [
+      {
+        id: 'signal_date',
+        header: 'Signal date',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{formatTimestamp(row.original.signal_timestamp)}</span>
+        ),
+      },
+      {
+        id: 'symbol',
+        header: 'Symbol',
+        cell: ({ row }) => (
+          <SymbolCell
+            symbol={row.original.symbol}
+            name={row.original.name}
+            href={buildTriangleTickerHref(row.original.symbol)}
+          />
+        ),
+      },
+      {
+        id: 'triangle_type',
+        header: 'Type',
+        cell: ({ row }) => <SignalBadge>{formatTriangleType(row.original.triangle_type)}</SignalBadge>,
+      },
+      {
+        id: 'state',
+        header: 'State',
+        cell: ({ row }) => (
+          <SignalBadge color={row.original.state === 'potential' ? 'var(--signal-pending)' : undefined}>
+            {row.original.state}
+          </SignalBadge>
+        ),
+      },
+      {
+        id: 'direction',
+        header: 'Direction',
+        cell: ({ row }) => <DirectionCell direction={row.original.breakout_direction} />,
+      },
+      {
+        id: 'confidence',
+        header: 'Confidence',
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            <span className="font-semibold">{row.original.confidence_score}</span>{' '}
+            <span className="text-muted-foreground capitalize">{row.original.confidence_level}</span>
+          </span>
+        ),
+      },
+      {
+        id: 'touches',
+        header: 'Touches U/L/T',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {row.original.upper_touch_count} / {row.original.lower_touch_count} / {row.original.total_touch_count}
+          </span>
+        ),
+      },
+      {
+        id: 'breakout_closes',
+        header: 'Breakout closes',
+        cell: ({ row }) => <span className="tabular-nums">{row.original.breakout_close_count}</span>,
+      },
+      {
+        id: 'volume_ratio',
+        header: 'Volume ratio',
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {row.original.volume_ratio !== null
+              ? row.original.volume_ratio.toLocaleString('en-US', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })
+              : '-'}
+          </span>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        cell: ({ row }) => <span className="whitespace-normal text-muted-foreground">{row.original.action}</span>,
+      },
+    ],
+    [buildTriangleTickerHref],
+  );
+
+  const lookbackSelect = (
+    <FilterField label="Lookback" htmlFor="lookbackDays">
+      <Select value={String(lookbackDays)} onValueChange={(value) => handleLookbackDaysChange(Number(value))}>
+        <SelectTrigger id="lookbackDays" className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {LOOKBACK_DAYS_OPTIONS.map((option) => (
+            <SelectItem key={option} value={String(option)}>
+              {option === 1 ? '1 day' : `${option} days`}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </FilterField>
+  );
+
+  const pageSizeSelect = (
+    <FilterField label="Rows per page" htmlFor="itemsPerPage">
+      <Select value={String(itemsPerPage)} onValueChange={(value) => handleItemsPerPageChange(Number(value))}>
+        <SelectTrigger id="itemsPerPage" className="w-full" aria-label="Items per page">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {ITEMS_PER_PAGE_OPTIONS.map((size) => (
+            <SelectItem key={size} value={String(size)}>
+              {size} / page
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </FilterField>
+  );
+
+  const applyButtons = (
+    <div className="flex gap-2 sm:col-span-2 sm:justify-end lg:col-span-1 lg:self-end">
+      <Button
+        variant="outline"
+        onClick={mode === 'divergence' ? handleResetDivergenceDefaults : handleResetTriangleDefaults}
+      >
+        <RotateCcw data-icon="inline-start" />
+        Reset
+      </Button>
+      <Button onClick={handleApply} disabled={isRefreshing}>
+        {isRefreshing ? 'Applying...' : 'Apply'}
+      </Button>
+    </div>
+  );
+
   return (
     <ControlShell
       activeSection="screener"
-      title={mode === 'divergence' ? 'Signal Screener' : 'Pattern Screener'}
+      title={mode === 'divergence' ? 'Signal screener' : 'Pattern screener'}
       subtitle={
         mode === 'divergence'
-          ? 'Fresh bullish divergence signals (confirmed + aggressive) ranked by newest signal date.'
-          : 'Recent triangle pattern setups and breakouts with confidence scoring.'
+          ? 'Fresh bullish RSI divergences, newest signal first.'
+          : 'Recent triangle setups and breakouts, scored by confidence.'
       }
-      actionLabel="Refresh Signals"
-      actionHref="/screener"
     >
-      <div className="space-y-5">
-        <section className="hud-panel p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm uppercase tracking-[0.14em] text-gemini-text-tertiary">Screening Mode</h3>
-              <p className="mt-1 text-xs text-gemini-text-secondary">
-                Switch between bullish divergences and triangle pattern screening.
-              </p>
-            </div>
-            <div className="inline-flex overflow-hidden rounded-gemini border border-gemini-surface-border">
-              <button
-                type="button"
-                onClick={() => handleModeChange('divergence')}
-                className={`px-4 py-2 text-sm font-semibold transition-colors ${
-                  mode === 'divergence'
-                    ? 'bg-gemini-accent-cyan/20 text-gemini-accent-cyan'
-                    : 'bg-transparent text-gemini-text-secondary hover:bg-gemini-surface-hover/70'
-                }`}
-              >
-                Divergence
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('triangle')}
-                className={`px-4 py-2 text-sm font-semibold transition-colors ${
-                  mode === 'triangle'
-                    ? 'bg-gemini-accent-cyan/20 text-gemini-accent-cyan'
-                    : 'bg-transparent text-gemini-text-secondary hover:bg-gemini-surface-hover/70'
-                }`}
-              >
-                Triangle
-              </button>
-            </div>
-          </div>
-        </section>
+      <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
+        <TabsList aria-label="Screening mode">
+          <TabsTrigger value="divergence">Divergence</TabsTrigger>
+          <TabsTrigger value="triangle">Triangle</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-        {mode === 'divergence' ? (
-          <div className="grid gap-4 md:grid-cols-6">
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Regular Bullish</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-green">{regularCount}</p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Hidden Bullish</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-cyan">{hiddenCount}</p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Confirmed</p>
-              <p className="mt-2 text-2xl font-semibold" style={{ color: '#EC4899' }}>
-                {confirmedCount}
-              </p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Aggressive</p>
-              <p className="mt-2 text-2xl font-semibold" style={{ color: '#FFBF00' }}>
-                {aggressiveCount}
-              </p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Emerging</p>
-              <p className="mt-2 text-2xl font-semibold" style={{ color: '#9333EA' }}>
-                {emergingCount}
-              </p>
-              {includeInvalidated ? (
-                <p className="mt-1 text-xs text-gemini-text-tertiary">Invalidated: {invalidatedCount}</p>
-              ) : null}
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Oversold Grade</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-orange">{oversoldCount}</p>
-            </div>
-          </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-5">
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Potential</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-cyan">{trianglePotentialCount}</p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Breakouts</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-green">{triangleBreakoutCount}</p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Bullish Breakouts</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-green">{triangleBullishCount}</p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">Bearish Breakouts</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-red">{triangleBearishCount}</p>
-            </div>
-            <div className="hud-panel p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary">High Confidence</p>
-              <p className="mt-2 text-2xl font-semibold text-gemini-accent-orange">{triangleHighConfidenceCount}</p>
-            </div>
-          </div>
-        )}
+      {mode === 'divergence' ? (
+        <StatStrip
+          isLoading={isLoading}
+          items={[
+            { label: 'Regular bullish', value: regularCount },
+            { label: 'Hidden bullish', value: hiddenCount },
+            { label: 'Confirmed', value: confirmedCount, color: STRATEGY_COLORS.BULLISH_CONFIRMED },
+            { label: 'Aggressive', value: aggressiveCount, color: STRATEGY_COLORS.BULLISH_AGGRESSIVE },
+            {
+              label: 'Emerging',
+              value: emergingCount,
+              color: STRATEGY_COLORS.BULLISH_EMERGING,
+              note: includeInvalidated ? `Invalidated: ${invalidatedCount}` : undefined,
+            },
+            { label: 'Oversold grade', value: oversoldCount, color: 'var(--warning)' },
+          ]}
+        />
+      ) : (
+        <StatStrip
+          isLoading={isLoading}
+          items={[
+            { label: 'Potential', value: trianglePotentialCount, color: 'var(--signal-pending)' },
+            { label: 'Breakouts', value: triangleBreakoutCount },
+            { label: 'Bullish breakouts', value: triangleBullishCount, color: 'var(--positive)' },
+            { label: 'Bearish breakouts', value: triangleBearishCount, color: 'var(--negative)' },
+            { label: 'High confidence', value: triangleHighConfidenceCount },
+          ]}
+        />
+      )}
 
+      <Card className="gap-6 px-5 py-5">
         {mode === 'divergence' ? (
-          <section className="hud-panel p-5">
-            <div className="mb-4">
-              <h3 className="mb-2 text-sm uppercase tracking-[0.14em] text-gemini-text-tertiary">
-                Detection Parameters
-              </h3>
-              <p className="text-xs text-gemini-text-secondary">
-                Adjust pivot window settings. Higher right windows = stronger confirmation but later signals.
-              </p>
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <FilterField label="Strategy" htmlFor="strategyFilter">
+                <Select value={strategyFilter} onValueChange={(value) => setStrategyFilter(toStrategyFilter(value))}>
+                  <SelectTrigger id="strategyFilter" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All strategies</SelectItem>
+                    <SelectItem value="BULLISH_CONFIRMED">Bullish confirmed</SelectItem>
+                    <SelectItem value="BULLISH_AGGRESSIVE">Bullish aggressive</SelectItem>
+                    <SelectItem value="BULLISH_EMERGING">Bullish emerging</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <FilterField label="Signal type" htmlFor="signalFilter">
+                <Select value={signalFilter} onValueChange={(value) => setSignalFilter(toSignalFilter(value))}>
+                  <SelectTrigger id="signalFilter" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All signals</SelectItem>
+                    <SelectItem value="regular">Regular bullish</SelectItem>
+                    <SelectItem value="hidden">Hidden bullish</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <FilterField label="Grade" htmlFor="gradeFilter">
+                <Select value={gradeFilter} onValueChange={(value) => setGradeFilter(toGradeFilter(value))}>
+                  <SelectTrigger id="gradeFilter" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All grades</SelectItem>
+                    <SelectItem value="oversold">Oversold</SelectItem>
+                    <SelectItem value="neutral">Neutral</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              {lookbackSelect}
+              {pageSizeSelect}
             </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label
-                  htmlFor="pivotLeftWindow"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Pivot Left Window
-                </label>
-                <input
+
+            <SwitchField
+              id="auditMode"
+              label="Include invalidated signals"
+              checked={includeInvalidated}
+              onCheckedChange={(checked) => {
+                setIncludeInvalidated(checked);
+                setPage(0);
+              }}
+            />
+
+            <Separator />
+
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold">Detection settings</legend>
+              <p className="text-xs text-muted-foreground">
+                Bars on each side of a pivot. Wider right windows confirm more but signal later.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+                <NumberField
                   id="pivotLeftWindow"
-                  type="number"
+                  label="Pivot left"
                   min={1}
                   max={20}
                   value={pivotLeftWindow}
-                  onChange={(e) => setPivotLeftWindow(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setPivotLeftWindow}
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="confirmedRightMin"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Confirmed Min
-                </label>
-                <input
+                <NumberField
                   id="confirmedRightMin"
-                  type="number"
+                  label="Confirmed min"
                   min={0}
                   max={10}
                   value={confirmedRightMin}
-                  onChange={(e) => setConfirmedRightMin(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setConfirmedRightMin}
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="confirmedRightMax"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Confirmed Max
-                </label>
-                <input
+                <NumberField
                   id="confirmedRightMax"
-                  type="number"
+                  label="Confirmed max"
                   min={0}
                   max={10}
                   value={confirmedRightMax}
-                  onChange={(e) => setConfirmedRightMax(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setConfirmedRightMax}
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="aggressiveRightMin"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Aggressive Min
-                </label>
-                <input
+                <NumberField
                   id="aggressiveRightMin"
-                  type="number"
+                  label="Aggressive min"
                   min={0}
                   max={10}
                   value={aggressiveRightMin}
-                  onChange={(e) => setAggressiveRightMin(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setAggressiveRightMin}
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="aggressiveRightMax"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Aggressive Max
-                </label>
-                <input
+                <NumberField
                   id="aggressiveRightMax"
-                  type="number"
+                  label="Aggressive max"
                   min={0}
                   max={10}
                   value={aggressiveRightMax}
-                  onChange={(e) => setAggressiveRightMax(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setAggressiveRightMax}
                 />
+                {applyButtons}
               </div>
-
-              <button onClick={handleResetDivergenceDefaults} className="gemini-button px-4 py-2 text-sm">
-                Reset Defaults
-              </button>
-
-              <button onClick={handleApply} className="gemini-button-primary px-4 py-2 text-sm" disabled={isRefreshing}>
-                {isRefreshing ? 'Applying...' : 'Apply'}
-              </button>
-            </div>
-          </section>
+            </fieldset>
+          </>
         ) : (
-          <section className="hud-panel p-5">
-            <div className="mb-4">
-              <h3 className="mb-2 text-sm uppercase tracking-[0.14em] text-gemini-text-tertiary">
-                Triangle Detector Settings
-              </h3>
-              <p className="text-xs text-gemini-text-secondary">
-                Tune the window and pivot configuration. Narrower windows produce more signals, broader windows are
-                stricter.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label
-                  htmlFor="triangleLookback"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+              <FilterField label="Triangle type" htmlFor="triangleTypeFilter">
+                <Select
+                  value={triangleTypeFilter}
+                  onValueChange={(value) => setTriangleTypeFilter(toTriangleTypeFilter(value))}
                 >
-                  Lookback Bars
-                </label>
-                <input
+                  <SelectTrigger id="triangleTypeFilter" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All types</SelectItem>
+                    <SelectItem value="symmetrical">Symmetrical</SelectItem>
+                    <SelectItem value="ascending">Ascending</SelectItem>
+                    <SelectItem value="descending">Descending</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <FilterField label="State" htmlFor="triangleStateFilter">
+                <Select
+                  value={triangleStateFilter}
+                  onValueChange={(value) => setTriangleStateFilter(toTriangleStateFilter(value))}
+                >
+                  <SelectTrigger id="triangleStateFilter" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All states</SelectItem>
+                    <SelectItem value="potential">Potential</SelectItem>
+                    <SelectItem value="breakout">Breakout</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <FilterField label="Direction" htmlFor="triangleDirectionFilter">
+                <Select
+                  value={triangleDirectionFilter}
+                  onValueChange={(value) => setTriangleDirectionFilter(toTriangleDirectionFilter(value))}
+                >
+                  <SelectTrigger id="triangleDirectionFilter" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All directions</SelectItem>
+                    <SelectItem value="bullish">Bullish</SelectItem>
+                    <SelectItem value="bearish">Bearish</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <NumberField
+                id="triangleMinConfidence"
+                label="Min confidence"
+                min={0}
+                max={100}
+                value={triangleMinConfidence}
+                onChange={setTriangleMinConfidence}
+              />
+              {lookbackSelect}
+              {pageSizeSelect}
+            </div>
+
+            <div className="flex flex-wrap gap-x-8 gap-y-3">
+              <SwitchField
+                id="triangleIncludePotential"
+                label="Include potential"
+                checked={triangleIncludePotential}
+                onCheckedChange={(checked) => {
+                  setTriangleIncludePotential(checked);
+                  setPage(0);
+                }}
+              />
+              <SwitchField
+                id="triangleIncludeBreakouts"
+                label="Include breakouts"
+                checked={triangleIncludeBreakouts}
+                onCheckedChange={(checked) => {
+                  setTriangleIncludeBreakouts(checked);
+                  setPage(0);
+                }}
+              />
+              <SwitchField
+                id="triangleBreakoutRelaxed"
+                label="Relaxed breakout rule"
+                checked={triangleBreakoutRelaxed}
+                onCheckedChange={(checked) => {
+                  setTriangleBreakoutRelaxed(checked);
+                  setPage(0);
+                }}
+              />
+            </div>
+
+            <Separator />
+
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold">Detection settings</legend>
+              <p className="text-xs text-muted-foreground">
+                Narrow windows find more triangles; wide windows are stricter.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+                <NumberField
                   id="triangleLookback"
-                  type="number"
+                  label="Lookback bars"
                   min={30}
                   max={180}
                   value={triangleLookbackBars}
-                  onChange={(e) => setTriangleLookbackBars(Number(e.target.value))}
-                  className="gemini-input w-28 rounded px-3 py-2 text-sm"
+                  onChange={setTriangleLookbackBars}
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="trianglePivotLeft"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Pivot Left
-                </label>
-                <input
+                <NumberField
                   id="trianglePivotLeft"
-                  type="number"
+                  label="Pivot left"
                   min={1}
                   max={10}
                   value={trianglePivotLeftWindow}
-                  onChange={(e) => setTrianglePivotLeftWindow(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setTrianglePivotLeftWindow}
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="trianglePivotRight"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Pivot Right
-                </label>
-                <input
+                <NumberField
                   id="trianglePivotRight"
-                  type="number"
+                  label="Pivot right"
                   min={0}
                   max={10}
                   value={trianglePivotRightWindow}
-                  onChange={(e) => setTrianglePivotRightWindow(Number(e.target.value))}
-                  className="gemini-input w-24 rounded px-3 py-2 text-sm"
+                  onChange={setTrianglePivotRightWindow}
                 />
+                <FilterField label="Index code" htmlFor="triangleIndexCode">
+                  <Input
+                    id="triangleIndexCode"
+                    value={triangleIndexCode}
+                    onChange={(e) => setTriangleIndexCode(normalizeIndexCode(e.target.value))}
+                    placeholder="Any"
+                    className="uppercase"
+                  />
+                </FilterField>
+                {applyButtons}
               </div>
-
-              <div>
-                <label
-                  htmlFor="triangleIndexCode"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Index Code (Optional)
-                </label>
-                <input
-                  id="triangleIndexCode"
-                  type="text"
-                  value={triangleIndexCode}
-                  onChange={(e) => setTriangleIndexCode(normalizeIndexCode(e.target.value))}
-                  placeholder="JCI"
-                  className="gemini-input w-28 rounded px-3 py-2 text-sm uppercase"
-                />
-              </div>
-
-              <button onClick={handleResetTriangleDefaults} className="gemini-button px-4 py-2 text-sm">
-                Reset Defaults
-              </button>
-
-              <button onClick={handleApply} className="gemini-button-primary px-4 py-2 text-sm" disabled={isRefreshing}>
-                {isRefreshing ? 'Applying...' : 'Apply'}
-              </button>
-            </div>
-          </section>
+            </fieldset>
+          </>
         )}
+      </Card>
 
+      {error ? <ErrorNotice title="Failed to load signals" message={error} /> : null}
+
+      <Card className="gap-0 py-0">
         {mode === 'divergence' ? (
-          <section className="hud-panel p-5">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label
-                  htmlFor="strategyFilter"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Strategy
-                </label>
-                <select
-                  id="strategyFilter"
-                  value={strategyFilter}
-                  onChange={(event) => setStrategyFilter(toStrategyFilter(event.target.value))}
-                  className="gemini-select min-w-[200px]"
-                >
-                  <option value="all">All Strategies</option>
-                  <option value="BULLISH_CONFIRMED">Bullish Confirmed</option>
-                  <option value="BULLISH_AGGRESSIVE">Bullish Aggressive</option>
-                  <option value="BULLISH_EMERGING">Bullish Emerging</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="signalFilter"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Signal Type
-                </label>
-                <select
-                  id="signalFilter"
-                  value={signalFilter}
-                  onChange={(event) => setSignalFilter(toSignalFilter(event.target.value))}
-                  className="gemini-select min-w-[180px]"
-                >
-                  <option value="all">All Signals</option>
-                  <option value="regular">Regular Bullish</option>
-                  <option value="hidden">Hidden Bullish</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="gradeFilter"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Grade
-                </label>
-                <select
-                  id="gradeFilter"
-                  value={gradeFilter}
-                  onChange={(event) => setGradeFilter(toGradeFilter(event.target.value))}
-                  className="gemini-select min-w-[180px]"
-                >
-                  <option value="all">All Grades</option>
-                  <option value="oversold">Oversold</option>
-                  <option value="neutral">Neutral</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="auditMode"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Audit Mode
-                </label>
-                <button
-                  id="auditMode"
-                  type="button"
-                  onClick={() => {
-                    setIncludeInvalidated((current) => !current);
-                    setPage(0);
-                  }}
-                  className={`gemini-button min-w-[180px] px-4 py-2 text-sm ${includeInvalidated ? 'text-gemini-accent-cyan' : ''}`}
-                >
-                  {includeInvalidated ? 'Including Invalidated' : 'Hide Invalidated'}
-                </button>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="lookbackDays"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Lookback
-                </label>
-                <select
-                  id="lookbackDays"
-                  value={lookbackDays}
-                  onChange={(event) => handleLookbackDaysChange(Number(event.target.value))}
-                  className="gemini-select min-w-[140px]"
-                >
-                  {LOOKBACK_DAYS_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option === 1 ? '1 day' : `${option} days`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="itemsPerPage"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Items / Page
-                </label>
-                <select
-                  id="itemsPerPage"
-                  value={itemsPerPage}
-                  onChange={(event) => handleItemsPerPageChange(Number(event.target.value))}
-                  className="gemini-select min-w-[140px]"
-                  aria-label="Items per page"
-                >
-                  {ITEMS_PER_PAGE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size} / page
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </section>
+          <ResultsTable
+            columns={divergenceColumns}
+            rows={paginatedDivergenceResults}
+            getRowId={(item) =>
+              `${item.symbol}-${item.strategy_type}-${item.type}-${item.p1.timestamp}-${item.p2.timestamp}-${item.signal_timestamp}`
+            }
+            isLoading={isLoading}
+            loadingLabel="Loading divergence signals..."
+            emptyMessage="No divergence signals match this filter."
+          />
         ) : (
-          <section className="hud-panel p-5">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <label
-                  htmlFor="triangleTypeFilter"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Triangle Type
-                </label>
-                <select
-                  id="triangleTypeFilter"
-                  value={triangleTypeFilter}
-                  onChange={(event) => setTriangleTypeFilter(toTriangleTypeFilter(event.target.value))}
-                  className="gemini-select min-w-[180px]"
-                >
-                  <option value="all">All Types</option>
-                  <option value="symmetrical">Symmetrical</option>
-                  <option value="ascending">Ascending</option>
-                  <option value="descending">Descending</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="triangleStateFilter"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  State
-                </label>
-                <select
-                  id="triangleStateFilter"
-                  value={triangleStateFilter}
-                  onChange={(event) => setTriangleStateFilter(toTriangleStateFilter(event.target.value))}
-                  className="gemini-select min-w-[160px]"
-                >
-                  <option value="all">All States</option>
-                  <option value="potential">Potential</option>
-                  <option value="breakout">Breakout</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="triangleDirectionFilter"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Direction
-                </label>
-                <select
-                  id="triangleDirectionFilter"
-                  value={triangleDirectionFilter}
-                  onChange={(event) => setTriangleDirectionFilter(toTriangleDirectionFilter(event.target.value))}
-                  className="gemini-select min-w-[160px]"
-                >
-                  <option value="all">All Directions</option>
-                  <option value="bullish">Bullish</option>
-                  <option value="bearish">Bearish</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="triangleMinConfidence"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Min Confidence
-                </label>
-                <input
-                  id="triangleMinConfidence"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={triangleMinConfidence}
-                  onChange={(event) => setTriangleMinConfidence(Number(event.target.value))}
-                  className="gemini-input w-28 rounded px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="triangleIncludePotential"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Include Potential
-                </label>
-                <button
-                  id="triangleIncludePotential"
-                  type="button"
-                  onClick={() => {
-                    setTriangleIncludePotential((current) => !current);
-                    setPage(0);
-                  }}
-                  className={`gemini-button min-w-[150px] px-4 py-2 text-sm ${triangleIncludePotential ? 'text-gemini-accent-cyan' : ''}`}
-                >
-                  {triangleIncludePotential ? 'Included' : 'Excluded'}
-                </button>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="triangleIncludeBreakouts"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Include Breakouts
-                </label>
-                <button
-                  id="triangleIncludeBreakouts"
-                  type="button"
-                  onClick={() => {
-                    setTriangleIncludeBreakouts((current) => !current);
-                    setPage(0);
-                  }}
-                  className={`gemini-button min-w-[160px] px-4 py-2 text-sm ${triangleIncludeBreakouts ? 'text-gemini-accent-green' : ''}`}
-                >
-                  {triangleIncludeBreakouts ? 'Included' : 'Excluded'}
-                </button>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="triangleBreakoutRelaxed"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Breakout Mode
-                </label>
-                <button
-                  id="triangleBreakoutRelaxed"
-                  type="button"
-                  onClick={() => {
-                    setTriangleBreakoutRelaxed((current) => !current);
-                    setPage(0);
-                  }}
-                  className={`gemini-button min-w-[170px] px-4 py-2 text-sm ${triangleBreakoutRelaxed ? 'text-gemini-accent-orange' : ''}`}
-                >
-                  {triangleBreakoutRelaxed ? 'Relaxed' : 'Standard'}
-                </button>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="lookbackDaysTriangle"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Lookback
-                </label>
-                <select
-                  id="lookbackDaysTriangle"
-                  value={lookbackDays}
-                  onChange={(event) => handleLookbackDaysChange(Number(event.target.value))}
-                  className="gemini-select min-w-[140px]"
-                >
-                  {LOOKBACK_DAYS_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option === 1 ? '1 day' : `${option} days`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="itemsPerPageTriangle"
-                  className="mb-1 block text-xs uppercase tracking-[0.14em] text-gemini-text-tertiary"
-                >
-                  Items / Page
-                </label>
-                <select
-                  id="itemsPerPageTriangle"
-                  value={itemsPerPage}
-                  onChange={(event) => handleItemsPerPageChange(Number(event.target.value))}
-                  className="gemini-select min-w-[140px]"
-                  aria-label="Items per page"
-                >
-                  {ITEMS_PER_PAGE_OPTIONS.map((size) => (
-                    <option key={size} value={size}>
-                      {size} / page
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </section>
+          <ResultsTable
+            columns={triangleColumns}
+            rows={paginatedTriangleResults}
+            getRowId={(item) =>
+              `${item.symbol}-${item.triangle_type}-${item.state}-${item.signal_timestamp}-${item.confidence_score}`
+            }
+            isLoading={isLoading}
+            loadingLabel="Loading triangle signals..."
+            emptyMessage="No triangle signals match this filter."
+          />
         )}
+      </Card>
 
-        {error && (
-          <div className="rounded-gemini border border-gemini-accent-red/35 bg-gemini-accent-red/10 p-4 text-gemini-accent-red">
-            {error}
-          </div>
-        )}
-
-        <section className="hud-panel overflow-hidden">
-          {isLoading ? (
-            <div className="p-10 text-center text-gemini-text-secondary">
-              {mode === 'divergence' ? 'Loading divergence signals...' : 'Loading triangle signals...'}
-            </div>
-          ) : mode === 'divergence' ? (
-            filteredDivergenceResults.length === 0 ? (
-              <div className="p-10 text-center text-gemini-text-secondary">
-                No divergence signals match this filter.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="gemini-table min-w-full">
-                  <thead className="bg-gemini-bg-secondary/85">
-                    <tr>
-                      <th className="px-5 py-3">Signal Date</th>
-                      <th className="px-5 py-3">Symbol</th>
-                      <th className="px-5 py-3">Strategy</th>
-                      <th className="px-5 py-3">Type</th>
-                      <th className="px-5 py-3">Grade</th>
-                      <th className="px-5 py-3">Conf.</th>
-                      <th className="px-5 py-3">P1 (Low / RSI)</th>
-                      <th className="px-5 py-3">P2 (Low / RSI)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gemini-surface-border/35">
-                    {paginatedDivergenceResults.map((item) => (
-                      <tr
-                        key={`${item.symbol}-${item.strategy_type}-${item.type}-${item.p1.timestamp}-${item.p2.timestamp}-${item.signal_timestamp}`}
-                        className="hover:bg-gemini-surface-hover/55"
-                      >
-                        <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                          {formatTimestamp(item.signal_timestamp)}
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          <Link
-                            href={buildTriangleTickerHref(item.symbol)}
-                            className="font-semibold text-gemini-accent-blue hover:text-gemini-accent-cyan"
-                          >
-                            {item.symbol}
-                          </Link>
-                          <p className="mt-0.5 text-xs text-gemini-text-tertiary">{item.name}</p>
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className="gemini-badge"
-                              style={{
-                                color:
-                                  item.strategy_type === 'BULLISH_AGGRESSIVE'
-                                    ? '#FFBF00'
-                                    : item.strategy_type === 'BULLISH_EMERGING'
-                                      ? '#9333EA'
-                                      : undefined,
-                              }}
-                            >
-                              {item.strategy_type === 'BULLISH_AGGRESSIVE'
-                                ? 'Aggressive'
-                                : item.strategy_type === 'BULLISH_EMERGING'
-                                  ? 'Emerging'
-                                  : 'Confirmed'}
-                            </span>
-                            {item.is_invalidated ? (
-                              <span className="gemini-badge text-gemini-accent-red">Invalidated</span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          <span
-                            className={`gemini-badge ${item.type === 'regular' ? 'text-gemini-accent-green' : 'text-gemini-accent-cyan'}`}
-                          >
-                            {item.type}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap">
-                          <span
-                            className={`gemini-badge ${
-                              normalizeGrade(item.grade) === 'oversold'
-                                ? 'text-gemini-accent-orange'
-                                : 'text-gemini-text-secondary'
-                            }`}
-                          >
-                            {normalizeGrade(item.grade) ?? 'neutral'}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                          {(item as { confirmation_degree?: number }).confirmation_degree ?? '-'}
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                          {formatPrice(item.p1.low)} / {formatRsi(item.p1.rsi_14)}
-                        </td>
-                        <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                          {formatPrice(item.p2.low)} / {formatRsi(item.p2.rsi_14)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )
-          ) : filteredTriangleResults.length === 0 ? (
-            <div className="p-10 text-center text-gemini-text-secondary">No triangle signals match this filter.</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="gemini-table min-w-full">
-                <thead className="bg-gemini-bg-secondary/85">
-                  <tr>
-                    <th className="px-5 py-3">Signal Date</th>
-                    <th className="px-5 py-3">Symbol</th>
-                    <th className="px-5 py-3">Triangle Type</th>
-                    <th className="px-5 py-3">State</th>
-                    <th className="px-5 py-3">Direction</th>
-                    <th className="px-5 py-3">Confidence</th>
-                    <th className="px-5 py-3">Touches (U/L/T)</th>
-                    <th className="px-5 py-3">Breakout Closes</th>
-                    <th className="px-5 py-3">Volume Ratio</th>
-                    <th className="px-5 py-3">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gemini-surface-border/35">
-                  {paginatedTriangleResults.map((item) => (
-                    <tr
-                      key={`${item.symbol}-${item.triangle_type}-${item.state}-${item.signal_timestamp}-${item.confidence_score}`}
-                      className="hover:bg-gemini-surface-hover/55"
-                    >
-                      <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                        {formatTimestamp(item.signal_timestamp)}
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap">
-                        <Link
-                          href={buildTriangleTickerHref(item.symbol)}
-                          className="font-semibold text-gemini-accent-blue hover:text-gemini-accent-cyan"
-                        >
-                          {item.symbol}
-                        </Link>
-                        <p className="mt-0.5 text-xs text-gemini-text-tertiary">{item.name}</p>
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap">
-                        <span className="gemini-badge text-gemini-accent-cyan">
-                          {formatTriangleType(item.triangle_type)}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap">
-                        <span
-                          className={`gemini-badge ${
-                            item.state === 'breakout' ? 'text-gemini-accent-green' : 'text-gemini-accent-cyan'
-                          }`}
-                        >
-                          {item.state}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                        {formatBreakoutDirection(item.breakout_direction)}
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap">
-                        <span
-                          className={`gemini-badge ${
-                            item.confidence_level === 'high'
-                              ? 'text-gemini-accent-green'
-                              : item.confidence_level === 'medium'
-                                ? 'text-gemini-accent-orange'
-                                : 'text-gemini-text-secondary'
-                          }`}
-                        >
-                          {item.confidence_level} ({item.confidence_score})
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                        {item.upper_touch_count} / {item.lower_touch_count} / {item.total_touch_count}
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                        {item.breakout_close_count}
-                      </td>
-                      <td className="px-5 py-3 whitespace-nowrap text-gemini-text-secondary">
-                        {item.volume_ratio !== null
-                          ? item.volume_ratio.toLocaleString('en-US', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })
-                          : '-'}
-                      </td>
-                      <td className="px-5 py-3 text-gemini-text-secondary">{item.action}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <span className="text-sm text-gemini-text-tertiary">
-            {activeFilteredCount === 0
-              ? '0 signals shown'
-              : `Showing ${visibleStart} to ${visibleEnd} of ${activeFilteredCount} signals`}
-          </span>
-        </div>
-
-        {totalPages > 1 && (
-          <div className="flex justify-end gap-2">
-            <button
-              onClick={() => setPage(Math.max(0, page - 1))}
-              disabled={page === 0}
-              className="gemini-button px-4 py-2 text-sm"
-            >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+          {activeFilteredCount === 0
+            ? '0 signals shown'
+            : `Showing ${visibleStart} to ${visibleEnd} of ${activeFilteredCount} signals`}
+        </p>
+        {totalPages > 1 ? (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}>
+              <ChevronLeft data-icon="inline-start" />
               Previous
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="outline"
               onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
               disabled={page >= totalPages - 1}
-              className="gemini-button px-4 py-2 text-sm"
             >
               Next
-            </button>
+              <ChevronRight data-icon="inline-end" />
+            </Button>
           </div>
-        )}
+        ) : null}
       </div>
     </ControlShell>
   );
 }
 
+const STRATEGY_COLORS: Record<string, string> = {
+  BULLISH_CONFIRMED: 'var(--signal-confirmed)',
+  BULLISH_AGGRESSIVE: 'var(--signal-aggressive)',
+  BULLISH_EMERGING: 'var(--signal-pending)',
+};
+
+function FilterField({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
+        {label}
+      </Label>
+      {children}
+    </div>
+  );
+}
+
+function NumberField({
+  id,
+  label,
+  min,
+  max,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <FilterField label={label} htmlFor={id}>
+      <Input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="tabular-nums"
+      />
+    </FilterField>
+  );
+}
+
+function SwitchField({
+  id,
+  label,
+  checked,
+  onCheckedChange,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
+      <Label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </Label>
+    </div>
+  );
+}
+
+function SymbolCell({ symbol, name, href }: { symbol: string; name: string; href: string }) {
+  return (
+    <div className="min-w-0">
+      <Link
+        href={href}
+        className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
+      >
+        {symbol}
+      </Link>
+      <p className="max-w-[14rem] truncate text-xs text-muted-foreground">{name}</p>
+    </div>
+  );
+}
+
+function DirectionCell({ direction }: { direction: BreakoutDirection | null }) {
+  if (!direction) {
+    return <span className="text-muted-foreground">-</span>;
+  }
+
+  const isBullish = direction === 'bullish';
+  const Icon = isBullish ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className={`inline-flex items-center gap-1 font-medium ${isBullish ? 'text-positive' : 'text-negative'}`}>
+      <Icon className="size-4" aria-hidden="true" />
+      {formatBreakoutDirection(direction)}
+    </span>
+  );
+}
+
 function ScreenerLoading() {
   return (
-    <ControlShell
-      activeSection="screener"
-      title="Signal Screener"
-      subtitle="Loading screener signals..."
-      actionLabel="Refresh Signals"
-      actionHref="/screener"
-    >
-      <div className="animate-pulse space-y-5">
-        <div className="grid gap-4 md:grid-cols-4">
-          <div className="hud-panel h-24"></div>
-          <div className="hud-panel h-24"></div>
-          <div className="hud-panel h-24"></div>
-          <div className="hud-panel h-24"></div>
-        </div>
-        <div className="hud-panel h-24"></div>
-        <div className="hud-panel h-80"></div>
+    <ControlShell activeSection="screener" title="Signal screener" subtitle="Loading screener signals...">
+      <div className="space-y-6" aria-busy="true">
+        <Skeleton className="h-10 w-56 rounded-full" />
+        <Skeleton className="h-20 rounded-xl" />
+        <Skeleton className="h-56 rounded-xl" />
+        <Skeleton className="h-80 rounded-xl" />
       </div>
     </ControlShell>
   );

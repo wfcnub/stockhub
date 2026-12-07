@@ -5,13 +5,36 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { indexesQuery, tickersQuery } from '@/lib/queries';
+import Link from 'next/link';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const DEFAULT_ITEMS_PER_PAGE = 10;
 const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
+// Radix Select items cannot have an empty value, so "all indexes" uses a sentinel.
+const ALL_INDEXES = '__all__';
 
 type SortField = 'symbol' | 'name';
 type SortOrder = 'asc' | 'desc';
+
+function SortIcon({ active, order }: { active: boolean; order: SortOrder }) {
+  if (!active) {
+    return <ArrowUpDown className="size-3.5 opacity-50" aria-hidden="true" />;
+  }
+  return order === 'asc' ? (
+    <ArrowUp className="size-3.5" aria-hidden="true" />
+  ) : (
+    <ArrowDown className="size-3.5" aria-hidden="true" />
+  );
+}
 
 function TickersContent() {
   const router = useRouter();
@@ -114,208 +137,196 @@ function TickersContent() {
 
   const totalPages = Math.ceil(total / itemsPerPage);
 
+  const sortLabel = (field: SortField) =>
+    sortBy === field ? (sortOrder === 'asc' ? 'sorted A to Z' : 'sorted Z to A') : 'not sorted';
+
   return (
     <ControlShell
       activeSection="tickers"
-      title="Ticker List"
-      subtitle="Browse and search market symbols with fast filters and paginated results."
-      actionLabel="Back to Dashboard"
-      actionHref="/"
+      title="Tickers"
+      subtitle="Search listed symbols and open one to see its chart."
+      actionLabel="Open the screener"
+      actionHref="/screener"
     >
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-gemini-text-secondary">
-            {isLoading ? 'Loading symbols...' : `${total.toLocaleString()} symbols indexed`}
-          </p>
+      <div className="flex flex-col gap-3 md:flex-row md:items-center">
+        <form onSubmit={handleSearch} className="flex flex-1 gap-2" role="search">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search by symbol or name"
+              aria-label="Search by symbol or name"
+              className="pl-10"
+            />
+          </div>
+          <Button type="submit">Search</Button>
+        </form>
+
+        <div className="grid grid-cols-2 gap-2 md:flex">
+          <Select
+            value={selectedIndex || ALL_INDEXES}
+            onValueChange={(v) => handleIndexChange(v === ALL_INDEXES ? '' : v)}
+          >
+            <SelectTrigger className="w-full md:w-44" aria-label="Index">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_INDEXES}>All indexes</SelectItem>
+              {indexes.map((index) => (
+                <SelectItem key={index.id} value={index.code}>
+                  {index.code}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={String(itemsPerPage)} onValueChange={(v) => handleItemsPerPageChange(Number(v))}>
+            <SelectTrigger className="w-full md:w-32" aria-label="Items per page">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ITEMS_PER_PAGE_OPTIONS.map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  {size} / page
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-
-        <div className="hud-panel p-4">
-          <div className="flex flex-col gap-4 md:flex-row">
-            <form onSubmit={handleSearch} className="flex-1">
-              <div className="relative">
-                <input
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search by symbol or name..."
-                  className="gemini-input pr-24"
-                />
-                <button
-                  type="submit"
-                  className="gemini-button-primary absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1.5 text-sm"
-                >
-                  Search
-                </button>
-              </div>
-            </form>
-
-            <div className="w-full md:w-48">
-              <select
-                value={selectedIndex}
-                onChange={(e) => handleIndexChange(e.target.value)}
-                className="gemini-select"
-              >
-                <option value="">All Indexes</option>
-                {indexes.map((index) => (
-                  <option key={index.id} value={index.code}>
-                    {index.code}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="w-full md:w-36">
-              <select
-                value={itemsPerPage}
-                onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
-                className="gemini-select"
-                aria-label="Items per page"
-              >
-                {ITEMS_PER_PAGE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>
-                    {size} / page
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {error && (
-          <div className="rounded-gemini border border-gemini-accent-red/30 bg-gemini-accent-red/10 p-4">
-            <p className="text-gemini-accent-red">{error}</p>
-          </div>
-        )}
-
-        {isLoading && (
-          <div className="flex justify-center py-12">
-            <div className="h-12 w-12 animate-spin rounded-full border-b-2 border-gemini-accent-blue"></div>
-          </div>
-        )}
-
-        {!isLoading && !error && (
-          <>
-            <div className="hud-panel overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="gemini-table min-w-full">
-                  <thead className="bg-gemini-bg-secondary/85">
-                    <tr>
-                      <th className="px-6 py-4">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('symbol')}
-                          className="inline-flex items-center gap-1"
-                        >
-                          Symbol
-                          {sortBy === 'symbol' && (
-                            <span className="text-xs text-gemini-text-secondary">
-                              {sortOrder === 'asc' ? 'A-Z' : 'Z-A'}
-                            </span>
-                          )}
-                        </button>
-                      </th>
-                      <th className="px-6 py-4">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('name')}
-                          className="inline-flex items-center gap-1"
-                        >
-                          Name
-                          {sortBy === 'name' && (
-                            <span className="text-xs text-gemini-text-secondary">
-                              {sortOrder === 'asc' ? 'A-Z' : 'Z-A'}
-                            </span>
-                          )}
-                        </button>
-                      </th>
-                      <th className="px-6 py-4">Sector</th>
-                      <th className="px-6 py-4">Industry</th>
-                      <th className="px-6 py-4">Index</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gemini-surface-border/35">
-                    {tickers.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="px-6 py-10 text-center text-gemini-text-tertiary">
-                          No tickers found
-                        </td>
-                      </tr>
-                    ) : (
-                      tickers.map((ticker) => (
-                        <tr
-                          key={ticker.symbol}
-                          className="cursor-pointer hover:bg-gemini-surface-hover/55"
-                          onClick={() => router.push(`/tickers/${ticker.symbol}`)}
-                        >
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className="font-semibold text-gemini-accent-blue">{ticker.symbol}</span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-gemini-text-primary">{ticker.name}</td>
-                          <td className="px-6 py-4 whitespace-nowrap text-gemini-text-secondary">
-                            {ticker.sector || '-'}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-gemini-text-secondary">
-                            {ticker.industry || '-'}
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className="gemini-badge">{ticker.index}</span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {totalPages > 1 && (
-              <div className="flex flex-col items-start justify-between gap-3 md:flex-row md:items-center">
-                <p className="text-sm text-gemini-text-secondary">
-                  Showing {page * itemsPerPage + 1} to {Math.min((page + 1) * itemsPerPage, total)} of {total} results
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setPage(Math.max(0, page - 1))}
-                    disabled={page === 0}
-                    className="gemini-button px-4 py-2 text-sm"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
-                    disabled={page >= totalPages - 1}
-                    className="gemini-button px-4 py-2 text-sm"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
       </div>
+
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {isLoading ? 'Loading symbols...' : `${total.toLocaleString()} symbols`}
+      </p>
+
+      {error ? <ErrorNotice title="Failed to load tickers" message={error} /> : null}
+
+      {!error ? (
+        <Card className="gap-0 py-0">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="w-32 pl-5">
+                  <button
+                    type="button"
+                    onClick={() => handleSort('symbol')}
+                    className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-label={`Symbol, ${sortLabel('symbol')}`}
+                  >
+                    Symbol
+                    <SortIcon active={sortBy === 'symbol'} order={sortOrder} />
+                  </button>
+                </TableHead>
+                <TableHead>
+                  <button
+                    type="button"
+                    onClick={() => handleSort('name')}
+                    className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-label={`Name, ${sortLabel('name')}`}
+                  >
+                    Name
+                    <SortIcon active={sortBy === 'name'} order={sortOrder} />
+                  </button>
+                </TableHead>
+                <TableHead className="hidden md:table-cell">Sector</TableHead>
+                <TableHead className="hidden lg:table-cell">Industry</TableHead>
+                <TableHead className="pr-5 text-right">Index</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                Array.from({ length: Math.min(itemsPerPage, 10) }, (_, row) => (
+                  <TableRow key={row} className="hover:bg-transparent">
+                    <TableCell className="pl-5">
+                      <Skeleton className="h-4 w-14" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton className="h-4 w-48" />
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      <Skeleton className="h-4 w-28" />
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell">
+                      <Skeleton className="h-4 w-32" />
+                    </TableCell>
+                    <TableCell className="pr-5">
+                      <Skeleton className="ml-auto h-4 w-12" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : tickers.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
+                    No tickers match this search.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                tickers.map((ticker) => (
+                  <TableRow
+                    key={ticker.symbol}
+                    className="h-12 cursor-pointer"
+                    onClick={() => router.push(`/tickers/${ticker.symbol}`)}
+                  >
+                    <TableCell className="pl-5">
+                      <Link
+                        href={`/tickers/${ticker.symbol}`}
+                        className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {ticker.symbol}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="max-w-[16rem] truncate">{ticker.name}</TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">{ticker.sector || '-'}</TableCell>
+                    <TableCell className="hidden text-muted-foreground lg:table-cell">
+                      {ticker.industry || '-'}
+                    </TableCell>
+                    <TableCell className="pr-5 text-right">
+                      <Badge variant="secondary">{ticker.index}</Badge>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </Card>
+      ) : null}
+
+      {!isLoading && !error && totalPages > 1 ? (
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+          <p className="text-sm text-muted-foreground tabular-nums">
+            Showing {page * itemsPerPage + 1} to {Math.min((page + 1) * itemsPerPage, total)} of {total} results
+          </p>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}>
+              <ChevronLeft data-icon="inline-start" />
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
+              disabled={page >= totalPages - 1}
+            >
+              Next
+              <ChevronRight data-icon="inline-end" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </ControlShell>
   );
 }
 
 function TickersLoading() {
   return (
-    <ControlShell
-      activeSection="tickers"
-      title="Ticker Reports"
-      subtitle="Loading indexed market symbols..."
-      actionLabel="Back to Dashboard"
-      actionHref="/"
-    >
-      <div className="animate-pulse space-y-5">
-        <div className="h-7 w-1/4 rounded bg-gemini-surface-border/60"></div>
-        <div className="hud-panel p-4">
-          <div className="h-12 rounded bg-gemini-bg-secondary/80"></div>
-        </div>
-        <div className="hud-panel">
-          <div className="h-96 rounded-gemini bg-gemini-bg-secondary/70"></div>
-        </div>
-      </div>
+    <ControlShell activeSection="tickers" title="Tickers" subtitle="Loading listed symbols...">
+      <Skeleton className="h-9 w-full rounded-full" />
+      <Skeleton className="h-96 w-full rounded-xl" />
     </ControlShell>
   );
 }

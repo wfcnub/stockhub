@@ -7,14 +7,14 @@ export default function Home() {
   return (
     <ControlShell
       activeSection="dashboard"
-      title="StockHub Dashboard"
-      subtitle="Sync StockHub data and main entry point for features."
+      title="Dashboard"
+      subtitle="What StockHub covers, and the latest data sync."
     >
-      <SyncSection />
-
       <HeroSection />
 
       <FeatureBoxes />
+
+      <SyncSection />
     </ControlShell>
   );
 }

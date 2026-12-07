@@ -5,6 +5,7 @@ import { createChart, ColorType, IChartApi, LineSeries, HistogramSeries } from '
 import { useTheme } from 'next-themes';
 import type { ChartDataPoint, MACDMovingAverageType } from '@/types';
 import { getChartThemeColors } from '@/lib/chartTheme';
+import { Card } from '@/components/ui/card';
 
 interface IndicatorsChartProps {
   data: ChartDataPoint[];
@@ -47,7 +48,7 @@ export function RSIChart({ data, height = 150 }: IndicatorsChartProps) {
     chartRef.current = chart;
 
     const rsiSeries = chart.addSeries(LineSeries, {
-      color: themeColors.accentPurple,
+      color: themeColors.rsi,
       lineWidth: 2,
     });
 
@@ -107,16 +108,16 @@ export function RSIChart({ data, height = 150 }: IndicatorsChartProps) {
   }, [data, height, resolvedTheme]);
 
   return (
-    <div className="hud-panel p-4">
-      <div className="flex justify-between items-center mb-2">
-        <h4 className="text-sm font-medium text-gemini-text-secondary">RSI (14)</h4>
-        <div className="flex items-center gap-4 text-xs text-gemini-text-tertiary">
-          <span className="text-gemini-accent-red">Overbought (70)</span>
-          <span className="text-gemini-accent-green">Oversold (30)</span>
+    <Card className="gap-3 px-4 py-4 md:px-5">
+      <div className="flex items-center justify-between">
+        <h4 className="text-sm font-semibold">RSI (14)</h4>
+        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+          <span className="text-negative">Overbought (70)</span>
+          <span className="text-positive">Oversold (30)</span>
         </div>
       </div>
       <div ref={chartContainerRef} className="w-full" />
-    </div>
+    </Card>
   );
 }
 
@@ -153,13 +154,13 @@ export function MACDChart({ data, height = 150, mode = 'sma' }: MACDChartProps) 
 
     // MACD Line
     const macdLine = chart.addSeries(LineSeries, {
-      color: themeColors.accentPurple,
+      color: themeColors.macd,
       lineWidth: 2,
     });
 
     // Signal Line
     const signalLine = chart.addSeries(LineSeries, {
-      color: themeColors.accentOrange,
+      color: themeColors.macdSignal,
       lineWidth: 2,
     });
 
@@ -219,21 +220,21 @@ export function MACDChart({ data, height = 150, mode = 'sma' }: MACDChartProps) 
   }, [data, height, resolvedTheme]);
 
   return (
-    <div className="hud-panel p-4">
-      <div className="flex justify-between items-center mb-2">
-        <h4 className="text-sm font-medium text-gemini-text-secondary">MACD ({mode.toUpperCase()})</h4>
-        <div className="flex items-center gap-4 text-xs text-gemini-text-tertiary">
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-0.5 rounded bg-gemini-accent-purple" />
+    <Card className="gap-3 px-4 py-4 md:px-5">
+      <div className="flex items-center justify-between gap-3">
+        <h4 className="text-sm font-semibold">MACD ({mode.toUpperCase()})</h4>
+        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-0.5 w-3 rounded bg-chart-1" />
             <span>MACD</span>
           </div>
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-0.5 rounded bg-gemini-accent-orange" />
+          <div className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-0.5 w-3 rounded bg-chart-2" />
             <span>Signal</span>
           </div>
         </div>
       </div>
       <div ref={chartContainerRef} className="w-full" />
-    </div>
+    </Card>
   );
 }

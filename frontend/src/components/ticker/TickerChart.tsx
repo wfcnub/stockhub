@@ -14,7 +14,11 @@ import type { MouseEventParams, Time } from 'lightweight-charts';
 import { useTheme } from 'next-themes';
 import type { ChartDataPoint, TimeRangeValue, DivergenceEvent, TriangleEvent } from '@/types';
 import { TIME_RANGES, MA_PERIOD_OPTIONS } from '@/types';
-import { getChartThemeColors } from '@/lib/chartTheme';
+import { getChartThemeColors, withAlpha } from '@/lib/chartTheme';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
 
 type ChartViewMode = 'default' | 'bullish_divergence' | 'triangle_patterns';
 
@@ -31,17 +35,10 @@ interface TickerChartProps {
   onMAChange: (periods: number[]) => void;
 }
 
-const MA_COLOR_MAP: Record<number, string> = {
-  10: 'rgb(254, 215, 170)',
-  15: 'rgb(251, 146, 60)',
-  20: 'rgb(194, 65, 12)',
-  50: 'rgb(191, 219, 254)',
-  100: 'rgb(96, 165, 250)',
-  200: 'rgb(29, 78, 216)',
-};
+type ThemeColors = ReturnType<typeof getChartThemeColors>;
 
-function getMAColor(period: number, themeColors: ReturnType<typeof getChartThemeColors>): string {
-  return MA_COLOR_MAP[period] || themeColors.accentBlue;
+function getMAColor(period: number, themeColors: ThemeColors): string {
+  return themeColors.ma[period] ?? themeColors.macd;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -78,38 +75,31 @@ function isHistoricalDivergence(event: DivergenceEvent, data: ChartDataPoint[]):
   return barsAgo >= MAX_LOOKBACK_BARS;
 }
 
-function getDivergenceColors(event: DivergenceEvent): { lineColor: string; boxColorTriplet: string } {
+/** Overlay colour per divergence strategy (the --signal-* tokens). */
+function getDivergenceColor(event: DivergenceEvent, themeColors: ThemeColors): string {
   if (event.strategy_type === 'BULLISH_AGGRESSIVE') {
-    return {
-      lineColor: 'rgb(250, 204, 21)',
-      boxColorTriplet: '250, 204, 21',
-    };
+    return themeColors.signalAggressive;
   }
 
   if (event.strategy_type === 'BULLISH_EMERGING') {
-    return {
-      lineColor: 'rgb(147, 51, 234)',
-      boxColorTriplet: '147, 51, 234',
-    };
+    return themeColors.signalPending;
   }
 
   // BULLISH_CONFIRMED (default)
-  return {
-    lineColor: 'rgb(236, 72, 153)',
-    boxColorTriplet: '236, 72, 153',
-  };
+  return themeColors.signalConfirmed;
 }
 
-function getTriangleColorTriplet(event: TriangleEvent): string {
+/** Potential triangles use the pending signal colour; breakouts use the up/down colours. */
+function getTriangleColor(event: TriangleEvent, themeColors: ThemeColors): string {
   if (event.state === 'potential') {
-    return '6, 182, 212';
+    return themeColors.signalPending;
   }
 
   if (event.breakout_direction === 'bearish') {
-    return '239, 68, 68';
+    return themeColors.negative;
   }
 
-  return '34, 197, 94';
+  return themeColors.positive;
 }
 
 function getTriangleLineWidth(confidenceLevel: TriangleEvent['confidence_level']): number {
@@ -360,7 +350,6 @@ export function TickerChart({
   const [themeRefreshKey, setThemeRefreshKey] = useState(0);
   const isBullishView = viewMode === 'bullish_divergence';
   const isTriangleView = viewMode === 'triangle_patterns';
-  const maThemeColors = getChartThemeColors();
   const seriesRef = useRef<{
     candlestick: ISeriesApi<'Candlestick'> | null;
     volume: ISeriesApi<'Histogram'> | null;
@@ -460,6 +449,8 @@ export function TickerChart({
       height: chartHeight,
       crosshair: {
         mode: 1,
+        vertLine: { color: themeColors.crosshair },
+        horzLine: { color: themeColors.crosshair },
       },
       rightPriceScale: {
         borderColor: themeColors.borderColor,
@@ -495,7 +486,7 @@ export function TickerChart({
 
     // Add volume series
     const volumeSeries = chart.addSeries(HistogramSeries, {
-      color: themeColors.accentPurple,
+      color: themeColors.muted,
       priceFormat: {
         type: 'volume',
       },
@@ -515,7 +506,7 @@ export function TickerChart({
 
     if (isBullishView) {
       const rsiSeries = chart.addSeries(LineSeries, {
-        color: themeColors.accentPurple,
+        color: themeColors.rsi,
         lineWidth: 2,
         priceScaleId: 'rsi',
       });
@@ -673,15 +664,15 @@ export function TickerChart({
         const x2 = chart.timeScale().timeToCoordinate(p2Time);
         const y1 = candleSeries.priceToCoordinate(event.p1.low);
         const y2 = candleSeries.priceToCoordinate(event.p2.low);
-        const { lineColor, boxColorTriplet } = getDivergenceColors(event);
+        const signalColor = getDivergenceColor(event, themeColors);
 
         // Determine styling based on invalidated/historical status
-        let renderedLineColor = lineColor;
+        let renderedLineColor = signalColor;
         if (isInvalidatedEvent) {
-          renderedLineColor = `rgba(${boxColorTriplet}, 0.55)`;
+          renderedLineColor = withAlpha(signalColor, 0.55);
         } else if (isHistoricalEvent) {
-          // Historical divergences: gray color with reduced opacity
-          renderedLineColor = `rgba(128, 128, 128, 0.5)`;
+          // Historical divergences: neutral grey with reduced opacity
+          renderedLineColor = withAlpha(themeColors.muted, 0.5);
         }
 
         const lineStyle = event.line_style === 'dotted' ? 'dotted' : 'dashed';
@@ -728,13 +719,9 @@ export function TickerChart({
         box.style.borderRadius = '4px';
 
         // Use gray for historical, original color for invalidated/normal
-        if (isHistoricalEvent) {
-          box.style.backgroundColor = `rgba(128, 128, 128, ${backgroundOpacity})`;
-          box.style.border = `1px ${lineStyle} rgba(128, 128, 128, ${borderOpacity})`;
-        } else {
-          box.style.backgroundColor = `rgba(${boxColorTriplet}, ${backgroundOpacity})`;
-          box.style.border = `1px ${lineStyle} rgba(${boxColorTriplet}, ${borderOpacity})`;
-        }
+        const boxColor = isHistoricalEvent ? themeColors.muted : signalColor;
+        box.style.backgroundColor = withAlpha(boxColor, backgroundOpacity);
+        box.style.border = `1px ${lineStyle} ${withAlpha(boxColor, borderOpacity)}`;
 
         overlay.appendChild(box);
 
@@ -768,9 +755,9 @@ export function TickerChart({
       }
 
       triangles.forEach((event) => {
-        const colorTriplet = getTriangleColorTriplet(event);
+        const triangleColor = getTriangleColor(event, themeColors);
         const opacity = event.confidence_level === 'high' ? 0.95 : event.confidence_level === 'medium' ? 0.82 : 0.7;
-        const lineColor = `rgba(${colorTriplet}, ${opacity})`;
+        const lineColor = withAlpha(triangleColor, opacity);
         const lineStyle = event.line_style === 'dotted' ? 'dotted' : event.line_style === 'dashed' ? 'dashed' : 'solid';
         const lineWidth = getTriangleLineWidth(event.confidence_level);
 
@@ -814,8 +801,8 @@ export function TickerChart({
         marker.style.width = `${markerSize}px`;
         marker.style.height = `${markerSize}px`;
         marker.style.borderRadius = '50%';
-        marker.style.backgroundColor = `rgba(${colorTriplet}, 0.25)`;
-        marker.style.border = `2px solid rgba(${colorTriplet}, ${opacity})`;
+        marker.style.backgroundColor = withAlpha(triangleColor, 0.25);
+        marker.style.border = `2px solid ${withAlpha(triangleColor, opacity)}`;
         overlay.appendChild(marker);
       });
     };
@@ -982,198 +969,137 @@ export function TickerChart({
     }
   }, [showInvalidatedAggressive, showHistoricalDivergences, showEmerging]);
 
-  const toggleMA = (period: number) => {
-    if (selectedMA.includes(period)) {
-      onMAChange(selectedMA.filter((p) => p !== period));
-    } else {
-      onMAChange([...selectedMA, period]);
-    }
-  };
+  const chipClass = 'h-8 px-3 text-xs font-semibold';
 
   if (isLoading) {
     return (
-      <div className="hud-panel p-4">
-        <div className="animate-pulse">
-          <div className="mb-4 h-6 w-1/4 rounded bg-gemini-bg-secondary/80"></div>
-          <div className="h-96 rounded bg-gemini-bg-secondary/80"></div>
-        </div>
-      </div>
+      <Card className="gap-4 px-5 py-5" aria-busy="true">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-[460px] w-full rounded-lg" />
+      </Card>
     );
   }
 
   if (error) {
-    return (
-      <div className="hud-panel p-4">
-        <div
-          className="inline-flex max-w-full items-center gap-2 rounded-full border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-3 py-1.5 text-xs font-semibold text-gemini-accent-red"
-          title={error}
-        >
-          <svg
-            className="h-3.5 w-3.5 flex-shrink-0"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          <span className="truncate">Failed to load chart data</span>
-        </div>
-      </div>
-    );
+    return <ErrorNotice title="Failed to load chart data" message={error} />;
   }
 
   if (!data.length) {
-    return (
-      <div className="hud-panel p-4">
-        <p className="text-gemini-text-secondary">No chart data available</p>
-      </div>
-    );
+    return <Card className="px-5 py-10 text-center text-muted-foreground">No chart data for {symbol} yet.</Card>;
   }
 
   return (
-    <div className="hud-panel p-4">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
-        <h3 className="text-lg font-semibold text-gemini-text-primary">
-          {symbol}{' '}
-          {isTriangleView ? 'Triangle Pattern View' : isBullishView ? 'Price + RSI Divergence View' : 'Price Chart'}
+    <Card className="gap-4 px-4 py-5 md:px-5">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <h3 className="text-lg font-bold">
+          {isTriangleView ? 'Triangle patterns' : isBullishView ? 'Price and RSI divergences' : 'Price'}
         </h3>
 
-        <div className="flex flex-wrap gap-4">
-          {/* View Selector */}
-          <div className="flex gap-1">
-            <button
-              onClick={() => setViewMode('default')}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                viewMode === 'default'
-                  ? 'bg-gemini-gradient text-white'
-                  : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-              }`}
+        <div className="flex flex-col gap-2 xl:items-end">
+          <div className="flex flex-wrap gap-2">
+            <ToggleGroup
+              type="single"
+              spacing={1}
+              value={viewMode}
+              onValueChange={(value) => value && setViewMode(value as ChartViewMode)}
+              aria-label="Chart view"
             >
-              Default
-            </button>
-            <button
-              onClick={() => setViewMode('bullish_divergence')}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                viewMode === 'bullish_divergence'
-                  ? 'bg-gemini-gradient text-white'
-                  : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-              }`}
+              <ToggleGroupItem value="default" className={chipClass}>
+                Price
+              </ToggleGroupItem>
+              <ToggleGroupItem value="bullish_divergence" className={chipClass}>
+                Bullish divergence
+              </ToggleGroupItem>
+              <ToggleGroupItem value="triangle_patterns" className={chipClass}>
+                Triangle patterns
+              </ToggleGroupItem>
+            </ToggleGroup>
+
+            <ToggleGroup
+              type="single"
+              spacing={1}
+              value={selectedRange}
+              onValueChange={(value) => value && onRangeChange(value as TimeRangeValue)}
+              aria-label="Time range"
             >
-              Bullish Divergence
-            </button>
-            <button
-              onClick={() => setViewMode('triangle_patterns')}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                viewMode === 'triangle_patterns'
-                  ? 'bg-gemini-gradient text-white'
-                  : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-              }`}
-            >
-              Triangle Patterns
-            </button>
+              {TIME_RANGES.map((range) => (
+                <ToggleGroupItem key={range.value} value={range.value} className={chipClass}>
+                  {range.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </div>
 
-          {/* Time Range Selector */}
-          <div className="flex gap-1">
-            {TIME_RANGES.map((range) => (
-              <button
-                key={range.value}
-                onClick={() => onRangeChange(range.value)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                  selectedRange === range.value
-                    ? 'bg-gemini-gradient text-white'
-                    : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-                }`}
-              >
-                {range.label}
-              </button>
-            ))}
-          </div>
-
-          {/* MA Selector */}
-          <div className="flex gap-1">
+          <ToggleGroup
+            type="multiple"
+            spacing={1}
+            value={selectedMA.map(String)}
+            onValueChange={(values) =>
+              onMAChange(MA_PERIOD_OPTIONS.map((ma) => ma.value).filter((period) => values.includes(String(period))))
+            }
+            aria-label="Moving averages"
+            className="flex-wrap"
+          >
             {MA_PERIOD_OPTIONS.map((ma) => (
-              <button
-                key={ma.value}
-                onClick={() => toggleMA(ma.value)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                  selectedMA.includes(ma.value)
-                    ? 'bg-gemini-bg-secondary/80 text-gemini-text-primary border-b-2'
-                    : 'bg-gemini-bg-secondary/70 text-gemini-text-tertiary hover:text-gemini-text-secondary'
-                }`}
-                style={{
-                  borderBottom: selectedMA.includes(ma.value)
-                    ? `2px solid ${getMAColor(ma.value, maThemeColors)}`
-                    : 'none',
-                }}
-              >
+              <ToggleGroupItem key={ma.value} value={String(ma.value)} className={`${chipClass} gap-1.5`}>
+                <span
+                  aria-hidden="true"
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: `var(--ma-${ma.value})` }}
+                />
                 {ma.label}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
-          {isBullishView && (
-            <div className="flex gap-2">
-              <div className="inline-flex gap-2 items-center rounded-lg border border-gemini-surface-border/30 bg-gemini-bg-secondary/50 px-3 py-2">
-                <div className="text-xs font-semibold text-gemini-text-secondary whitespace-nowrap">
-                  Advanced Options:
-                </div>
-                <button
-                  onClick={() => setShowInvalidatedAggressive((current) => !current)}
-                  className={`px-2.5 py-1 rounded text-xs font-medium transition-all ${
-                    showInvalidatedAggressive
-                      ? 'bg-gemini-accent-red/20 text-gemini-accent-red border border-gemini-accent-red/30'
-                      : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-                  }`}
-                >
-                  {showInvalidatedAggressive ? '✓ Invalidated' : 'Invalidated'}
-                </button>
-                <button
-                  onClick={() => setShowHistoricalDivergences((current) => !current)}
-                  className={`px-2.5 py-1 rounded text-xs font-medium transition-all ${
-                    showHistoricalDivergences
-                      ? 'bg-gemini-accent-gray/20 text-gemini-accent-gray border border-gemini-accent-gray/30'
-                      : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-                  }`}
-                >
-                  {showHistoricalDivergences ? '✓ Historical' : 'Historical'}
-                </button>
-                <button
-                  onClick={() => setShowEmerging((current) => !current)}
-                  className={`px-2.5 py-1 rounded text-xs font-medium transition-all ${
-                    showEmerging
-                      ? 'bg-gemini-accent-purple/20 text-gemini-accent-purple border border-gemini-accent-purple/30'
-                      : 'bg-gemini-bg-secondary/70 text-gemini-text-secondary hover:text-gemini-text-primary hover:bg-gemini-surface-hover'
-                  }`}
-                >
-                  {showEmerging ? '✓ Emerging' : 'Emerging'}
-                </button>
-              </div>
-            </div>
-          )}
+          {isBullishView ? (
+            <ToggleGroup
+              type="multiple"
+              spacing={1}
+              value={[
+                ...(showInvalidatedAggressive ? ['invalidated'] : []),
+                ...(showHistoricalDivergences ? ['historical'] : []),
+                ...(showEmerging ? ['emerging'] : []),
+              ]}
+              onValueChange={(values) => {
+                setShowInvalidatedAggressive(values.includes('invalidated'));
+                setShowHistoricalDivergences(values.includes('historical'));
+                setShowEmerging(values.includes('emerging'));
+              }}
+              aria-label="Divergence overlays"
+              className="flex-wrap"
+            >
+              <ToggleGroupItem value="invalidated" className={chipClass}>
+                Invalidated
+              </ToggleGroupItem>
+              <ToggleGroupItem value="historical" className={chipClass}>
+                Historical
+              </ToggleGroupItem>
+              <ToggleGroupItem value="emerging" className={chipClass}>
+                Emerging
+              </ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
         </div>
       </div>
 
       <div className="relative w-full">
         <div ref={chartContainerRef} className="w-full" />
-        <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-lg border border-gemini-surface-border/60 bg-gemini-bg-secondary/85 px-3 py-2 text-xs backdrop-blur-sm">
+        <div className="pointer-events-none absolute top-2 left-2 z-20 max-w-[calc(100%-5rem)] rounded-lg border bg-popover/90 px-3 py-2 text-xs shadow-sm backdrop-blur-sm">
           {cursorReadout ? (
-            <div className="space-y-1 text-gemini-text-secondary">
-              <div className="font-semibold text-gemini-text-primary">{formatDateLabel(cursorReadout.date)}</div>
+            <div className="space-y-0.5 text-muted-foreground tabular-nums">
+              <div className="font-semibold text-foreground">{formatDateLabel(cursorReadout.date)}</div>
               <div>
-                O {formatFixed(cursorReadout.open)} | H {formatFixed(cursorReadout.high)}
+                O {formatFixed(cursorReadout.open)} · H {formatFixed(cursorReadout.high)}
               </div>
               <div>
-                L {formatFixed(cursorReadout.low)} | C {formatFixed(cursorReadout.close)}
+                L {formatFixed(cursorReadout.low)} ·{' '}
+                <span className={cursorReadout.close >= cursorReadout.open ? 'text-positive' : 'text-negative'}>
+                  C {formatFixed(cursorReadout.close)}
+                </span>
               </div>
               {cursorReadout.rsi !== null && (
-                <div className="text-gemini-accent-purple">RSI 14: {formatFixed(cursorReadout.rsi, 2)}</div>
+                <div style={{ color: 'var(--chart-rsi)' }}>RSI 14: {formatFixed(cursorReadout.rsi, 2)}</div>
               )}
               {cursorReadout.volume !== null && (
                 <div>Vol: {Math.round(cursorReadout.volume).toLocaleString('en-US')}</div>
@@ -1181,7 +1107,7 @@ export function TickerChart({
               {!!cursorReadout.maValues.length && (
                 <div className="flex flex-wrap gap-x-2">
                   {cursorReadout.maValues.map((maValue) => (
-                    <span key={maValue.period}>
+                    <span key={maValue.period} style={{ color: `var(--ma-${maValue.period})` }}>
                       MA {maValue.period}: {maValue.value !== null ? formatFixed(maValue.value) : '-'}
                     </span>
                   ))}
@@ -1189,92 +1115,61 @@ export function TickerChart({
               )}
             </div>
           ) : (
-            <div className="text-gemini-text-tertiary">
-              {isBullishView
-                ? 'Hover chart to inspect price and RSI values'
-                : 'Hover chart to inspect price and volume values'}
+            <div className="text-muted-foreground">
+              {isBullishView ? 'Hover the chart to read price and RSI' : 'Hover the chart to read price and volume'}
             </div>
           )}
         </div>
         <div ref={divergenceOverlayRef} className="pointer-events-none absolute inset-0 z-10 overflow-hidden" />
       </div>
 
-      {/* Legend */}
-      <div className="mt-4 flex flex-wrap gap-4">
-        {selectedMA.map((period) => (
-          <div key={period} className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-            <div className="w-3 h-0.5 rounded" style={{ backgroundColor: getMAColor(period, maThemeColors) }} />
-            <span>MA {period}</span>
-          </div>
-        ))}
+      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground" aria-label="Chart legend">
+        <LegendItem color="var(--positive)" label="Up candle" swatch="block" />
+        <LegendItem color="var(--negative)" label="Down candle" swatch="block" />
         {isTriangleView ? (
           <>
-            <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-              <div className="h-0.5 w-4 border-t-2 border-dashed" style={{ borderColor: 'rgb(6, 182, 212)' }} />
-              <span>Potential triangle</span>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-              <div className="h-0.5 w-4 border-t-2" style={{ borderColor: 'rgb(34, 197, 94)' }} />
-              <span>Bullish breakout</span>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-              <div className="h-0.5 w-4 border-t-2" style={{ borderColor: 'rgb(239, 68, 68)' }} />
-              <span>Bearish breakout</span>
-            </div>
-            <div className="text-sm text-gemini-text-tertiary">
-              High-confidence triangles use thicker lines and larger markers
-            </div>
+            <LegendItem color="var(--signal-pending)" label="Potential triangle" lineStyle="dashed" />
+            <LegendItem color="var(--positive)" label="Bullish breakout" />
+            <LegendItem color="var(--negative)" label="Bearish breakout" />
+            <li>Thicker lines and larger markers: high confidence</li>
           </>
-        ) : (
+        ) : isBullishView ? (
           <>
-            <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-              <div className="h-0.5 w-4 border-t-2 border-dashed" style={{ borderColor: 'rgb(236, 72, 153)' }} />
-              <span>Confirmed divergence</span>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-              <div className="h-0.5 w-4 border-t-2 border-dotted" style={{ borderColor: 'rgb(250, 204, 21)' }} />
-              <span>Aggressive divergence</span>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-              <div className="h-0.5 w-4 border-t-2 border-dotted" style={{ borderColor: 'rgb(147, 51, 234)' }} />
-              <span>Emerging divergence</span>
-            </div>
-            {isBullishView && (
-              <>
-                <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-                  <div className="h-0.5 w-4 rounded" style={{ backgroundColor: maThemeColors.accentPurple }} />
-                  <span>RSI (14) in shared time view</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-                  <div className="h-0.5 w-4 border-t-2" style={{ borderColor: 'rgb(236, 72, 153)' }} />
-                  <span>RSI P1 to P2 path (non-aggressive)</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm text-gemini-text-secondary">
-                  <div className="h-0.5 w-4 border-t-2" style={{ borderColor: 'rgb(250, 204, 21)' }} />
-                  <span>RSI P1 to P2 path (aggressive)</span>
-                </div>
-              </>
-            )}
-            <div className="text-sm text-gemini-text-tertiary">Oversold zones use stronger shading</div>
-            {isBullishView && (
-              <>
-                {showInvalidatedAggressive && (
-                  <div className="flex items-center gap-2 text-sm text-gemini-accent-red/70">
-                    <div className="h-0.5 w-4" style={{ borderColor: 'rgb(239, 68, 68)', borderTop: '1px dotted' }} />
-                    <span>Invalidated aggressive lines (low opacity)</span>
-                  </div>
-                )}
-                {showHistoricalDivergences && (
-                  <div className="flex items-center gap-2 text-sm text-gray-500/70">
-                    <div className="h-0.5 w-4" style={{ borderColor: 'rgb(128, 128, 128)', borderTop: '1px dotted' }} />
-                    <span>Historical lines (60+ bars old, low opacity)</span>
-                  </div>
-                )}
-              </>
-            )}
+            <LegendItem color="var(--signal-confirmed)" label="Confirmed divergence" lineStyle="dashed" />
+            <LegendItem color="var(--signal-aggressive)" label="Aggressive divergence" lineStyle="dotted" />
+            <LegendItem color="var(--signal-pending)" label="Emerging divergence" lineStyle="dotted" />
+            <LegendItem color="var(--chart-rsi)" label="RSI 14" />
+            <li>Oversold zones use stronger shading</li>
+            {showInvalidatedAggressive ? <li>Invalidated aggressive lines are faded</li> : null}
+            {showHistoricalDivergences ? (
+              <LegendItem color="var(--subtle-foreground)" label="Historical (60+ bars old)" lineStyle="dotted" />
+            ) : null}
           </>
-        )}
-      </div>
-    </div>
+        ) : null}
+      </ul>
+    </Card>
+  );
+}
+
+function LegendItem({
+  color,
+  label,
+  lineStyle = 'solid',
+  swatch = 'line',
+}: {
+  color: string;
+  label: string;
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
+  swatch?: 'line' | 'block';
+}) {
+  return (
+    <li className="flex items-center gap-2">
+      {swatch === 'block' ? (
+        <span aria-hidden="true" className="h-3 w-1.5 rounded-[2px]" style={{ backgroundColor: color }} />
+      ) : (
+        <span aria-hidden="true" className="w-4" style={{ borderTop: `2px ${lineStyle} ${color}` }} />
+      )}
+      <span>{label}</span>
+    </li>
   );
 }
