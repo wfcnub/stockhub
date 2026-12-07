@@ -31,7 +31,13 @@ FROM python:${PYTHON_VERSION}-slim-trixie AS base
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
-RUN groupadd --system --gid 10001 app \
+# Debian security updates (the base tag lags behind them), and no pip: the app runs from /opt/venv
+# (built by uv), and the base image's pip vendors packages that the release Trivy gate flags.
+RUN apt-get update \
+ && apt-get -y upgrade \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip \
+ && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 EXPOSE 8000
