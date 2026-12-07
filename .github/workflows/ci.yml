@@ -248,7 +248,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [workflows, backend, frontend, docker, compose, docs, shellcheck, deploy-smoke]
+    needs: [workflows, backend, frontend, frontend-e2e, docker, compose, docs, shellcheck, deploy-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: Every required job succeeded
