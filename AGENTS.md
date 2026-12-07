@@ -46,7 +46,7 @@ This file briefs coding agents working in this repository.
 - Backend quality gates (CI runs the same):
   - `cd backend && uv run ruff check . && uv run ruff format --check .`
   - `cd backend && uv run pytest`
-  - `cd backend && uv run mypy app` (informational until the models move to `Mapped[]`)
+  - `cd backend && uv run mypy app indicators` (informational until the models move to `Mapped[]`)
   - Indicator golden tests (`tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
   - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`. PostgreSQL tests run when `TEST_DATABASE_URL` points at a PostgreSQL 18 server whose role has CREATEDB.
@@ -101,6 +101,7 @@ At the end of every task, perform this checklist before finishing:
    - Ensure `frontend/src/lib/api.ts` and `frontend/src/types/index.ts` still match backend behavior.
 9. Verification check:
    - Run the smallest relevant validation (lint/build/targeted run) and record what was verified.
+   - If the change touches code covered by a formal-verification invariant (section 7), re-run the matching FV check or say why it was not run.
 
 If a document does not require changes, explicitly state: "checked, no update required" in your final summary.
 
@@ -111,7 +112,41 @@ If a document does not require changes, explicitly state: "checked, no update re
 - Keep error responses in `{ "detail": ... }` shape.
 - Keep defaults aligned with contract docs (pagination, range, MA periods, screener limits).
 - For divergence features, preserve strategy metadata fields expected by frontend.
+- Git flow: branch from `master`, open a pull request against `master`, and hand it to the engineering lead (Muichiro). The lead reviews and merges once all checks are green; engineers do not merge their own PRs. A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag is deployed (see `deploy/README.md`).
 
-## 7) Definition of Done
+## 7) Formal Verification (FV)
+
+Status: pilot. Nothing below runs in CI yet. Only the Bend 2 sandbox is installed; the Python FV packages, Java/TLA+ and Lean wait for approval. Do not install them or add them to `pyproject.toml` without that approval.
+
+Each system layer gets the method that fits it:
+
+| Layer | Code | Method | State |
+|---|---|---|---|
+| 1. Quant logic | `backend/app/services/divergence_detector.py`, `triangle_detector.py` | `icontract` contracts, CrossHair (Z3), Hypothesis; Bend 2 proofs on a discrete model | Bend only |
+| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | not started |
+| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema plus PostgreSQL invariant queries (Alloy optional) | not started |
+
+Invariants to keep true (the specs the FV checks will encode):
+
+- **No look-ahead:** a divergence signal is never stamped earlier than the bar that confirms its pivot (`p2 + right_count`), and results on a series prefix do not change when later bars are added.
+- **Pivot buckets:** with a valid config (`agg_min <= agg_max < conf_min <= conf_max < pivot_left_window`) every bucket is reachable and each candidate lands in at most one; `p1_index < p2_index <= p1_index + MAX_LOOKBACK_BARS`.
+- **Triangles:** `gap_start > gap_end > 0`, `0 < compression_ratio <= 0.8`, touch counts meet the minimums, `potential` and `breakout` fields are mutually consistent, and `_compute_confidence` returns an int in `[0, 100]` for any finite or non-finite input.
+- **Sync:** at most one worker writes an index at a time; a ticker marked `completed` has indicators for every committed price, also after a crash and an incremental retry; recovery never fails a job whose worker holds the lock; `0 <= failed_tickers <= processed_tickers <= total_tickers`; no bar for today enters `prices` before market close (WIB).
+- **API and DB:** no input produces an unhandled 5xx; hard deletes leave no orphan rows; natural keys stay unique (including `NULLS NOT DISTINCT` on `technical_indicators`); stored timestamps are timezone-aware UTC.
+
+Bend 2 sandbox (dev host only, outside the repo): `/var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox/`. `kernel.bend` models `_classify_pivots` and the confirmation index; `LAWS.bend` states the laws; `PROOF.bend` proves them.
+
+- Run: `cd /var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox && BEND_NO_TELEMETRY=1 ~/.bend/bin/bend PROOF.bend` (expect `ALL PROOFS CHECK`).
+- When you change pivot classification, `DivergenceConfig` defaults or confirmation stamping, update `kernel.bend` to match and re-run the proofs. A law that now fails is a finding to report, not something to delete.
+
+Known findings from the FV inspection, not yet fixed (fix them only in an assigned task):
+
+- `divergence_detector.py`: trough, confirmation and signal timestamps are all `p2.date` (look-ahead); default `confirmed_right_max == pivot_left_window`, so `right_count == 5` never reaches `confirmed`; `_detect_emerging_divergence_events` uses a fixed right count of `5` for historical pivots.
+- `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling, so branch order picks the type.
+- `data_sync.py`: prices commit before indicators, so a crash in between leaves indicators missing after an incremental retry.
+- `app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
+- `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
+
+## 8) Definition of Done
 
 A change is done only when code + docs + contract alignment are complete, and the mandatory checklist above is satisfied.
