@@ -46,10 +46,13 @@ def pg_server_url() -> Iterator[URL]:
     if raw:
         yield make_url(_normalize_database_url(raw))
         return
+    # REQUIRE_PG=1 (set by scripts/check.sh and CI) turns a missing database into a failure, so
+    # the gate cannot pass with the integration tests silently skipped.
+    unavailable = pytest.fail if os.environ.get("REQUIRE_PG") == "1" else pytest.skip
     if os.environ.get("LOCAL_PG") != "1":
-        pytest.skip("TEST_DATABASE_URL not set: PostgreSQL integration tests skipped")
+        unavailable("TEST_DATABASE_URL not set: PostgreSQL integration tests unavailable")
     if not (LOCAL_PG_DIR / "data" / "PG_VERSION").exists():
-        pytest.skip("LOCAL_PG=1 but no local server; run: scripts/local-pg.sh setup")
+        unavailable("LOCAL_PG=1 but no local server; run: scripts/local-pg.sh setup")
     started_here = _local_pg("status") != "running"
     _local_pg("start")
     try:
