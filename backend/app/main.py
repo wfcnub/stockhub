@@ -10,6 +10,7 @@ from app import __version__
 from app.config import settings
 from app.db.database import SessionLocal, engine
 from app.routers import divergences, indexes, indicators, prices, stats, sync, tickers, triangles
+from app.schemas.common import HealthResponse, RootResponse
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +53,17 @@ app.include_router(triangles.router, prefix="/api/v1", tags=["triangles"])
 app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 
 
-@app.get("/")
+@app.get("/", response_model=RootResponse)
 async def root():
     return {"message": "StockHub API", "version": __version__}
 
 
-@app.get("/health")
+@app.get(
+    "/health",
+    response_model=HealthResponse,
+    response_model_exclude_unset=True,
+    responses={503: {"model": HealthResponse}},
+)
 def health():
     """Liveness + DB check for the container healthcheck and monitoring.
 

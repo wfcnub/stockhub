@@ -6,12 +6,22 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.indicator import TechnicalIndicator
 from app.models.ticker import Ticker
+from app.schemas.common import NotFoundBody
+from app.schemas.market import (
+    AvailableIndicatorTypesResponse,
+    IndicatorsResponse,
+    LatestIndicatorsResponse,
+)
 
 router = APIRouter(prefix="/indicators", tags=["indicators"])
 
 
 # Static paths must be registered before "/{ticker_symbol}", which would otherwise capture them.
-@router.get("/available-types")
+@router.get(
+    "/available-types",
+    response_model=AvailableIndicatorTypesResponse,
+    response_model_exclude_unset=True,
+)
 def get_available_indicator_types():
     """List all available indicator types that can be computed"""
     return {
@@ -45,7 +55,11 @@ def get_available_indicator_types():
     }
 
 
-@router.get("/{ticker_symbol}")
+@router.get(
+    "/{ticker_symbol}",
+    response_model=IndicatorsResponse | NotFoundBody,
+    response_model_exclude_unset=True,
+)
 def get_indicators(
     ticker_symbol: str,
     indicator_type: Optional[str] = Query(
@@ -99,7 +113,11 @@ def get_indicators(
     }
 
 
-@router.get("/{ticker_symbol}/latest")
+@router.get(
+    "/{ticker_symbol}/latest",
+    response_model=LatestIndicatorsResponse | NotFoundBody,
+    response_model_exclude_unset=True,
+)
 def get_latest_indicators(ticker_symbol: str, db: Session = Depends(get_db)):
     """
     Get the most recent indicator values for a ticker.

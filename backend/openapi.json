@@ -1,0 +1,4784 @@
+{
+  "components": {
+    "schemas": {
+      "AvailableIndicatorTypesResponse": {
+        "properties": {
+          "indicator_types": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorTypeInfo"
+            },
+            "title": "Indicator Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "indicator_types"
+        ],
+        "title": "AvailableIndicatorTypesResponse",
+        "type": "object"
+      },
+      "ChartIndicators": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": "Indicator values of one chart bar.\n\n`ma_<period>` keys (for example `ma_20`) are numbers and vary with the stored SMA windows,\nso they are open-ended extras. `macd` is the mode picked by `macd_ma_type`; `macd_modes`\nholds every stored mode.",
+        "properties": {
+          "macd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MacdPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "macd_modes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MacdPoint"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Macd Modes"
+          },
+          "rsi_14": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi 14"
+          }
+        },
+        "title": "ChartIndicators",
+        "type": "object"
+      },
+      "ChartPoint": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/ChartIndicators"
+          },
+          "price": {
+            "$ref": "#/components/schemas/ChartPrice"
+          }
+        },
+        "required": [
+          "date",
+          "price",
+          "indicators"
+        ],
+        "title": "ChartPoint",
+        "type": "object"
+      },
+      "ChartPrice": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "ChartPrice",
+        "type": "object"
+      },
+      "ChartResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ChartPoint"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "macd_ma_type": {
+            "enum": [
+              "sma",
+              "ema"
+            ],
+            "title": "Macd Ma Type",
+            "type": "string"
+          },
+          "range": {
+            "title": "Range",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "range",
+          "macd_ma_type",
+          "data"
+        ],
+        "title": "ChartResponse",
+        "type": "object"
+      },
+      "DiscoverResponse": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "deactivated": {
+            "title": "Deactivated",
+            "type": "integer"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "reactivated": {
+            "title": "Reactivated",
+            "type": "integer"
+          },
+          "total_active_tickers": {
+            "title": "Total Active Tickers",
+            "type": "integer"
+          },
+          "total_remote": {
+            "title": "Total Remote",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index_code",
+          "added",
+          "deactivated",
+          "reactivated",
+          "total_remote",
+          "total_active_tickers"
+        ],
+        "title": "DiscoverResponse",
+        "type": "object"
+      },
+      "DivergenceEvent": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "color_hex": {
+            "title": "Color Hex",
+            "type": "string"
+          },
+          "confirmation_degree": {
+            "title": "Confirmation Degree",
+            "type": "integer"
+          },
+          "confirmation_timestamp": {
+            "title": "Confirmation Timestamp",
+            "type": "integer"
+          },
+          "grade": {
+            "enum": [
+              "oversold",
+              "neutral"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "invalidation_level": {
+            "title": "Invalidation Level",
+            "type": "number"
+          },
+          "is_invalidated": {
+            "title": "Is Invalidated",
+            "type": "boolean"
+          },
+          "line_style": {
+            "enum": [
+              "dashed",
+              "dotted"
+            ],
+            "title": "Line Style",
+            "type": "string"
+          },
+          "logic_type": {
+            "enum": [
+              "regular",
+              "hidden"
+            ],
+            "title": "Logic Type",
+            "type": "string"
+          },
+          "p1": {
+            "$ref": "#/components/schemas/DivergencePoint"
+          },
+          "p2": {
+            "$ref": "#/components/schemas/DivergencePoint"
+          },
+          "signal_timestamp": {
+            "title": "Signal Timestamp",
+            "type": "integer"
+          },
+          "strategy_type": {
+            "enum": [
+              "BULLISH_CONFIRMED",
+              "BULLISH_AGGRESSIVE",
+              "BULLISH_EMERGING"
+            ],
+            "title": "Strategy Type",
+            "type": "string"
+          },
+          "trough_timestamp": {
+            "title": "Trough Timestamp",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "regular",
+              "hidden"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy_type",
+          "type",
+          "logic_type",
+          "line_style",
+          "color_hex",
+          "grade",
+          "confirmation_degree",
+          "p1",
+          "p2",
+          "trough_timestamp",
+          "confirmation_timestamp",
+          "signal_timestamp",
+          "invalidation_level",
+          "action",
+          "is_invalidated"
+        ],
+        "title": "DivergenceEvent",
+        "type": "object"
+      },
+      "DivergencePoint": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "rsi_14": {
+            "title": "Rsi 14",
+            "type": "number"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timestamp",
+          "low",
+          "close",
+          "rsi_14"
+        ],
+        "title": "DivergencePoint",
+        "type": "object"
+      },
+      "DivergenceScreenerEvent": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "color_hex": {
+            "title": "Color Hex",
+            "type": "string"
+          },
+          "confirmation_degree": {
+            "title": "Confirmation Degree",
+            "type": "integer"
+          },
+          "confirmation_timestamp": {
+            "title": "Confirmation Timestamp",
+            "type": "integer"
+          },
+          "grade": {
+            "enum": [
+              "oversold",
+              "neutral"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "invalidation_level": {
+            "title": "Invalidation Level",
+            "type": "number"
+          },
+          "is_invalidated": {
+            "title": "Is Invalidated",
+            "type": "boolean"
+          },
+          "line_style": {
+            "enum": [
+              "dashed",
+              "dotted"
+            ],
+            "title": "Line Style",
+            "type": "string"
+          },
+          "logic_type": {
+            "enum": [
+              "regular",
+              "hidden"
+            ],
+            "title": "Logic Type",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "p1": {
+            "$ref": "#/components/schemas/DivergencePoint"
+          },
+          "p2": {
+            "$ref": "#/components/schemas/DivergencePoint"
+          },
+          "signal_timestamp": {
+            "title": "Signal Timestamp",
+            "type": "integer"
+          },
+          "strategy_type": {
+            "enum": [
+              "BULLISH_CONFIRMED",
+              "BULLISH_AGGRESSIVE",
+              "BULLISH_EMERGING"
+            ],
+            "title": "Strategy Type",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trough_timestamp": {
+            "title": "Trough Timestamp",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "regular",
+              "hidden"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy_type",
+          "type",
+          "logic_type",
+          "line_style",
+          "color_hex",
+          "grade",
+          "confirmation_degree",
+          "p1",
+          "p2",
+          "trough_timestamp",
+          "confirmation_timestamp",
+          "signal_timestamp",
+          "invalidation_level",
+          "action",
+          "is_invalidated",
+          "symbol",
+          "name"
+        ],
+        "title": "DivergenceScreenerEvent",
+        "type": "object"
+      },
+      "DivergenceScreenerResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "include_invalidated": {
+            "title": "Include Invalidated",
+            "type": "boolean"
+          },
+          "lookback_days": {
+            "title": "Lookback Days",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/DivergenceScreenerEvent"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lookback_days",
+          "include_invalidated",
+          "count",
+          "results"
+        ],
+        "title": "DivergenceScreenerResponse",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "description": "Body of every HTTPException (FastAPI's default error shape).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "status": {
+            "description": "\"healthy\", or \"unhealthy\" with detail on 503",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "IndexCreate": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "yfinance_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "",
+            "title": "Yfinance Suffix"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "IndexCreate",
+        "type": "object"
+      },
+      "IndexDeleteResponse": {
+        "description": "Soft delete also returns `is_active: false`; hard delete omits it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "hard_delete": {
+            "title": "Hard Delete",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted",
+          "hard_delete",
+          "id",
+          "code",
+          "message"
+        ],
+        "title": "IndexDeleteResponse",
+        "type": "object"
+      },
+      "IndexListResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/IndexResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "data"
+        ],
+        "title": "IndexListResponse",
+        "type": "object"
+      },
+      "IndexResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ticker_count": {
+            "title": "Ticker Count",
+            "type": "integer"
+          },
+          "yfinance_suffix": {
+            "title": "Yfinance Suffix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "yfinance_suffix",
+          "ticker_count",
+          "is_active",
+          "last_synced_at",
+          "created_at"
+        ],
+        "title": "IndexResponse",
+        "type": "object"
+      },
+      "IndexUpdate": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "yfinance_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yfinance Suffix"
+          }
+        },
+        "title": "IndexUpdate",
+        "type": "object"
+      },
+      "IndicatorRow": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "extra_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "JSON text (MACD signal and histogram) or null",
+            "title": "Extra Data"
+          },
+          "indicator_type": {
+            "title": "Indicator Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "window_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Period"
+          }
+        },
+        "required": [
+          "date",
+          "indicator_type",
+          "window_period",
+          "value",
+          "extra_data"
+        ],
+        "title": "IndicatorRow",
+        "type": "object"
+      },
+      "IndicatorTypeInfo": {
+        "properties": {
+          "default_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Mode"
+          },
+          "default_periods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Periods"
+          },
+          "modes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modes"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "storage_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Types"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "default_periods"
+        ],
+        "title": "IndicatorTypeInfo",
+        "type": "object"
+      },
+      "IndicatorsResponse": {
+        "properties": {
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorRow"
+            },
+            "title": "Indicators",
+            "type": "array"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "indicators"
+        ],
+        "title": "IndicatorsResponse",
+        "type": "object"
+      },
+      "InitIndexResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "yfinance_suffix": {
+            "title": "Yfinance Suffix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "yfinance_suffix"
+        ],
+        "title": "InitIndexResponse",
+        "type": "object"
+      },
+      "KeyMetrics": {
+        "properties": {
+          "dividend_yield": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dividend Yield"
+          },
+          "eps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps"
+          },
+          "market_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap"
+          },
+          "observation_date": {
+            "title": "Observation Date",
+            "type": "string"
+          },
+          "pbv": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pbv"
+          },
+          "pe_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ratio"
+          },
+          "roe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roe"
+          }
+        },
+        "required": [
+          "market_cap",
+          "pe_ratio",
+          "pbv",
+          "dividend_yield",
+          "eps",
+          "roe",
+          "observation_date"
+        ],
+        "title": "KeyMetrics",
+        "type": "object"
+      },
+      "LatestIndicatorRow": {
+        "properties": {
+          "extra_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Data"
+          },
+          "indicator_type": {
+            "title": "Indicator Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "window_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Period"
+          }
+        },
+        "required": [
+          "indicator_type",
+          "window_period",
+          "value",
+          "extra_data"
+        ],
+        "title": "LatestIndicatorRow",
+        "type": "object"
+      },
+      "LatestIndicatorsResponse": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/LatestIndicatorRow"
+            },
+            "title": "Indicators",
+            "type": "array"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "date",
+          "indicators"
+        ],
+        "title": "LatestIndicatorsResponse",
+        "type": "object"
+      },
+      "LatestPriceBar": {
+        "properties": {
+          "adj_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adj Close"
+          },
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "open": {
+            "title": "Open",
+            "type": "number"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "adj_close"
+        ],
+        "title": "LatestPriceBar",
+        "type": "object"
+      },
+      "LatestPriceResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LatestPriceBar"
+          },
+          "ticker": {
+            "$ref": "#/components/schemas/PriceTicker"
+          }
+        },
+        "required": [
+          "ticker",
+          "data"
+        ],
+        "title": "LatestPriceResponse",
+        "type": "object"
+      },
+      "MacdPoint": {
+        "properties": {
+          "histogram": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Histogram"
+          },
+          "ma_type": {
+            "enum": [
+              "sma",
+              "ema"
+            ],
+            "title": "Ma Type",
+            "type": "string"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "signal",
+          "histogram",
+          "ma_type"
+        ],
+        "title": "MacdPoint",
+        "type": "object"
+      },
+      "MigrateMacdResponse": {
+        "description": "Counters come from `DataSyncService.migrate_macd_modes`; the no-match answer has fewer.",
+        "properties": {
+          "duplicate_legacy_rows_removed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Legacy Rows Removed"
+          },
+          "include_inactive": {
+            "title": "Include Inactive",
+            "type": "boolean"
+          },
+          "index_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Code"
+          },
+          "legacy_rows_migrated": {
+            "title": "Legacy Rows Migrated",
+            "type": "integer"
+          },
+          "macd_ema_added": {
+            "title": "Macd Ema Added",
+            "type": "integer"
+          },
+          "macd_sma_added": {
+            "title": "Macd Sma Added",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "tickers_processed": {
+            "title": "Tickers Processed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index_code",
+          "include_inactive",
+          "tickers_processed",
+          "legacy_rows_migrated",
+          "macd_sma_added",
+          "macd_ema_added",
+          "message"
+        ],
+        "title": "MigrateMacdResponse",
+        "type": "object"
+      },
+      "NotFoundBody": {
+        "description": "200 body some indicator routes return for an unknown ticker (kept for compatibility).",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "NotFoundBody",
+        "type": "object"
+      },
+      "PriceBar": {
+        "properties": {
+          "adj_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adj Close"
+          },
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "date",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "adj_close"
+        ],
+        "title": "PriceBar",
+        "type": "object"
+      },
+      "PriceHistoryResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PriceBar"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "ticker": {
+            "$ref": "#/components/schemas/PriceTicker"
+          }
+        },
+        "required": [
+          "ticker",
+          "data",
+          "count"
+        ],
+        "title": "PriceHistoryResponse",
+        "type": "object"
+      },
+      "PriceTicker": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name"
+        ],
+        "title": "PriceTicker",
+        "type": "object"
+      },
+      "RootResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "version"
+        ],
+        "title": "RootResponse",
+        "type": "object"
+      },
+      "ScreenerPresetResponse": {
+        "description": "Returned for `preset=bullish_divergence` (not implemented yet: always empty).",
+        "properties": {
+          "preset": {
+            "title": "Preset",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenerRow"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "results"
+        ],
+        "title": "ScreenerPresetResponse",
+        "type": "object"
+      },
+      "ScreenerResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenerRow"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "results"
+        ],
+        "title": "ScreenerResponse",
+        "type": "object"
+      },
+      "ScreenerRow": {
+        "properties": {
+          "latest_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Close"
+          },
+          "latest_volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Volume"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "sector",
+          "latest_close",
+          "latest_volume"
+        ],
+        "title": "ScreenerRow",
+        "type": "object"
+      },
+      "StatsIndex": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "last_sync": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ticker_count": {
+            "title": "Ticker Count",
+            "type": "integer"
+          },
+          "yfinance_suffix": {
+            "title": "Yfinance Suffix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "yfinance_suffix",
+          "ticker_count",
+          "last_sync"
+        ],
+        "title": "StatsIndex",
+        "type": "object"
+      },
+      "StatsResponse": {
+        "properties": {
+          "indexes": {
+            "items": {
+              "$ref": "#/components/schemas/StatsIndex"
+            },
+            "title": "Indexes",
+            "type": "array"
+          },
+          "last_global_sync": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Global Sync"
+          },
+          "total_indexes": {
+            "title": "Total Indexes",
+            "type": "integer"
+          },
+          "total_tickers": {
+            "title": "Total Tickers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_tickers",
+          "total_indexes",
+          "last_global_sync",
+          "indexes"
+        ],
+        "title": "StatsResponse",
+        "type": "object"
+      },
+      "SyncProgress": {
+        "properties": {
+          "current_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Ticker"
+          },
+          "estimated_remaining_seconds": {
+            "title": "Estimated Remaining Seconds",
+            "type": "integer"
+          },
+          "failed_tickers": {
+            "title": "Failed Tickers",
+            "type": "integer"
+          },
+          "percent_complete": {
+            "title": "Percent Complete",
+            "type": "number"
+          },
+          "processed_tickers": {
+            "title": "Processed Tickers",
+            "type": "integer"
+          },
+          "total_tickers": {
+            "title": "Total Tickers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_tickers",
+          "processed_tickers",
+          "failed_tickers",
+          "percent_complete",
+          "current_ticker",
+          "estimated_remaining_seconds"
+        ],
+        "title": "SyncProgress",
+        "type": "object"
+      },
+      "SyncProgressResponse": {
+        "properties": {
+          "progress": {
+            "$ref": "#/components/schemas/SyncProgress"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "sync_id": {
+            "title": "Sync Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sync_id",
+          "status",
+          "progress"
+        ],
+        "title": "SyncProgressResponse",
+        "type": "object"
+      },
+      "SyncStartResponse": {
+        "properties": {
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "const": "in_progress",
+            "title": "Status",
+            "type": "string"
+          },
+          "sync_id": {
+            "title": "Sync Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sync_id",
+          "index_code",
+          "status",
+          "message"
+        ],
+        "title": "SyncStartResponse",
+        "type": "object"
+      },
+      "SyncStatusResponse": {
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "last_sync_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Date"
+          },
+          "last_sync_timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Timestamp"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "is_active",
+          "last_sync_date",
+          "last_sync_timestamp",
+          "status"
+        ],
+        "title": "SyncStatusResponse",
+        "type": "object"
+      },
+      "SyncStopResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "sync_id": {
+            "title": "Sync Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sync_id",
+          "status",
+          "message"
+        ],
+        "title": "SyncStopResponse",
+        "type": "object"
+      },
+      "TickerDetail": {
+        "properties": {
+          "index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "key_metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "sector",
+          "industry",
+          "index",
+          "key_metrics"
+        ],
+        "title": "TickerDetail",
+        "type": "object"
+      },
+      "TickerDivergencesResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DivergenceEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "include_invalidated": {
+            "title": "Include Invalidated",
+            "type": "boolean"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "include_invalidated",
+          "events"
+        ],
+        "title": "TickerDivergencesResponse",
+        "type": "object"
+      },
+      "TickerListItem": {
+        "properties": {
+          "index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "sector",
+          "industry",
+          "index"
+        ],
+        "title": "TickerListItem",
+        "type": "object"
+      },
+      "TickerListResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/TickerListItem"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "data"
+        ],
+        "title": "TickerListResponse",
+        "type": "object"
+      },
+      "TickerTrianglesResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TriangleEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "events"
+        ],
+        "title": "TickerTrianglesResponse",
+        "type": "object"
+      },
+      "TriangleEvent": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "apex_timestamp": {
+            "title": "Apex Timestamp",
+            "type": "integer"
+          },
+          "breakout_close_count": {
+            "title": "Breakout Close Count",
+            "type": "integer"
+          },
+          "breakout_direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bullish",
+                  "bearish"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breakout Direction"
+          },
+          "color_hex": {
+            "title": "Color Hex",
+            "type": "string"
+          },
+          "confidence_level": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Confidence Level",
+            "type": "string"
+          },
+          "confidence_score": {
+            "title": "Confidence Score",
+            "type": "integer"
+          },
+          "formation_start_timestamp": {
+            "title": "Formation Start Timestamp",
+            "type": "integer"
+          },
+          "invalidation_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Level"
+          },
+          "line_style": {
+            "enum": [
+              "dashed",
+              "solid"
+            ],
+            "title": "Line Style",
+            "type": "string"
+          },
+          "lower_line": {
+            "$ref": "#/components/schemas/TriangleLine"
+          },
+          "lower_touch_count": {
+            "title": "Lower Touch Count",
+            "type": "integer"
+          },
+          "signal_timestamp": {
+            "title": "Signal Timestamp",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "potential",
+              "breakout"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_touch_count": {
+            "title": "Total Touch Count",
+            "type": "integer"
+          },
+          "triangle_type": {
+            "enum": [
+              "symmetrical",
+              "ascending",
+              "descending"
+            ],
+            "title": "Triangle Type",
+            "type": "string"
+          },
+          "upper_line": {
+            "$ref": "#/components/schemas/TriangleLine"
+          },
+          "upper_touch_count": {
+            "title": "Upper Touch Count",
+            "type": "integer"
+          },
+          "volume_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ratio"
+          }
+        },
+        "required": [
+          "triangle_type",
+          "state",
+          "breakout_direction",
+          "line_style",
+          "color_hex",
+          "confidence_level",
+          "confidence_score",
+          "upper_touch_count",
+          "lower_touch_count",
+          "total_touch_count",
+          "breakout_close_count",
+          "volume_ratio",
+          "upper_line",
+          "lower_line",
+          "formation_start_timestamp",
+          "apex_timestamp",
+          "signal_timestamp",
+          "invalidation_level",
+          "action"
+        ],
+        "title": "TriangleEvent",
+        "type": "object"
+      },
+      "TriangleLine": {
+        "properties": {
+          "end_price": {
+            "title": "End Price",
+            "type": "number"
+          },
+          "end_timestamp": {
+            "title": "End Timestamp",
+            "type": "integer"
+          },
+          "start_price": {
+            "title": "Start Price",
+            "type": "number"
+          },
+          "start_timestamp": {
+            "title": "Start Timestamp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_timestamp",
+          "start_price",
+          "end_timestamp",
+          "end_price"
+        ],
+        "title": "TriangleLine",
+        "type": "object"
+      },
+      "TriangleScreenerEvent": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "apex_timestamp": {
+            "title": "Apex Timestamp",
+            "type": "integer"
+          },
+          "breakout_close_count": {
+            "title": "Breakout Close Count",
+            "type": "integer"
+          },
+          "breakout_direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bullish",
+                  "bearish"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breakout Direction"
+          },
+          "color_hex": {
+            "title": "Color Hex",
+            "type": "string"
+          },
+          "confidence_level": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Confidence Level",
+            "type": "string"
+          },
+          "confidence_score": {
+            "title": "Confidence Score",
+            "type": "integer"
+          },
+          "formation_start_timestamp": {
+            "title": "Formation Start Timestamp",
+            "type": "integer"
+          },
+          "invalidation_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Level"
+          },
+          "line_style": {
+            "enum": [
+              "dashed",
+              "solid"
+            ],
+            "title": "Line Style",
+            "type": "string"
+          },
+          "lower_line": {
+            "$ref": "#/components/schemas/TriangleLine"
+          },
+          "lower_touch_count": {
+            "title": "Lower Touch Count",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "signal_timestamp": {
+            "title": "Signal Timestamp",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "potential",
+              "breakout"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "total_touch_count": {
+            "title": "Total Touch Count",
+            "type": "integer"
+          },
+          "triangle_type": {
+            "enum": [
+              "symmetrical",
+              "ascending",
+              "descending"
+            ],
+            "title": "Triangle Type",
+            "type": "string"
+          },
+          "upper_line": {
+            "$ref": "#/components/schemas/TriangleLine"
+          },
+          "upper_touch_count": {
+            "title": "Upper Touch Count",
+            "type": "integer"
+          },
+          "volume_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ratio"
+          }
+        },
+        "required": [
+          "triangle_type",
+          "state",
+          "breakout_direction",
+          "line_style",
+          "color_hex",
+          "confidence_level",
+          "confidence_score",
+          "upper_touch_count",
+          "lower_touch_count",
+          "total_touch_count",
+          "breakout_close_count",
+          "volume_ratio",
+          "upper_line",
+          "lower_line",
+          "formation_start_timestamp",
+          "apex_timestamp",
+          "signal_timestamp",
+          "invalidation_level",
+          "action",
+          "symbol",
+          "name"
+        ],
+        "title": "TriangleScreenerEvent",
+        "type": "object"
+      },
+      "TriangleScreenerResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "lookback_days": {
+            "title": "Lookback Days",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TriangleScreenerEvent"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lookback_days",
+          "count",
+          "results"
+        ],
+        "title": "TriangleScreenerResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "API for stock data management and technical analysis",
+    "title": "StockHub API",
+    "version": "1.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Root"
+      }
+    },
+    "/api/v1/charts/{ticker_symbol}/divergences": {
+      "get": {
+        "operationId": "get_ticker_divergences_api_v1_charts__ticker_symbol__divergences_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker_symbol",
+            "required": true,
+            "schema": {
+              "title": "Ticker Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of bars to the left of a pivot that must be higher",
+            "in": "query",
+            "name": "pivot_left_window",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "description": "Number of bars to the left of a pivot that must be higher",
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Pivot Left Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Minimum right bars for a pivot to be confirmed",
+            "in": "query",
+            "name": "confirmed_right_min",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "description": "Minimum right bars for a pivot to be confirmed",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Confirmed Right Min",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum right bars for a confirmed pivot",
+            "in": "query",
+            "name": "confirmed_right_max",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "description": "Maximum right bars for a confirmed pivot",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Confirmed Right Max",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Minimum right bars for an aggressive pivot",
+            "in": "query",
+            "name": "aggressive_right_min",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Minimum right bars for an aggressive pivot",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Aggressive Right Min",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum right bars for an aggressive pivot",
+            "in": "query",
+            "name": "aggressive_right_max",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Maximum right bars for an aggressive pivot",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Aggressive Right Max",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Include invalidated aggressive/emerging events",
+            "in": "query",
+            "name": "include_invalidated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include invalidated aggressive/emerging events",
+              "title": "Include Invalidated",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerDivergencesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ticker Divergences",
+        "tags": [
+          "divergences",
+          "divergences"
+        ]
+      }
+    },
+    "/api/v1/charts/{ticker_symbol}/triangles": {
+      "get": {
+        "operationId": "get_ticker_triangles_api_v1_charts__ticker_symbol__triangles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker_symbol",
+            "required": true,
+            "schema": {
+              "title": "Ticker Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Historical bars used for triangle detection",
+            "in": "query",
+            "name": "lookback_bars",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "description": "Historical bars used for triangle detection",
+              "maximum": 180,
+              "minimum": 30,
+              "title": "Lookback Bars",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pivot-left bars for local highs/lows",
+            "in": "query",
+            "name": "pivot_left_window",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "description": "Pivot-left bars for local highs/lows",
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Pivot Left Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pivot-right bars for local highs/lows",
+            "in": "query",
+            "name": "pivot_right_window",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Pivot-right bars for local highs/lows",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Pivot Right Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Include potential triangle events",
+            "in": "query",
+            "name": "include_potential",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Include potential triangle events",
+              "title": "Include Potential",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include breakout triangle events",
+            "in": "query",
+            "name": "include_breakouts",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Include breakout triangle events",
+              "title": "Include Breakouts",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "CSV filter: symmetrical,ascending,descending",
+            "in": "query",
+            "name": "triangle_types",
+            "required": false,
+            "schema": {
+              "default": "symmetrical,ascending,descending",
+              "description": "CSV filter: symmetrical,ascending,descending",
+              "title": "Triangle Types",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Breakout direction filter: all,bullish,bearish",
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "Breakout direction filter: all,bullish,bearish",
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Minimum confidence score (0-100)",
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Minimum confidence score (0-100)",
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Min Confidence",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "If true, uses a lower breakout buffer to increase breakout sensitivity",
+            "in": "query",
+            "name": "breakout_relaxed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "If true, uses a lower breakout buffer to increase breakout sensitivity",
+              "title": "Breakout Relaxed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerTrianglesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ticker Triangles",
+        "tags": [
+          "triangles",
+          "triangles"
+        ]
+      }
+    },
+    "/api/v1/indexes": {
+      "get": {
+        "description": "List all indexes with optional filtering.\n\nReturns list of indexes with their details.",
+        "operationId": "list_indexes_api_v1_indexes_get",
+        "parameters": [
+          {
+            "description": "Filter by active status",
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by active status",
+              "title": "Is Active"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Indexes",
+        "tags": [
+          "indexes",
+          "indexes"
+        ]
+      },
+      "post": {
+        "description": "Create a new market index.\n\nReturns the created index.",
+        "operationId": "create_index_api_v1_indexes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Index",
+        "tags": [
+          "indexes",
+          "indexes"
+        ]
+      }
+    },
+    "/api/v1/indexes/{index_id}": {
+      "delete": {
+        "description": "Delete an index.\n\nBy default, performs a soft delete (sets is_active=False).\nSet hard_delete=true to permanently remove the index.\n\nNote: Hard delete will cascade delete all associated tickers and their data.",
+        "operationId": "delete_index_api_v1_indexes__index_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "index_id",
+            "required": true,
+            "schema": {
+              "title": "Index Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Permanently delete the index (also deletes all associated tickers)",
+            "in": "query",
+            "name": "hard_delete",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Permanently delete the index (also deletes all associated tickers)",
+              "title": "Hard Delete",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Index",
+        "tags": [
+          "indexes",
+          "indexes"
+        ]
+      },
+      "get": {
+        "description": "Get a single index by ID.\n\nReturns the index details.",
+        "operationId": "get_index_api_v1_indexes__index_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "index_id",
+            "required": true,
+            "schema": {
+              "title": "Index Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Index",
+        "tags": [
+          "indexes",
+          "indexes"
+        ]
+      },
+      "patch": {
+        "description": "Update an existing index.\n\nSupports partial updates (only provided fields are updated).",
+        "operationId": "update_index_api_v1_indexes__index_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "index_id",
+            "required": true,
+            "schema": {
+              "title": "Index Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Index",
+        "tags": [
+          "indexes",
+          "indexes"
+        ]
+      }
+    },
+    "/api/v1/indicators/available-types": {
+      "get": {
+        "description": "List all available indicator types that can be computed",
+        "operationId": "get_available_indicator_types_api_v1_indicators_available_types_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableIndicatorTypesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Available Indicator Types",
+        "tags": [
+          "indicators",
+          "indicators"
+        ]
+      }
+    },
+    "/api/v1/indicators/{ticker_symbol}": {
+      "get": {
+        "description": "Get technical indicators for a ticker.\n\n- **ticker_symbol**: Stock symbol (e.g., 'BBCA')\n- **indicator_type**: Optional filter - sma, ema, macd, macd_sma, macd_ema, rsi, vwap\n- **window_period**: Optional filter for MA periods",
+        "operationId": "get_indicators_api_v1_indicators__ticker_symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker_symbol",
+            "required": true,
+            "schema": {
+              "title": "Ticker Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by indicator type: sma, ema, macd, macd_sma, macd_ema, rsi, vwap",
+            "in": "query",
+            "name": "indicator_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by indicator type: sma, ema, macd, macd_sma, macd_ema, rsi, vwap",
+              "title": "Indicator Type"
+            }
+          },
+          {
+            "description": "Filter by window period (e.g., 14 for RSI, 20 for SMA)",
+            "in": "query",
+            "name": "window_period",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by window period (e.g., 14 for RSI, 20 for SMA)",
+              "title": "Window Period"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/IndicatorsResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotFoundBody"
+                    }
+                  ],
+                  "title": "Response Get Indicators Api V1 Indicators  Ticker Symbol  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Indicators",
+        "tags": [
+          "indicators",
+          "indicators"
+        ]
+      }
+    },
+    "/api/v1/indicators/{ticker_symbol}/latest": {
+      "get": {
+        "description": "Get the most recent indicator values for a ticker.\nReturns the latest computed values for all indicator types.",
+        "operationId": "get_latest_indicators_api_v1_indicators__ticker_symbol__latest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticker_symbol",
+            "required": true,
+            "schema": {
+              "title": "Ticker Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LatestIndicatorsResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotFoundBody"
+                    }
+                  ],
+                  "title": "Response Get Latest Indicators Api V1 Indicators  Ticker Symbol  Latest Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Latest Indicators",
+        "tags": [
+          "indicators",
+          "indicators"
+        ]
+      }
+    },
+    "/api/v1/prices/{symbol}": {
+      "get": {
+        "description": "Get historical price data for a ticker",
+        "operationId": "get_price_history_api_v1_prices__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "End date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Price History",
+        "tags": [
+          "prices",
+          "prices"
+        ]
+      }
+    },
+    "/api/v1/prices/{symbol}/latest": {
+      "get": {
+        "description": "Get the latest price for a ticker",
+        "operationId": "get_latest_price_api_v1_prices__symbol__latest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestPriceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Latest Price",
+        "tags": [
+          "prices",
+          "prices"
+        ]
+      }
+    },
+    "/api/v1/screener": {
+      "get": {
+        "description": "Stock screener with technical presets and fundamental/price filters.\n\nReturns tickers matching the criteria.",
+        "operationId": "stock_screener_api_v1_screener_get",
+        "parameters": [
+          {
+            "description": "Preset name: bullish_divergence",
+            "in": "query",
+            "name": "preset",
+            "required": false,
+            "schema": {
+              "description": "Preset name: bullish_divergence",
+              "title": "Preset",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Minimum latest price",
+            "in": "query",
+            "name": "min_price",
+            "required": false,
+            "schema": {
+              "description": "Minimum latest price",
+              "title": "Min Price",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maximum latest price",
+            "in": "query",
+            "name": "max_price",
+            "required": false,
+            "schema": {
+              "description": "Maximum latest price",
+              "title": "Max Price",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Minimum average volume",
+            "in": "query",
+            "name": "min_volume",
+            "required": false,
+            "schema": {
+              "description": "Minimum average volume",
+              "title": "Min Volume",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Filter by sector",
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "schema": {
+              "description": "Filter by sector",
+              "title": "Sector",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Minimum P/E ratio",
+            "in": "query",
+            "name": "min_pe",
+            "required": false,
+            "schema": {
+              "description": "Minimum P/E ratio",
+              "title": "Min Pe",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maximum P/E ratio",
+            "in": "query",
+            "name": "max_pe",
+            "required": false,
+            "schema": {
+              "description": "Maximum P/E ratio",
+              "title": "Max Pe",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Minimum market cap",
+            "in": "query",
+            "name": "min_market_cap",
+            "required": false,
+            "schema": {
+              "description": "Minimum market cap",
+              "title": "Min Market Cap",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Maximum market cap",
+            "in": "query",
+            "name": "max_market_cap",
+            "required": false,
+            "schema": {
+              "description": "Maximum market cap",
+              "title": "Max Market Cap",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ScreenerResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ScreenerPresetResponse"
+                    }
+                  ],
+                  "title": "Response Stock Screener Api V1 Screener Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stock Screener",
+        "tags": [
+          "stats",
+          "stats"
+        ]
+      }
+    },
+    "/api/v1/screener/divergences": {
+      "get": {
+        "operationId": "get_divergence_screener_api_v1_screener_divergences_get",
+        "parameters": [
+          {
+            "description": "Return divergence signals within the last N days",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "description": "Return divergence signals within the last N days",
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Include invalidated aggressive events for audit mode",
+            "in": "query",
+            "name": "include_invalidated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include invalidated aggressive events for audit mode",
+              "title": "Include Invalidated",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Maximum number of rows returned",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "description": "Maximum number of rows returned",
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Number of bars to the left of a pivot that must be higher",
+            "in": "query",
+            "name": "pivot_left_window",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "description": "Number of bars to the left of a pivot that must be higher",
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Pivot Left Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Minimum right bars for a pivot to be confirmed",
+            "in": "query",
+            "name": "confirmed_right_min",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "description": "Minimum right bars for a pivot to be confirmed",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Confirmed Right Min",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum right bars for a confirmed pivot",
+            "in": "query",
+            "name": "confirmed_right_max",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "description": "Maximum right bars for a confirmed pivot",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Confirmed Right Max",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Minimum right bars for an aggressive pivot",
+            "in": "query",
+            "name": "aggressive_right_min",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Minimum right bars for an aggressive pivot",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Aggressive Right Min",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum right bars for an aggressive pivot",
+            "in": "query",
+            "name": "aggressive_right_max",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Maximum right bars for an aggressive pivot",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Aggressive Right Max",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DivergenceScreenerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Divergence Screener",
+        "tags": [
+          "divergences",
+          "divergences"
+        ]
+      }
+    },
+    "/api/v1/screener/triangles": {
+      "get": {
+        "operationId": "get_triangle_screener_api_v1_screener_triangles_get",
+        "parameters": [
+          {
+            "description": "Return triangle signals within the last N days",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "description": "Return triangle signals within the last N days",
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum number of rows returned",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "description": "Maximum number of rows returned",
+              "maximum": 5000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional index code scope for screening universe",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional index code scope for screening universe",
+              "title": "Index Code"
+            }
+          },
+          {
+            "description": "State filter: all,potential,breakout",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "State filter: all,potential,breakout",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Breakout direction filter: all,bullish,bearish",
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "Breakout direction filter: all,bullish,bearish",
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "description": "CSV filter: symmetrical,ascending,descending",
+            "in": "query",
+            "name": "triangle_types",
+            "required": false,
+            "schema": {
+              "default": "symmetrical,ascending,descending",
+              "description": "CSV filter: symmetrical,ascending,descending",
+              "title": "Triangle Types",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Minimum confidence score (0-100)",
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Minimum confidence score (0-100)",
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Min Confidence",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Historical bars used for triangle detection",
+            "in": "query",
+            "name": "lookback_bars",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "description": "Historical bars used for triangle detection",
+              "maximum": 180,
+              "minimum": 30,
+              "title": "Lookback Bars",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pivot-left bars for local highs/lows",
+            "in": "query",
+            "name": "pivot_left_window",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "description": "Pivot-left bars for local highs/lows",
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Pivot Left Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pivot-right bars for local highs/lows",
+            "in": "query",
+            "name": "pivot_right_window",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Pivot-right bars for local highs/lows",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Pivot Right Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "If true, uses a lower breakout buffer to increase breakout sensitivity",
+            "in": "query",
+            "name": "breakout_relaxed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "If true, uses a lower breakout buffer to increase breakout sensitivity",
+              "title": "Breakout Relaxed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriangleScreenerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Triangle Screener",
+        "tags": [
+          "triangles",
+          "triangles"
+        ]
+      }
+    },
+    "/api/v1/stats": {
+      "get": {
+        "description": "Get platform statistics for the Hero section.\n\nReturns aggregate data for the Landing Page Hero section.",
+        "operationId": "get_platform_stats_api_v1_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Platform Stats",
+        "tags": [
+          "stats",
+          "stats"
+        ]
+      }
+    },
+    "/api/v1/sync/discover/{index_code}": {
+      "post": {
+        "description": "Discover and sync ticker list for an index from the remote source.\n\nThis will add new tickers, deactivate removed tickers, and reactivate\ntickers that have returned to the index.",
+        "operationId": "discover_tickers_api_v1_sync_discover__index_code__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "index_code",
+            "required": true,
+            "schema": {
+              "title": "Index Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Discover Tickers",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/init-index": {
+      "post": {
+        "description": "Initialize an index in the database.\n\nThis creates the index record. Use /sync/start to populate and sync tickers.",
+        "operationId": "init_index_api_v1_sync_init_index_post",
+        "parameters": [
+          {
+            "description": "Index code (e.g., JCI)",
+            "in": "query",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "Index code (e.g., JCI)",
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Index name",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Index name",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Yahoo Finance suffix (e.g., .JK for IDX)",
+            "in": "query",
+            "name": "yfinance_suffix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Yahoo Finance suffix (e.g., .JK for IDX)",
+              "title": "Yfinance Suffix",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitIndexResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Init Index",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/migrate-macd": {
+      "post": {
+        "description": "Migrate legacy MACD storage and backfill selectable MACD modes.\n\n- Renames legacy `macd` rows to `macd_ema`\n- Recalculates and upserts both `macd_ema` and `macd_sma` using existing price data",
+        "operationId": "migrate_macd_data_api_v1_sync_migrate_macd_post",
+        "parameters": [
+          {
+            "description": "Optional index code scope (e.g., JCI)",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional index code scope (e.g., JCI)",
+              "title": "Index Code"
+            }
+          },
+          {
+            "description": "Include inactive tickers",
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include inactive tickers",
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrateMacdResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Migrate Macd Data",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/progress": {
+      "get": {
+        "description": "Poll sync job progress.\n\nReturns current status, processed count, and progress percentage.",
+        "operationId": "get_sync_progress_api_v1_sync_progress_get",
+        "parameters": [
+          {
+            "description": "Sync job ID (optional; latest active job if omitted)",
+            "in": "query",
+            "name": "sync_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sync job ID (optional; latest active job if omitted)",
+              "title": "Sync Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Sync Progress",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/start": {
+      "post": {
+        "description": "Start a sync job for all tickers in an index.\n\nCreates the job and starts the sync worker process (`python -m app.sync run --sync-id`),\nwhich updates the ticker list and then syncs price data for all active tickers.\nReturns a sync_id that can be used to poll progress. 409 if a sync for this index is\nalready active.",
+        "operationId": "start_sync_api_v1_sync_start_post",
+        "parameters": [
+          {
+            "description": "Index code to sync (e.g., JCI)",
+            "in": "query",
+            "name": "index_code",
+            "required": true,
+            "schema": {
+              "description": "Index code to sync (e.g., JCI)",
+              "title": "Index Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date YYYY-MM-DD",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start date YYYY-MM-DD",
+              "title": "Start Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start Sync",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/status/{symbol}": {
+      "get": {
+        "description": "Get last sync status for a ticker",
+        "operationId": "get_sync_status_api_v1_sync_status__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Sync Status",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/stop": {
+      "post": {
+        "description": "Stop an active sync job.\n\nIf sync_id is omitted, the latest active sync job will be stopped.",
+        "operationId": "stop_sync_api_v1_sync_stop_post",
+        "parameters": [
+          {
+            "description": "Sync job ID (optional; latest active job if omitted)",
+            "in": "query",
+            "name": "sync_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sync job ID (optional; latest active job if omitted)",
+              "title": "Sync Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStopResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Sync",
+        "tags": [
+          "sync",
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/tickers/": {
+      "get": {
+        "description": "Get all tickers with optional filters.\n\nSupports pagination and filtering by index, sector, and search.",
+        "operationId": "get_tickers_api_v1_tickers__get",
+        "parameters": [
+          {
+            "description": "Search by symbol or name",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search by symbol or name",
+              "title": "Search"
+            }
+          },
+          {
+            "description": "Filter by index code",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by index code",
+              "title": "Index"
+            }
+          },
+          {
+            "description": "Filter by sector",
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by sector",
+              "title": "Sector"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Alias for offset",
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Alias for offset",
+              "title": "Skip"
+            }
+          },
+          {
+            "description": "Sort field: symbol or name",
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "symbol",
+              "description": "Sort field: symbol or name",
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sort order: asc or desc",
+            "in": "query",
+            "name": "sort_order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "description": "Sort order: asc or desc",
+              "title": "Sort Order",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tickers",
+        "tags": [
+          "tickers",
+          "tickers"
+        ]
+      }
+    },
+    "/api/v1/tickers/{symbol}": {
+      "get": {
+        "description": "Get ticker details by symbol.\n\nIncludes the most recent fundamental metrics.",
+        "operationId": "get_ticker_api_v1_tickers__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ticker",
+        "tags": [
+          "tickers",
+          "tickers"
+        ]
+      }
+    },
+    "/api/v1/tickers/{symbol}/chart": {
+      "get": {
+        "description": "Get chart data for ticker.\n\nReturns unified time-series data for Price + Technical Indicators.",
+        "operationId": "get_ticker_chart_api_v1_tickers__symbol__chart_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Preset range: 1M, 3M, 6M, 1Y, 5Y, ALL",
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "description": "Preset range: 1M, 3M, 6M, 1Y, 5Y, ALL",
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated MA periods",
+            "in": "query",
+            "name": "ma_periods",
+            "required": false,
+            "schema": {
+              "default": "10,15,20,50,100,200",
+              "description": "Comma-separated MA periods",
+              "title": "Ma Periods",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MACD moving-average mode: sma or ema",
+            "in": "query",
+            "name": "macd_ma_type",
+            "required": false,
+            "schema": {
+              "default": "sma",
+              "description": "MACD moving-average mode: sma or ema",
+              "title": "Macd Ma Type",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ticker Chart",
+        "tags": [
+          "tickers",
+          "tickers"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Liveness + DB check for the container healthcheck and monitoring.\n\n200 {\"status\": \"healthy\"} only when the database answers; otherwise 503.\nSync def on purpose: FastAPI runs it in the threadpool, so a slow DB never blocks the loop.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Health"
+      }
+    }
+  }
+}

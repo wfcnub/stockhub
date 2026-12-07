@@ -66,6 +66,10 @@ scripts/local-pg.sh destroy        # delete everything
   leaves it running.
 - Each test creates and drops its own scratch database, as in CI.
 
+## API schema
+
+Every route has a Pydantic response model in `app/schemas/`. `openapi.json` is generated from the app and committed; the frontend types (#43) and Schemathesis (#41) read it. After a route or model change, run `uv run python scripts/export_openapi.py` and commit the result; `tests/test_openapi_snapshot.py` fails when it is stale.
+
 ## Detector tests
 
 `tests/test_divergence_*.py` and `tests/test_triangle_*.py` need no database. Golden tests use

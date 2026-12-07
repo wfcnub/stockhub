@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.price import DailyPrice
 from app.models.ticker import Ticker
+from app.schemas.common import errors
+from app.schemas.market import LatestPriceResponse, PriceHistoryResponse
 
 router = APIRouter(prefix="/prices", tags=["prices"])
 
 
-@router.get("/{symbol}")
+@router.get("/{symbol}", response_model=PriceHistoryResponse, responses=errors(404))
 def get_price_history(
     symbol: str,
     start_date: Optional[date] = Query(None, description="Start date (YYYY-MM-DD)"),
@@ -51,7 +53,7 @@ def get_price_history(
     }
 
 
-@router.get("/{symbol}/latest")
+@router.get("/{symbol}/latest", response_model=LatestPriceResponse, responses=errors(404))
 def get_latest_price(symbol: str, db: Session = Depends(get_db)):
     """Get the latest price for a ticker"""
 
