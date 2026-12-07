@@ -276,10 +276,37 @@ jobs:
         working-directory: backend
         run: uv run --no-project python ../scripts/check_fv_manifest.py --run
 
+  frontend-api-types:
+    name: Frontend API types (drift)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      # Exports the schema from the backend app (or reads backend/openapi.json once it is committed),
+      # regenerates src/types/api.gen.ts in memory and fails when the committed file differs.
+      - name: Types match the backend schema
+        working-directory: frontend
+        run: npm run types:check
+
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [workflows, backend, frontend, frontend-e2e, docker, compose, docs, fv, shellcheck, deploy-smoke]
+    needs: [workflows, backend, frontend, frontend-e2e, frontend-api-types, docker, compose, docs, fv, shellcheck, deploy-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: Every required job succeeded
