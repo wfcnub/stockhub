@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { formatPercent } from '@/lib/format';
 
 const ACTIVE_SYNC_STORAGE_KEY = 'stockhub.active-sync-id';
 
@@ -277,7 +278,7 @@ export function SyncSection() {
           <div>
             <div className="mb-2 flex justify-between text-sm">
               <span className="text-muted-foreground">Progress</span>
-              <span className="font-semibold tabular-nums">{progress.percent_complete.toFixed(1)}%</span>
+              <span className="font-semibold tabular-nums">{formatPercent(progress.percent_complete, 1)}</span>
             </div>
             <div
               className="h-1.5 overflow-hidden rounded-full bg-secondary"

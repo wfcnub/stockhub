@@ -19,6 +19,14 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
+import {
+  CHART_DECIMAL_FORMAT,
+  CHART_PRICE_FORMAT,
+  CHART_VOLUME_FORMAT,
+  formatDecimal,
+  formatInteger,
+  formatPrice,
+} from '@/lib/format';
 
 type ChartViewMode = 'default' | 'bullish_divergence' | 'triangle_patterns';
 
@@ -204,13 +212,6 @@ function formatDateLabel(dateKey: string): string {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
-  });
-}
-
-function formatFixed(value: number, fractionDigits = 2): string {
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
   });
 }
 
@@ -474,6 +475,7 @@ export function TickerChart({
 
     // Add candlestick series
     const candlestickSeries = chart.addSeries(CandlestickSeries, {
+      priceFormat: CHART_PRICE_FORMAT,
       upColor: themeColors.positive,
       downColor: themeColors.negative,
       borderDownColor: themeColors.negative,
@@ -487,9 +489,7 @@ export function TickerChart({
     // Add volume series
     const volumeSeries = chart.addSeries(HistogramSeries, {
       color: themeColors.muted,
-      priceFormat: {
-        type: 'volume',
-      },
+      priceFormat: CHART_VOLUME_FORMAT,
       priceScaleId: 'volume',
     });
 
@@ -509,6 +509,7 @@ export function TickerChart({
         color: themeColors.rsi,
         lineWidth: 2,
         priceScaleId: 'rsi',
+        priceFormat: CHART_DECIMAL_FORMAT,
       });
 
       chart.priceScale('rsi').applyOptions({
@@ -547,6 +548,7 @@ export function TickerChart({
           lineWidth: 1,
           lineStyle: 2,
           priceScaleId: 'rsi',
+          priceFormat: CHART_DECIMAL_FORMAT,
         });
 
         thresholdLine.setData(
@@ -572,6 +574,7 @@ export function TickerChart({
         color: getMAColor(period, themeColors),
         lineWidth: 2,
         priceScaleId: 'right',
+        priceFormat: CHART_PRICE_FORMAT,
       });
       seriesStore.ma.set(period, maSeries);
     });
@@ -1090,25 +1093,23 @@ export function TickerChart({
             <div className="space-y-0.5 text-muted-foreground tabular-nums">
               <div className="font-semibold text-foreground">{formatDateLabel(cursorReadout.date)}</div>
               <div>
-                O {formatFixed(cursorReadout.open)} · H {formatFixed(cursorReadout.high)}
+                O {formatPrice(cursorReadout.open)} · H {formatPrice(cursorReadout.high)}
               </div>
               <div>
-                L {formatFixed(cursorReadout.low)} ·{' '}
+                L {formatPrice(cursorReadout.low)} ·{' '}
                 <span className={cursorReadout.close >= cursorReadout.open ? 'text-positive' : 'text-negative'}>
-                  C {formatFixed(cursorReadout.close)}
+                  C {formatPrice(cursorReadout.close)}
                 </span>
               </div>
               {cursorReadout.rsi !== null && (
-                <div style={{ color: 'var(--chart-rsi)' }}>RSI 14: {formatFixed(cursorReadout.rsi, 2)}</div>
+                <div style={{ color: 'var(--chart-rsi)' }}>RSI 14: {formatDecimal(cursorReadout.rsi)}</div>
               )}
-              {cursorReadout.volume !== null && (
-                <div>Vol: {Math.round(cursorReadout.volume).toLocaleString('en-US')}</div>
-              )}
+              {cursorReadout.volume !== null && <div>Vol: {formatInteger(cursorReadout.volume)}</div>}
               {!!cursorReadout.maValues.length && (
                 <div className="flex flex-wrap gap-x-2">
                   {cursorReadout.maValues.map((maValue) => (
                     <span key={maValue.period} style={{ color: `var(--ma-${maValue.period})` }}>
-                      MA {maValue.period}: {maValue.value !== null ? formatFixed(maValue.value) : '-'}
+                      MA {maValue.period}: {maValue.value !== null ? formatPrice(maValue.value) : '-'}
                     </span>
                   ))}
                 </div>

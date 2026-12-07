@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { formatInteger } from '@/lib/format';
 
 const DEFAULT_ITEMS_PER_PAGE = 10;
 const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
@@ -201,7 +202,7 @@ function TickersContent() {
       </div>
 
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {isLoading ? 'Loading symbols...' : `${total.toLocaleString()} symbols`}
+        {isLoading ? 'Loading symbols...' : `${formatInteger(total)} symbols`}
       </p>
 
       {error ? <ErrorNotice title="Failed to load tickers" message={error} /> : null}
