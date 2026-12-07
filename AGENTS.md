@@ -148,6 +148,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 ### Backend and data conventions
 
 - yfinance 1.8: only `yf.set_tz_cache_location` is public for cache placement, and it sets the tz, cookie and ISIN caches; they go to `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`).
+- yfinance keeps one process-wide session, cookie and crumb (`YfData`). Never create a session per call: concurrent workers swap it and Yahoo answers `HTTP Error 401: Invalid Crumb` with an empty info dict (#73). `app/tools/yfinance.py` uses one lazily created shared session; company info is retried once after a pause, and symbols known to have no info are not retried again.
 - Yahoo returns an empty frame, not an exception, for delisted, dropped or suspended IDX symbols (it only logs "possibly delisted"); the sync counts those as failed (`NoPriceDataError`).
 - IDX symbols always need the `.JK` suffix: bare codes such as `META`, `POOL` and `TECH` are other companies on foreign markets.
 - Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
