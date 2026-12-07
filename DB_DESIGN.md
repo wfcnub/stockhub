@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.3.0)
+# StockHub Database Design (v1.3.1)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -168,6 +168,8 @@ Historical fundamental data for valuation tracking.
 | last_updated | TIMESTAMPTZ | NOT NULL, DEFAULT now() | Record update time |
 
 **Natural key:** `uq_key_metrics_ticker_id_observation_date UNIQUE (ticker_id, observation_date)`.
+
+Written by the sync worker after a ticker's prices (`DataSyncService.update_company_info`): one row per ticker per sync day (`observation_date` = Asia/Jakarta date), upserted on the natural key, so a second run on the same day updates the row. Source: Yahoo Finance quote summary (`marketCap`, `trailingPE`, `priceToBook`, `dividendYield` (already percent), `trailingEps`, `returnOnEquity` × 100). `fiscal_year`/`fiscal_quarter` describe the latest reported quarter and are set only for calendar fiscal years. Non-finite values are stored as NULL. The same step sets `tickers.name`, `sector` and `industry` (never overwritten with NULL).
 
 ---
 
@@ -379,6 +381,7 @@ CREATE TABLE technical_indicators (
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.3.1 | 2026-12-07 | No schema change. `key_metrics` and `tickers.name`/`sector`/`industry` are now filled by the sync worker (see the `key_metrics` section). `sync_status.status = 'error'` with `error_message` `NoPriceDataError: ...` marks a ticker the source has no data for on a first or full sync. |
 | 1.3.0 | 2026-11-15 | Revision `0002`: `sync_jobs.failed_tickers INTEGER NOT NULL DEFAULT 0`. Sync upserts use `ON CONFLICT` on `uq_prices_ticker_id_date` and `uq_technical_indicators_natural_key` and skip unchanged rows. |
 | 1.2.0 | 2026-11-15 | PostgreSQL 18 only, and the schema is managed by Alembic (`0001_baseline`), replacing `init_db.py` and SQLite support. Natural key `uq_technical_indicators_natural_key UNIQUE NULLS NOT DISTINCT (ticker_id, indicator_type, window_period, date)` replaces `ix_ticker_indicator_date`. `prices.id` and `technical_indicators.id` are BIGSERIAL. `ON DELETE CASCADE` on all ticker and index foreign keys (index hard delete now cascades as the API documents). NOT NULL with server defaults on flags, counters, statuses and creation timestamps. CHECK constraints on `sync_status.status` and `sync_jobs.status`. All timestamps are TIMESTAMPTZ. Constraint names follow the `pk_/uq_/fk_/ck_/ix_` convention. Redundant indexes are dropped and `ix_prices_date` is added. No upgrade path from older databases (fresh start). |
 | 1.1.0 | 2026-04-28 | Triangle pattern feature complete: on-demand detection for symmetrical, ascending, and descending triangles with potential and breakout states via `/charts/{ticker_symbol}/triangles` and `/screener/triangles` APIs. No schema changes; detection runs on-demand from existing `prices` data. |

@@ -15,7 +15,15 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import get_db
-from app.models import DailyPrice, Index, SyncJob, SyncStatus, TechnicalIndicator, Ticker
+from app.models import (
+    DailyPrice,
+    Index,
+    KeyMetric,
+    SyncJob,
+    SyncStatus,
+    TechnicalIndicator,
+    Ticker,
+)
 from app.services.data_sync import DataSyncService
 from app.sync import runner
 from app.sync.market_time import WIB
@@ -55,6 +63,8 @@ class FakeProvider:
         self.symbols = symbols
         self.calls: list[tuple[str, str, str]] = []
         self.on_fetch = None
+        self.info: dict[str, dict | Exception] = {}
+        self.info_calls: list[str] = []
 
     def fetch_bars(self, symbol: str, start: str, end: str, suffix: str):
         self.calls.append((symbol, start, end))
@@ -68,6 +78,13 @@ class FakeProvider:
 
     def fetch_ticker_list(self, index_code: str):
         return list(self.symbols)
+
+    def fetch_info(self, symbol: str, suffix: str):
+        self.info_calls.append(symbol)
+        value = self.info.get(symbol, {})
+        if isinstance(value, Exception):
+            raise value
+        return value
 
 
 @pytest.fixture
@@ -86,6 +103,7 @@ def service_factory(provider: FakeProvider, now: datetime):
         fetch_bars=provider.fetch_bars,
         fetch_ticker_list=provider.fetch_ticker_list,
         now=lambda: now,
+        fetch_info=provider.fetch_info,
     )
 
 
@@ -316,3 +334,128 @@ def test_duplicate_dates_from_source_do_not_break_the_upsert(factory) -> None:
     with factory() as s:
         assert s.scalar(select(DailyPrice.close).where(DailyPrice.date == TODAY)) == 999.0
     assert count(factory, DailyPrice) == 10
+
+
+EMPTY = bars(TODAY).iloc[0:0]
+
+BBCA_INFO = {
+    "longName": "PT Bank Central Asia Tbk",
+    "shortName": "Bank Central Asia Tbk",
+    "sector": "Financial Services",
+    "industry": "Banks - Regional",
+    "marketCap": 737257443033088,
+    "trailingPE": 12.42,
+    "priceToBook": 2.6,
+    "dividendYield": 5.92,
+    "trailingEps": 483.0,
+    "returnOnEquity": 0.212,
+    "mostRecentQuarter": 1790726400,  # 2026-09-30
+    "lastFiscalYearEnd": 1767139200,  # 2025-12-31
+}
+
+
+def statuses(factory) -> dict[str, tuple[str, str | None]]:
+    with factory() as s:
+        return {
+            sym: (st.status, st.error_message)
+            for sym, st in s.execute(select(Ticker.symbol, SyncStatus).join(SyncStatus))
+        }
+
+
+def test_ticker_without_any_source_data_counts_as_failed(factory) -> None:
+    provider = FakeProvider({"AAAA": bars(TODAY), "GONE": EMPTY}, ["AAAA", "GONE"])
+    out = runner.run_job(
+        factory, index_code="JCI", service_factory=service_factory(provider, AFTER_CLOSE)
+    )
+    assert out.exit_code == runner.EXIT_PARTIAL
+    assert out.failed_symbols == ["GONE"]
+    j = job(factory, out.sync_id)
+    assert (j.status, j.processed_tickers, j.failed_tickers) == ("completed", 2, 1)
+    assert "GONE" in j.error_message and "NoPriceDataError" in j.error_message
+    status, message = statuses(factory)["GONE"]
+    assert status == "error"
+    assert message.startswith("NoPriceDataError: source returned no price data for GONE.JK")
+    assert provider.info_calls == ["AAAA"]  # no profile lookup for a symbol without data
+
+
+def test_empty_incremental_fetch_is_not_a_failure_but_full_is(factory) -> None:
+    provider = FakeProvider({"AAAA": bars(TODAY)}, ["AAAA"])
+    sf = service_factory(provider, AFTER_CLOSE)
+    runner.run_job(factory, index_code="JCI", service_factory=sf)
+
+    provider.data["AAAA"] = EMPTY  # e.g. holiday or a fresh suspension
+    out = runner.run_job(factory, index_code="JCI", service_factory=sf)
+    assert out.exit_code == runner.EXIT_OK
+    assert statuses(factory)["AAAA"] == ("completed", None)
+
+    out = runner.run_job(factory, index_code="JCI", service_factory=sf, full_recompute=True)
+    assert out.exit_code == runner.EXIT_FAILED  # the only ticker failed
+    assert statuses(factory)["AAAA"][0] == "error"
+    assert count(factory, DailyPrice) == 60  # stored history is kept
+
+
+def test_company_info_fills_profile_and_key_metrics(factory) -> None:
+    provider = FakeProvider({"BBCA": bars(TODAY)}, ["BBCA"])
+    provider.info["BBCA"] = BBCA_INFO
+    sf = service_factory(provider, AFTER_CLOSE)
+    assert runner.run_job(factory, index_code="JCI", service_factory=sf).exit_code == 0
+
+    with factory() as s:
+        t = s.scalar(select(Ticker).where(Ticker.symbol == "BBCA"))
+        assert (t.name, t.sector, t.industry) == (
+            "PT Bank Central Asia Tbk",
+            "Financial Services",
+            "Banks - Regional",
+        )
+        m = s.scalar(select(KeyMetric).where(KeyMetric.ticker_id == t.id))
+        assert m.observation_date == TODAY
+        assert m.market_cap == 737257443033088
+        assert (m.pe_ratio, m.pbv, m.dividend_yield, m.eps) == (12.42, 2.6, 5.92, 483.0)
+        assert m.roe == pytest.approx(21.2)
+        assert (m.fiscal_year, m.fiscal_quarter) == (2026, 3)
+
+    # Same day again with a revision and a sparse profile: one row, updated; name kept.
+    provider.data["BBCA"] = bars(TODAY, last_close=1234.0)
+    provider.info["BBCA"] = {"trailingPE": 13.0}
+    runner.run_job(factory, index_code="JCI", service_factory=sf)
+    with factory() as s:
+        t = s.scalar(select(Ticker).where(Ticker.symbol == "BBCA"))
+        assert t.name == "PT Bank Central Asia Tbk"
+        rows = s.scalars(select(KeyMetric).where(KeyMetric.ticker_id == t.id)).all()
+        assert len(rows) == 1 and rows[0].pe_ratio == 13.0 and rows[0].market_cap is None
+
+    # API exposes it
+    from app.db.database import get_db as _get_db
+    from app.main import app
+
+    def override_db():
+        with factory() as s:
+            yield s
+
+    app.dependency_overrides[_get_db] = override_db
+    try:
+        body = TestClient(app).get("/api/v1/tickers/BBCA").json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["name"] == "PT Bank Central Asia Tbk"
+    assert body["key_metrics"]["pe_ratio"] == 13.0
+
+
+def test_company_info_failure_never_fails_the_ticker(factory) -> None:
+    provider = FakeProvider({"AAAA": bars(TODAY)}, ["AAAA"])
+    provider.info["AAAA"] = RuntimeError("quoteSummary 401")
+    out = runner.run_job(
+        factory, index_code="JCI", service_factory=service_factory(provider, AFTER_CLOSE)
+    )
+    assert out.exit_code == runner.EXIT_OK
+    assert statuses(factory)["AAAA"] == ("completed", None)
+    assert count(factory, DailyPrice) == 60 and count(factory, TechnicalIndicator) > 0
+    assert count(factory, KeyMetric) == 0
+
+
+def test_unchanged_incremental_run_skips_the_info_request(factory) -> None:
+    provider = FakeProvider({"AAAA": bars(TODAY)}, ["AAAA"])
+    sf = service_factory(provider, AFTER_CLOSE)
+    runner.run_job(factory, index_code="JCI", service_factory=sf)
+    runner.run_job(factory, index_code="JCI", service_factory=sf)  # nothing new
+    assert provider.info_calls == ["AAAA"]
