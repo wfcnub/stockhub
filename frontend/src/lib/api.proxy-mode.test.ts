@@ -32,7 +32,7 @@ describe('same-origin proxy mode (NEXT_PUBLIC_API_URL=/api/v1)', () => {
     for (const call of [
       () => api.startSync('JCI'),
       () => api.stopSync('sync_1'),
-      () => api.addIndex({ code: 'X', name: 'X' }),
+      () => api.addIndex({ code: 'X', name: 'X', yfinance_suffix: '' }),
       () => api.updateIndex(1, { name: 'Y' }),
       () => api.deleteIndex(1, true),
     ]) {
