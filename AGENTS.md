@@ -102,6 +102,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
 - Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
+- Required checks: branch protection lists only `ci-ok` (job in `.github/workflows/ci.yml`, passes when every job in its `needs` list succeeded) plus the Security workflow jobs. A new required CI job must be added to `ci-ok`'s `needs` in the same PR.
 
 ## 6) API and DB Alignment Rules
 

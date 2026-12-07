@@ -215,3 +215,21 @@ jobs:
       # (twice), deploy/sync.sh with a tiny run, backend /health, frontend / and the /api proxy
       - name: Run deploy/smoke.sh
         run: deploy/smoke.sh
+
+  # The one check name for branch protection: it passes only when every job it needs passed.
+  # Add each new required job of this workflow to `needs` (skipped or cancelled counts as a failure).
+  # Required jobs must therefore run on every PR: no path filters on them.
+  ci-ok:
+    name: ci-ok
+    if: ${{ always() }}
+    needs: [workflows, backend, frontend, docker, compose, docs, shellcheck, deploy-smoke]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if ! echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' >/dev/null; then
+            echo "::error::a required job did not succeed"; exit 1
+          fi
