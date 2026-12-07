@@ -175,7 +175,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ## 10) Formal Verification (FV)
 
-Status: in the repo and CI (`fv/`, CI job `fv`); the TLA+ sync model (#38) and Schemathesis (#41) are still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the TLA+ sync model (#38) and Schemathesis (#41) are still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
