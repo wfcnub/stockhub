@@ -4,11 +4,16 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import DailyPrice, Index, KeyMetric, Ticker
+from app.schemas.market import (
+    ScreenerPresetResponse,
+    ScreenerResponse,
+    StatsResponse,
+)
 
 router = APIRouter(tags=["stats"])
 
 
-@router.get("/stats")
+@router.get("/stats", response_model=StatsResponse)
 def get_platform_stats(db: Session = Depends(get_db)):
     """
     Get platform statistics for the Hero section.
@@ -51,7 +56,11 @@ def get_platform_stats(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/screener")
+@router.get(
+    "/screener",
+    response_model=ScreenerResponse | ScreenerPresetResponse,
+    response_model_exclude_unset=True,
+)
 def stock_screener(
     preset: str = Query(None, description="Preset name: bullish_divergence"),
     min_price: float = Query(None, description="Minimum latest price"),
