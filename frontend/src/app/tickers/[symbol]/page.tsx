@@ -15,7 +15,12 @@ import type {
 } from '@/types';
 import { chartQuery, tickerDivergencesQuery, tickerQuery, tickerTrianglesQuery } from '@/lib/queries';
 import { KeyMetrics, TickerChart, MACDChart } from '@/components/ticker';
+import { ChevronLeft } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
 
 // Stable empty references so memoised values do not change identity on every render.
@@ -145,18 +150,15 @@ export default function TickerDetailPage() {
     return (
       <ControlShell
         activeSection="analysis"
-        title={`${symbol} Analysis`}
-        subtitle="Loading ticker profile and chart history..."
-        actionLabel="Back to Tickers"
+        title={symbol}
+        subtitle="Loading the profile and chart history..."
+        actionLabel="All tickers"
         actionHref="/tickers"
       >
-        <div className="animate-pulse space-y-6">
-          <div className="h-32 rounded-gemini-xl bg-gemini-surface-border/60"></div>
-          <div className="h-96 rounded-gemini-xl bg-gemini-surface-border/50"></div>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="h-40 rounded-gemini-xl bg-gemini-surface-border/45"></div>
-            <div className="h-40 rounded-gemini-xl bg-gemini-surface-border/45"></div>
-          </div>
+        <div className="space-y-6" aria-busy="true">
+          <Skeleton className="h-40 rounded-xl" />
+          <Skeleton className="h-[520px] rounded-xl" />
+          <Skeleton className="h-48 rounded-xl" />
         </div>
       </ControlShell>
     );
@@ -165,106 +167,73 @@ export default function TickerDetailPage() {
   return (
     <ControlShell
       activeSection="analysis"
-      title={`${symbol} Overview`}
+      title={symbol}
       subtitle={
         error
-          ? 'Some data could not be loaded. Available modules are still shown below.'
-          : 'Review valuation metrics, chart structure, and momentum overlays.'
+          ? 'Some data could not be loaded. The parts that did load are below.'
+          : 'Valuation, price structure and momentum.'
       }
-      actionLabel="Back to Tickers"
+      actionLabel="All tickers"
       actionHref="/tickers"
     >
-      <div className="space-y-6">
-        <Link
-          href="/tickers"
-          className="inline-flex items-center text-gemini-accent-blue transition-colors hover:text-gemini-accent-cyan"
-        >
-          <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-          </svg>
-          Back to Tickers
+      <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground">
+        <Link href="/tickers">
+          <ChevronLeft data-icon="inline-start" />
+          Back to tickers
         </Link>
+      </Button>
 
-        {/* Key Metrics */}
-        {error ? (
-          <div className="rounded-gemini border border-gemini-accent-red/35 bg-gemini-accent-red/10 p-4">
-            <div
-              className="inline-flex max-w-full items-center gap-2 rounded-full border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-3 py-1 text-xs font-medium text-gemini-accent-red"
-              title={error}
+      {error ? (
+        <ErrorNotice title="Failed to load ticker profile" message={error} />
+      ) : ticker ? (
+        <KeyMetrics symbol={ticker.symbol} name={ticker.name} sector={ticker.sector} metrics={ticker.key_metrics} />
+      ) : (
+        <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No profile for this ticker.</p>
+      )}
+
+      <TickerChart
+        symbol={symbol}
+        data={rawChartData}
+        divergences={divergences}
+        triangles={triangles}
+        isLoading={chartLoading}
+        error={chartError}
+        selectedRange={selectedRange}
+        selectedMA={selectedMA}
+        onRangeChange={setSelectedRange}
+        onMAChange={setSelectedMA}
+      />
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-bold">Momentum</h3>
+          <div className="flex items-center gap-2">
+            <span id="macd-type-label" className="text-sm text-muted-foreground">
+              MACD average
+            </span>
+            <ToggleGroup
+              type="single"
+              spacing={1}
+              value={selectedMacdType}
+              onValueChange={(value) => value && setSelectedMacdType(value as MACDMovingAverageType)}
+              aria-labelledby="macd-type-label"
             >
-              <svg
-                className="h-3.5 w-3.5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span className="truncate">Failed to load ticker profile</span>
-            </div>
+              {(['sma', 'ema'] as const).map((mode) => (
+                <ToggleGroupItem key={mode} value={mode} className="h-8 px-3 text-xs font-semibold uppercase">
+                  {mode}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </div>
-        ) : ticker ? (
-          <KeyMetrics symbol={ticker.symbol} name={ticker.name} sector={ticker.sector} metrics={ticker.key_metrics} />
-        ) : (
-          <div className="rounded-gemini border border-gemini-surface-border bg-gemini-bg-secondary/45 p-4 text-sm text-gemini-text-secondary">
-            Ticker profile is unavailable.
-          </div>
-        )}
-
-        {/* Price Chart with MA */}
-        <TickerChart
-          symbol={symbol}
-          data={rawChartData}
-          divergences={divergences}
-          triangles={triangles}
-          isLoading={chartLoading}
-          error={chartError}
-          selectedRange={selectedRange}
-          selectedMA={selectedMA}
-          onRangeChange={setSelectedRange}
-          onMAChange={setSelectedMA}
-        />
-
-        <div className="hud-panel p-3">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs uppercase tracking-[0.14em] text-gemini-text-muted">MACD Average Type</p>
-            <div className="inline-flex overflow-hidden rounded-gemini border border-gemini-surface-border">
-              {(['sma', 'ema'] as const).map((mode) => {
-                const isActive = selectedMacdType === mode;
-
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setSelectedMacdType(mode)}
-                    className={`px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] transition-colors ${
-                      isActive
-                        ? 'bg-gemini-accent-cyan/20 text-gemini-accent-cyan'
-                        : 'bg-transparent text-gemini-text-secondary hover:bg-gemini-surface-border/60'
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {!isSelectedMacdModeAvailable ? (
-            <p className="mt-2 text-xs text-gemini-text-muted">
-              {selectedMacdType.toUpperCase()} data is not available yet for this ticker; showing fallback values from
-              stored MACD series.
-            </p>
-          ) : null}
         </div>
 
-        {/* Technical Indicators */}
+        {!isSelectedMacdModeAvailable ? (
+          <p className="text-xs text-muted-foreground">
+            {selectedMacdType.toUpperCase()} data is not available yet for this ticker; showing the stored MACD series
+            instead.
+          </p>
+        ) : null}
+
         <MACDChart data={macdChartData} mode={selectedMacdType} />
       </div>
     </ControlShell>

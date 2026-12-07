@@ -1,180 +1,113 @@
 'use client';
 
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import { statsQuery } from '@/lib/queries';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
 
+function formatSyncDate(dateString: string | undefined): string {
+  if (!dateString) return 'not yet';
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return 'not yet';
+  return date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** Dashboard hero: what StockHub covers, from live stats, and the two ways in. */
 export function HeroSection() {
   const query = useQuery(statsQuery());
   const stats = query.data ?? null;
   const isLoading = query.isPending;
   const error = query.error ? query.error.message : null;
 
-  const formatDate = (dateString: string) => {
-    if (!dateString) return '—';
-    const date = new Date(dateString);
-    return date.toLocaleString('en-US', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    });
-  };
-
-  if (isLoading) {
-    return (
-      <div className="hud-panel p-6 md:p-8 animate-pulse">
-        <div className="h-7 w-1/3 rounded bg-gemini-surface-border/70 mb-3"></div>
-        <div className="h-4 w-2/3 rounded bg-gemini-surface-border/60 mb-6"></div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-24 rounded-gemini bg-gemini-surface-border/55"></div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="hud-panel p-6 md:p-7">
-      <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.14em] text-gemini-text-tertiary">StockHub Data</p>
-          <h1 className="mt-1 text-2xl font-semibold text-gemini-text-primary md:text-3xl">Data Sync Overview</h1>
-          <p className="mt-2 text-sm text-gemini-text-secondary">
-            Track core market metrics and recent sync status for your indexed symbols.
-          </p>
+    <section
+      aria-labelledby="hero-title"
+      data-enter
+      className="relative overflow-hidden rounded-xl bg-linear-to-b from-secondary to-card px-6 py-10 animate-in fade-in slide-in-from-bottom-2 duration-500 md:px-10 md:py-14"
+    >
+      <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold text-muted-foreground">IDX market data</p>
+          <h2
+            id="hero-title"
+            className="mt-2 text-4xl leading-[1.05] font-extrabold tracking-tight text-balance md:text-6xl"
+          >
+            Charts and signal screens for Indonesian stocks
+          </h2>
 
-          {error ? (
-            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-3 py-1 text-xs font-medium text-gemini-accent-red">
-              <svg
-                className="h-3.5 w-3.5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span className="truncate" title={error}>
-                Failed to refresh stats
-              </span>
+          {isLoading ? (
+            <div className="mt-5 space-y-2" aria-hidden="true">
+              <Skeleton className="h-5 w-full max-w-lg" />
+              <Skeleton className="h-5 w-2/3 max-w-sm" />
             </div>
-          ) : null}
-        </div>
-        <span
-          className={
-            error
-              ? 'inline-flex items-center rounded-full border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-3 py-1.5 text-xs font-medium text-gemini-accent-red'
-              : 'hud-pill'
-          }
-          title={error || undefined}
-        >
-          Last sync: {error ? 'Failed' : stats?.last_global_sync ? formatDate(stats.last_global_sync) : '—'}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="hud-subpanel p-4">
-          <p className="text-sm text-gemini-text-secondary">Indexes</p>
-          {error ? (
-            <div
-              className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-2.5 py-1 text-xs font-semibold text-gemini-accent-red"
-              title={error}
-            >
-              <svg
-                className="h-3.5 w-3.5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span className="truncate">Failed to load</span>
-            </div>
+          ) : error ? (
+            <ErrorNotice className="mt-5 max-w-lg" title="Failed to refresh stats" message={error} />
           ) : (
-            <p className="mt-2 text-3xl font-semibold text-gemini-text-primary">{stats?.total_indexes ?? '—'}</p>
-          )}
-        </div>
-
-        <div className="hud-subpanel p-4">
-          <p className="text-sm text-gemini-text-secondary">Tickers</p>
-          {error ? (
-            <div
-              className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-2.5 py-1 text-xs font-semibold text-gemini-accent-red"
-              title={error}
-            >
-              <svg
-                className="h-3.5 w-3.5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span className="truncate">Failed to load</span>
-            </div>
-          ) : (
-            <p className="mt-2 text-3xl font-semibold text-gemini-text-primary">
-              {stats?.total_tickers?.toLocaleString() ?? '—'}
+            <p className="mt-5 max-w-xl text-base text-pretty text-muted-foreground md:text-lg">
+              Daily prices for{' '}
+              <span className="font-semibold text-foreground tabular-nums">
+                {stats?.total_tickers?.toLocaleString() ?? '—'}
+              </span>{' '}
+              tickers in{' '}
+              <span className="font-semibold text-foreground tabular-nums">{stats?.total_indexes ?? '—'}</span> indexes,
+              screened for RSI divergences and triangle patterns.
             </p>
           )}
-        </div>
-      </div>
 
-      {error ? (
-        <div className="mt-5 border-t border-gemini-surface-border pt-5">
-          <p className="mb-3 text-sm text-gemini-text-secondary">Tracked indexes</p>
-          <div className="inline-flex max-w-full items-center gap-2 rounded-gemini border border-gemini-accent-red/30 bg-gemini-accent-red/10 px-3 py-2 text-sm text-gemini-accent-red">
-            <svg
-              className="h-4 w-4 flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            <span className="truncate" title={error}>
-              Unable to load index details
-            </span>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button asChild size="lg">
+              <Link href="/screener">
+                Open the screener
+                <ArrowRight data-icon="inline-end" />
+              </Link>
+            </Button>
+            <Button asChild size="lg" variant="outline">
+              <Link href="/tickers">Browse tickers</Link>
+            </Button>
           </div>
         </div>
-      ) : stats?.indexes && stats.indexes.length > 0 ? (
-        <div className="mt-5 border-t border-gemini-surface-border pt-5">
-          <p className="mb-3 text-sm text-gemini-text-secondary">Tracked indexes</p>
-          <div className="flex flex-wrap gap-2">
-            {stats.indexes.map((index) => (
-              <span
-                key={index.code}
-                className="inline-flex items-center gap-2 rounded-full border border-gemini-surface-border bg-gemini-bg-tertiary px-3 py-1.5 text-sm"
-              >
-                <span className="text-gemini-text-primary">{index.name}</span>
-                <span className="text-gemini-accent-blue">{index.ticker_count}</span>
-              </span>
-            ))}
+
+        <dl className="grid gap-px overflow-hidden rounded-lg border bg-border text-sm">
+          <div className="bg-card px-4 py-3">
+            <dt className="text-muted-foreground">Last sync</dt>
+            <dd className="mt-0.5 font-semibold tabular-nums">
+              {isLoading ? (
+                <Skeleton className="h-5 w-40" />
+              ) : error ? (
+                'Failed'
+              ) : (
+                formatSyncDate(stats?.last_global_sync)
+              )}
+            </dd>
           </div>
-        </div>
-      ) : null}
-    </div>
+          <div className="bg-card px-4 py-3">
+            <dt className="text-muted-foreground">Tracked indexes</dt>
+            <dd className="mt-2">
+              {isLoading ? (
+                <Skeleton className="h-5 w-48" />
+              ) : error ? (
+                <span className="text-muted-foreground">Unable to load index details</span>
+              ) : stats?.indexes && stats.indexes.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {stats.indexes.map((index) => (
+                    <li key={index.code} className="flex items-baseline justify-between gap-3">
+                      <span className="truncate font-medium">{index.name}</span>
+                      <span className="shrink-0 text-muted-foreground tabular-nums">
+                        {index.ticker_count.toLocaleString()} tickers
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="text-muted-foreground">None yet</span>
+              )}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
   );
 }

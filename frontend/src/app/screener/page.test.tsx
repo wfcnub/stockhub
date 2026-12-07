@@ -1,7 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/components/providers/QueryProvider';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 const nav = vi.hoisted(() => ({ replace: vi.fn(), search: '' }));
 vi.mock('next/navigation', () => ({
@@ -22,7 +24,10 @@ function renderScreener(search = '') {
   nav.search = search;
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <ScreenerPage />
+      {/* The root layout provides this in the app. */}
+      <TooltipProvider>
+        <ScreenerPage />
+      </TooltipProvider>
     </QueryClientProvider>,
   );
 }
@@ -43,7 +48,8 @@ describe('screener URL defaults', () => {
     renderScreener();
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
+    // The mode switch is a shadcn Tabs list; Radix activates a tab on pointer down, so use a real click.
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Triangle' }));
 
     await waitFor(() => expect(api.getTriangleScreener).toHaveBeenCalled());
     await waitFor(() => expect(lastReplacedUrl()).toContain('mode=triangle'));

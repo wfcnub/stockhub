@@ -6,6 +6,15 @@ import type { Index, SyncProgress } from '@/types';
 import { ADMIN_ACTIONS_ENABLED, startSync, getSyncProgress, stopSync } from '@/lib/api';
 import { indexesQuery } from '@/lib/queries';
 import { AdminActionsNotice } from '@/components/layout/AdminActionsNotice';
+import { CircleCheck, RefreshCw, Square, Upload } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
 
 const ACTIVE_SYNC_STORAGE_KEY = 'stockhub.active-sync-id';
 
@@ -195,223 +204,136 @@ export function SyncSection() {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  if (isLoading) {
-    return (
-      <div className="hud-panel p-6">
-        <div className="animate-pulse">
-          <div className="mb-4 h-6 w-1/3 rounded bg-gemini-surface-border/70"></div>
-          <div className="h-12 rounded bg-gemini-surface-border/60"></div>
-        </div>
-      </div>
-    );
-  }
+  const progress = syncProgress?.progress;
 
   return (
-    <div className="hud-panel p-6">
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-gemini-accent-orange/15 p-2">
-            <svg
-              className={`w-5 h-5 text-gemini-accent-orange ${isSyncing ? 'animate-spin' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-gemini-text-primary">Data Sync</h2>
-            <p className="text-xs text-gemini-text-tertiary">Update market data for a selected index</p>
-          </div>
+    <Card role="region" className="gap-5 px-6 py-6" aria-labelledby="sync-title">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 id="sync-title" className="text-lg font-bold">
+            Data sync
+          </h3>
+          <p className="text-sm text-muted-foreground">Pull the latest prices for one index.</p>
         </div>
-
-        <span className="hud-pill">Status</span>
+        {isSyncing ? (
+          <Badge variant="secondary" className="gap-1.5">
+            <RefreshCw className="animate-spin" />
+            Syncing
+          </Badge>
+        ) : null}
       </div>
 
-      {error && (
-        <div className="mb-4 flex items-center gap-2 rounded-gemini border border-gemini-accent-red/30 bg-gemini-accent-red/10 p-4">
-          <svg
-            className="w-5 h-5 text-gemini-accent-red flex-shrink-0"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          <p className="text-gemini-accent-red text-sm">{error}</p>
+      {error ? <ErrorNotice message={error} /> : null}
+
+      {isLoading ? (
+        <div className="space-y-3" aria-hidden="true">
+          <Skeleton className="h-9 rounded-full" />
+          <Skeleton className="h-9 rounded-full" />
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="index-select">Index</Label>
+            <Select value={selectedIndex} onValueChange={setSelectedIndex} disabled={isSyncing}>
+              <SelectTrigger id="index-select" className="w-full">
+                <SelectValue placeholder="Select an index" />
+              </SelectTrigger>
+              <SelectContent>
+                {indexes.map((idx) => (
+                  <SelectItem key={idx.code} value={idx.code}>
+                    {idx.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {isSyncing ? (
+            <Button
+              variant="destructive"
+              onClick={handleStopSync}
+              disabled={!ADMIN_ACTIONS_ENABLED || isStopping || !syncId}
+            >
+              {isStopping ? (
+                <RefreshCw data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Square data-icon="inline-start" />
+              )}
+              {isStopping ? 'Stopping...' : 'Stop Sync'}
+            </Button>
+          ) : (
+            <Button onClick={handleStartSync} disabled={!ADMIN_ACTIONS_ENABLED || !selectedIndex}>
+              <Upload data-icon="inline-start" />
+              Start Sync
+            </Button>
+          )}
         </div>
       )}
 
-      <div className="space-y-4">
-        <div>
-          <label htmlFor="index-select" className="mb-2 block text-sm font-medium text-gemini-text-secondary">
-            Select Index
-          </label>
-          <select
-            id="index-select"
-            value={selectedIndex}
-            onChange={(e) => setSelectedIndex(e.target.value)}
-            disabled={isSyncing}
-            className="gemini-select disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <option value="">Select an index</option>
-            {indexes.map((idx) => (
-              <option key={idx.code} value={idx.code}>
-                {idx.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      <AdminActionsNotice />
 
-        <AdminActionsNotice />
-
-        <button
-          onClick={isSyncing ? handleStopSync : handleStartSync}
-          disabled={!ADMIN_ACTIONS_ENABLED || (isSyncing ? isStopping || !syncId : !selectedIndex)}
-          className={`flex w-full items-center justify-center gap-2 ${
-            isSyncing
-              ? 'gemini-button border-gemini-accent-red/70 bg-transparent text-gemini-accent-red hover:bg-gemini-accent-red/10'
-              : 'gemini-button-primary'
-          }`}
-        >
-          {isSyncing ? (
-            isStopping ? (
-              <>
-                <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                  />
-                </svg>
-                <span>Stopping...</span>
-              </>
-            ) : (
-              <>
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 6h12v12H6z" />
-                </svg>
-                <span>Stop Sync</span>
-              </>
-            )
-          ) : (
-            <>
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-                />
-              </svg>
-              <span>Start Sync</span>
-            </>
-          )}
-        </button>
-
-        {isSyncing && syncProgress && (
-          <div className="space-y-4 border-t border-gemini-surface-border/75 pt-4">
-            <div>
-              <div className="mb-2 flex justify-between text-sm">
-                <span className="text-gemini-text-secondary">Progress</span>
-                <span className="font-medium text-gemini-accent-blue">
-                  {syncProgress.progress.percent_complete.toFixed(1)}%
-                </span>
-              </div>
-              <div className="hud-progress-track overflow-hidden">
-                <div
-                  className="hud-progress-bar transition-all duration-300"
-                  style={{ width: `${syncProgress.progress.percent_complete}%` }}
-                />
-              </div>
+      {isSyncing && syncProgress && progress ? (
+        <div className="space-y-4 border-t pt-4">
+          <div>
+            <div className="mb-2 flex justify-between text-sm">
+              <span className="text-muted-foreground">Progress</span>
+              <span className="font-semibold tabular-nums">{progress.percent_complete.toFixed(1)}%</span>
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="hud-subpanel p-3">
-                <p className="gemini-stat-label">Processing</p>
-                <p className="text-base font-semibold text-gemini-text-primary">
-                  {syncProgress.progress.current_ticker || 'Starting...'}
-                </p>
-              </div>
-              <div className="hud-subpanel p-3">
-                <p className="gemini-stat-label">Tickers</p>
-                <p className="text-base font-semibold text-gemini-text-primary">
-                  <span className="text-gemini-accent-blue">{syncProgress.progress.processed_tickers}</span>
-                  <span className="text-gemini-text-tertiary"> / </span>
-                  <span>{syncProgress.progress.total_tickers}</span>
-                </p>
-              </div>
-              <div className="hud-subpanel p-3">
-                <p className="gemini-stat-label">Status</p>
-                <p className="text-base font-semibold capitalize text-gemini-text-primary">
-                  {syncProgress.status.replace('_', ' ')}
-                </p>
-              </div>
-              <div className="hud-subpanel p-3">
-                <p className="gemini-stat-label">Est. Remaining</p>
-                <p className="text-base font-semibold text-gemini-text-primary">
-                  {formatTime(syncProgress.progress.estimated_remaining_seconds)}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {syncProgress?.status === 'completed' && (
-          <div className="flex items-center gap-2 rounded-gemini border border-gemini-accent-green/30 bg-gemini-accent-green/10 p-4">
-            <svg
-              className="w-5 h-5 text-gemini-accent-green flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-secondary"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress.percent_complete)}
+              aria-label="Sync progress"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+              <div
+                className="h-full rounded-full bg-foreground transition-[width] duration-300"
+                style={{ width: `${progress.percent_complete}%` }}
               />
-            </svg>
-            <div>
-              <p className="font-medium text-gemini-accent-green">Sync completed successfully</p>
-              <p className="text-sm text-gemini-text-secondary">
-                Processed {syncProgress.progress.total_tickers} tickers.
-              </p>
             </div>
           </div>
-        )}
 
-        {syncProgress?.status === 'cancelled' && (
-          <div className="flex items-center gap-2 rounded-gemini border border-gemini-accent-orange/30 bg-gemini-accent-orange/10 p-4">
-            <svg
-              className="w-5 h-5 text-gemini-accent-orange flex-shrink-0"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 6h12v12H6z" />
-            </svg>
-            <div>
-              <p className="font-medium text-gemini-accent-orange">Sync stopped</p>
-              <p className="text-sm text-gemini-text-secondary">
-                Processed {syncProgress.progress.processed_tickers} / {syncProgress.progress.total_tickers} tickers.
-              </p>
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border text-sm sm:grid-cols-4">
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground">Processing</dt>
+              <dd className="mt-0.5 font-semibold">{progress.current_ticker || 'Starting...'}</dd>
             </div>
-          </div>
-        )}
-      </div>
-    </div>
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground">Tickers</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums">
+                {progress.processed_tickers} / {progress.total_tickers}
+              </dd>
+            </div>
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground">Status</dt>
+              <dd className="mt-0.5 font-semibold capitalize">{syncProgress.status.replace('_', ' ')}</dd>
+            </div>
+            <div className="bg-card p-3">
+              <dt className="text-muted-foreground">Time left</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums">{formatTime(progress.estimated_remaining_seconds)}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : null}
+
+      {syncProgress?.status === 'completed' ? (
+        <Alert className="border-positive/35 bg-positive/10 px-4 py-3">
+          <CircleCheck className="text-positive" />
+          <AlertTitle className="font-semibold">Sync completed</AlertTitle>
+          <AlertDescription>Processed {syncProgress.progress.total_tickers} tickers.</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {syncProgress?.status === 'cancelled' ? (
+        <Alert className="border-warning/35 bg-warning/10 px-4 py-3">
+          <Square className="text-warning" />
+          <AlertTitle className="font-semibold">Sync stopped</AlertTitle>
+          <AlertDescription>
+            Processed {syncProgress.progress.processed_tickers} / {syncProgress.progress.total_tickers} tickers.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+    </Card>
   );
 }
