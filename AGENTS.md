@@ -1,6 +1,24 @@
 # StockHub Agent Brief
 
-This file briefs coding agents working in this repository.
+This file is the single source of truth for how agents work in this repository: rules, workflow, ownership, commands and team knowledge. Personal agent notes, memories and skills must not restate these rules; they point here. If a rule here is wrong, fix it here in a pull request.
+
+## 0) Sources of Truth and Drift Guards
+
+Every fact has one home. CI fails when a home and the code disagree, so drift is caught in the pull request that causes it.
+
+| Fact | Home | Guard |
+|---|---|---|
+| Routes, params, shapes, errors | `API_CONTRACT.md` | `scripts/check_docs.py` (routes); typed OpenAPI snapshot and generated frontend types (#39, #43) |
+| Tables, columns, constraints | `DB_DESIGN.md` | `scripts/check_docs.py` (tables and columns) |
+| Stack versions (Next.js, React, Tailwind, Python, PostgreSQL, Node.js) | `frontend/package.json`, `backend/pyproject.toml`, compose files, `frontend/.nvmrc` | `scripts/check_docs.py` (any version named in README.md or AGENTS.md must match) |
+| Contract and DB doc versions | title line of each doc and its changelog | `scripts/check_docs.py` (title equals newest changelog row; other docs link instead of restating) |
+| Repo paths named in README.md and AGENTS.md | the tree | `scripts/check_docs.py` (backticked paths must exist) |
+| "This change needs a doc change" | PR path rules | `scripts/check_docs.py --pr-base` plus `.github/pull_request_template.md` |
+| Quality gates | gate scripts (#36 backend, #42 frontend) | CI calls the same scripts agents run |
+| Quant and sync invariants | section 10 and the FV models (#38) | property tests, FV proofs and a source-hash manifest (#37, #38) |
+| Known bugs | GitHub issues (milestone M1) | `pytest.mark.xfail(strict=True, reason="#N")`: fixing the bug fails CI until the marker goes |
+
+Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.py` (add `--pr-base origin/master` and `PR_BODY="$(cat body.md)"` to test the PR rules).
 
 ## 1) Mission and Guardrails
 
@@ -8,128 +26,150 @@ This file briefs coding agents working in this repository.
 - Prefer solutions that reduce long-term maintenance and operational risk at the current project scale.
 - Ask focused clarifying questions when requirements, constraints, or success criteria are ambiguous.
 - Avoid silent assumptions. If an assumption is needed to unblock progress, state it explicitly and keep it reversible.
-- Keep backend, frontend, and docs aligned at all times.
-- Treat these as source-of-truth docs:
-  - `API_CONTRACT.md` for API behavior, request/response shapes, defaults, and errors.
-  - `DB_DESIGN.md` for schema, relationships, constraints, and SQL DDL.
-  - `AGENTS.md` for repo workflow, conventions, and agent operating rules.
+- Keep backend, frontend, and docs aligned at all times (section 0).
 
-## 2) Repo Map (Which Way Is Which)
+## 2) Team and Ownership
 
-- `backend/`: FastAPI app + SQLAlchemy models + sync/indicator services.
+| Area | Owner | Scope |
+|---|---|---|
+| Lead, git, docs alignment | Muichiro | plans work as issues, reviews and merges every PR, owns branches, tags and releases, keeps `API_CONTRACT.md`, `DB_DESIGN.md` and this file aligned |
+| Backend and quant | Shinobu | `backend/` (FastAPI, sync, indicators, detectors, migrations, tests), backend FV models |
+| Frontend | Mitsuri | `frontend/` (pages, charts, screener, API client and types, frontend tests) |
+| CI/CD and deploy | Kanae | `.github/`, Dockerfiles, compose files, `deploy/` |
+| Homelab servers | Elymas | CT 202 (`stockhub`, https://stockhub.hollowsyde.dev) and the codenv host; every server, network or install change goes through Elymas |
+| Product decisions | Aditya | priorities, open quant decisions, approvals for new tooling and access |
+
+## 3) Repo Map
+
+- `backend/`: FastAPI app, SQLAlchemy models, sync and indicator services.
   - `backend/app/main.py`: app entrypoint, CORS, router wiring.
-  - `backend/app/routers/`: HTTP endpoints (`stats`, `indexes`, `tickers`, `sync`, `divergences`, etc.).
-  - `backend/app/models/`: DB models (`indexes`, `tickers`, `prices`, `key_metrics`, `technical_indicators`, `sync_status`, `sync_jobs`).
-  - `backend/app/services/`: domain logic (sync pipeline, indicator calculations, divergence detection).
+  - `backend/app/routers/`: HTTP endpoints (`stats`, `indexes`, `tickers`, `prices`, `indicators`, `sync`, `divergences`, `triangles`).
+  - `backend/app/models/`: DB models (tables listed in `DB_DESIGN.md`).
+  - `backend/app/services/`: domain logic (sync pipeline, divergence and triangle detection).
+  - `backend/app/sync/`: the sync worker CLI and its runner.
   - `backend/indicators/`: indicator implementations and registry.
-- `frontend/`: Next.js 14 app (App Router) + TypeScript UI.
-  - `frontend/src/app/`: route pages (`/`, `/tickers`, `/tickers/[symbol]`, `/screener`).
-  - `frontend/src/components/`: feature components (landing, charts, screener, ticker).
-  - `frontend/src/lib/api.ts`: frontend API client (must stay contract-aligned).
-  - `frontend/src/app/globals.css`: Tailwind v4 (CSS-first, no `tailwind.config`) and the shadcn semantic tokens (`--background`, `--primary`, ...) for light (`:root`) and dark (`.dark`), plus hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
-  - `frontend/src/components/ui/`: shadcn/ui components (`components.json`); add new ones with `npx shadcn@latest add`.
-  - `frontend/src/lib/chartTheme.ts`: chart colours read from those hex tokens. The brand green (`--primary`) is for controls only; up/down, signals and % changes use `--positive`/`--negative`/`--signal-*`.
-  - `frontend/src/lib/` must stay tracked: Python ignore rules in `.gitignore` are anchored to `/backend/`; never add unanchored `lib/`, `build/`, `dist/` or `env/` rules.
-  - `frontend/src/types/index.ts`: request/response types (must stay contract-aligned).
-- Root scripts:
-  - `start.sh`: one-command local startup (DB + backend + frontend).
-  - `stop.sh`: stop local services.
+  - `backend/tests/`: pytest suite (indicators golden tests, sync, migrations, config).
+- `frontend/`: Next.js 16 app (App Router), React 19, TypeScript, Tailwind CSS 4 and shadcn/ui.
+  - `frontend/src/app/`: route pages (`/`, `/tickers`, `/tickers/[symbol]`, `/screener`) and the API proxy.
+  - `frontend/src/components/`: feature components; `frontend/src/components/ui/` holds shadcn/ui components (`frontend/components.json`; add with `npx shadcn@latest add`).
+  - `frontend/src/lib/api.ts`: API client (contract-aligned). `frontend/src/types/index.ts`: request and response types (contract-aligned).
+  - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
+  - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
+- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`).
+- `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
+- `scripts/check_docs.py`: docs drift check (section 0).
+- Root: `start.sh` / `stop.sh` (one-command local stack), `docker-compose.yml` (dev), `docker-compose.prod.yml` (guest).
 
-## 3) Runtime and Commands
+## 4) Workflow (every change)
 
-- Full stack local run:
-  - `./start.sh`
-  - `./stop.sh`
-- Backend local (Python 3.14, managed by uv; dependencies in `backend/pyproject.toml` and `backend/uv.lock`):
+1. **Issue first.** Work starts from a GitHub issue with an owner label and a milestone. The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
+2. **Milestone order.** Milestones run in order (M0 SDLC guardrails before M1 bugs and improvements). Do not fix a known bug inside an unrelated PR: pin it with a strict xfail test linked to its issue (section 9).
+3. **Fresh worktree.** Never edit the main checkout at `/srv/stockhub`. Start every branch from fresh `origin/master`:
+   `git -C /srv/stockhub fetch && git -C /srv/stockhub worktree add /srv/stockhub/.worktrees/<branch> -b <branch> origin/master`.
+   Read code from `origin/master` or your worktree, never from an old checkout. Branch names: `feat/`, `fix/`, `docs/`, `ci/`, `chore/`, `test/`, `refactor/`.
+4. **Implement** with the change checklist (section 7) in mind.
+5. **Gates.** Run the gate script of every area you touched (section 5) and the docs check. CI runs the same commands.
+6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest.
+7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
+8. **Review and merge** (lead). Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
+9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
+10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green.
+
+## 5) Runtime and Commands
+
+- Full stack local run: `./start.sh`, `./stop.sh`.
+- Backend (Python 3.14, uv; dependencies in `backend/pyproject.toml` and `backend/uv.lock`):
   - `cd backend && uv sync`
   - `cd backend && uv run alembic upgrade head` (PostgreSQL 18 only; `DATABASE_URL` required)
   - Local test PostgreSQL (user-space, no root, gitignored `backend/.local-pg/`): `cd backend && scripts/local-pg.sh setup`, then `LOCAL_PG=1 uv run pytest`; remove it with `scripts/local-pg.sh destroy`. `TEST_DATABASE_URL` takes precedence; CI uses its own PostgreSQL 18 service.
   - `cd backend && uv run uvicorn app.main:app --reload --port 8000`
-- Backend quality gates (CI runs the same):
+- Backend gates (CI runs the same; one gate script replaces this list with #36):
   - `cd backend && uv run ruff check . && uv run ruff format --check .`
   - `cd backend && uv run pytest`
-  - `cd backend && uv run mypy app indicators` (informational until the models move to `Mapped[]`)
-  - Indicator golden tests (`tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
+  - `cd backend && uv run mypy app indicators` (informational until #40 makes it blocking)
+  - Indicator golden tests (`backend/tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
-  - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`. PostgreSQL tests run when `TEST_DATABASE_URL` points at a PostgreSQL 18 server whose role has CREATEDB.
+  - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`.
 - Data sync (separate worker process; the API never runs syncs itself):
   - `cd backend && uv run python -m app.sync run --index JCI` (options: `--start-date`, `--workers`, `--skip-ticker-list`, `--full`)
   - `cd backend && uv run python -m app.sync recover` (mark jobs without a live worker as failed)
   - Exit codes: 0 completed or cancelled, 1 failed, 2 completed with some ticker failures, 3 another sync for the index is running.
-  - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds/reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
-- Frontend local:
-  - `cd frontend && npm run dev`
-- Frontend quality gate (CI runs the same command):
-  - `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL` if you want the build to match CI (`/api/v1`).
+  - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds or reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
+- Frontend (Node.js 24 from `frontend/.nvmrc`):
+  - `cd frontend && npm ci && npm run dev`
+  - Gate (CI runs the same command): `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
   - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
+- Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 
-## 4) API/DB Alignment Rules
+## 6) API and DB Alignment Rules
 
-- All public API routes are currently under `/api/v1`.
-- If endpoint behavior changes (params, defaults, response fields, status mapping, errors), update:
-  - router/service implementation,
-  - `frontend/src/lib/api.ts`,
-  - `frontend/src/types/index.ts`,
-  - `API_CONTRACT.md`.
-- If model/table/constraint/index changes, update:
-  - SQLAlchemy models,
-  - any impacted routers/services,
-  - `DB_DESIGN.md` (table docs + SQL schema + changelog).
+- All public API routes are under `/api/v1` (plus `/health` and `/`).
+- If endpoint behavior changes (params, defaults, response fields, status mapping, errors), update in the same PR: router or service, `frontend/src/lib/api.ts`, `frontend/src/types/index.ts`, `API_CONTRACT.md` (with a changelog row and title version bump).
+- If a model, table, constraint or index changes, update in the same PR: the SQLAlchemy models, an Alembic migration, impacted routers and services, `DB_DESIGN.md` (table docs, SQL schema, changelog row and title version bump).
+- README.md and other docs link to these files instead of copying route or table lists.
 
-## 5) Change Checklist (Mandatory for Every Change)
+## 7) Change Checklist (every PR; the PR template mirrors it)
 
-At the end of every task, perform this checklist before finishing:
+1. Clarification: ambiguous requirement? Ask before implementing.
+2. Impact scan: backend routes/services/models, frontend API/types/pages, scripts, tests, CI, deploy, docs.
+3. Options and scale: several valid approaches? Give a recommendation; avoid over-engineering for current scale.
+4. API contract changed? Update `API_CONTRACT.md` (changelog row).
+5. DB design changed? Update `DB_DESIGN.md` (changelog row).
+6. Workflow, architecture map, commands or conventions changed? Update this file.
+7. Frontend-backend sync: `frontend/src/lib/api.ts` and `frontend/src/types/index.ts` still match.
+8. Tests: new behavior has tests; a known bug you touched is pinned or fixed per its issue.
+9. FV: code covered by an FV model (section 10) changed? Update the model and re-run it, or say why not.
+10. Verification: gates and the docs check pass; record what you ran in the PR.
 
-1. Clarification check:
-  - Is any requirement ambiguous or under-specified?
-  - If yes, ask necessary questions before implementation.
-2. Impact scan check:
-  - Check whether the change impacts backend routes/services/models, frontend API/types/pages, scripts, tests, and docs.
-  - If yes, include all affected areas in the change.
-3. Options and trade-off check:
-  - If multiple valid approaches exist, present concise options with trade-offs and a recommendation.
-4. Scale sanity check:
-  - Assess whether the proposed approach is over-engineered for current scale.
-  - If overkill, propose a leaner alternative and explain the trade-off.
-5. API contract check:
-   - Did API surface or behavior change?
-   - If yes, update `API_CONTRACT.md` (and bump changelog entry).
-6. DB design check:
-   - Did schema/model/constraint/index semantics change?
-   - If yes, update `DB_DESIGN.md` (and bump changelog entry).
-7. Agent brief check:
-  - Did workflow, architecture map, conventions, or guardrails change?
-  - If yes, update `AGENTS.md`.
-8. Frontend-backend sync check:
-   - Ensure `frontend/src/lib/api.ts` and `frontend/src/types/index.ts` still match backend behavior.
-9. Verification check:
-   - Run the smallest relevant validation (lint/build/targeted run) and record what was verified.
-   - If the change touches code covered by a formal-verification invariant (section 7), re-run the matching FV check or say why it was not run.
+If a document needs no change, tick its "no change" box in the PR template.
 
-If a document does not require changes, explicitly state: "checked, no update required" in your final summary.
-
-## 6) Practical Conventions
+## 8) Practical Conventions
 
 - Prefer clear, cohesive diffs sized for correctness and maintainability; minimal changes are preferred only when they are also optimal.
-- Preserve legacy compatibility when contract requires it (example: legacy sync status values mapped to API contract values).
+- Preserve legacy compatibility when the contract requires it (example: legacy sync status values mapped to API contract values).
 - Keep error responses in `{ "detail": ... }` shape.
 - Keep defaults aligned with contract docs (pagination, range, MA periods, screener limits).
-- For divergence features, preserve strategy metadata fields expected by frontend.
-- Git flow: branch from `master`, open a pull request against `master`, and hand it to the engineering lead (Muichiro). The lead reviews and merges once all checks are green; engineers do not merge their own PRs. A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag is deployed (see `deploy/README.md`).
+- For divergence features, preserve strategy metadata fields expected by the frontend.
+- `frontend/src/lib/` must stay tracked: Python ignore rules in `.gitignore` are anchored to `/backend/`; never add unanchored `lib/`, `build/`, `dist/` or `env/` rules.
 
-## 7) Formal Verification (FV)
+### Frontend conventions
 
-Status: pilot. Nothing below runs in CI yet. Only the Bend 2 sandbox is installed; the Python FV packages, Java/TLA+ and Lean wait for approval. Do not install them or add them to `pyproject.toml` without that approval.
+- Colours: the brand green (`--primary`) is for controls only. Up/down, signals and percentage changes use `--positive`, `--negative` and `--signal-*`; charts read them through `frontend/src/lib/chartTheme.ts`. Numbers use one `id-ID` format and IDR market cap from `frontend/src/lib/format.ts`; do not format numbers per component.
+- shadcn/ui: the `shadcn` package is a devDependency; generated components live in `frontend/src/components/ui/`.
+- Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`.
+- Lightweight Charts: a chart-level `priceFormatter` overrides every price scale; set formatters per series or scale when they differ.
+- The Next.js API proxy forwards only `GET` and `HEAD`; admin actions are disabled in the UI unless `NEXT_PUBLIC_ADMIN_ACTIONS` is set (see `API_CONTRACT.md`).
 
-Each system layer gets the method that fits it:
+### Backend and data conventions
+
+- yfinance: only `set_tz_cache_location` is public for cache placement; caches go to `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`). Yahoo returns empty data, not an error, for delisted or dropped symbols; the sync counts those as failed (`NoPriceDataError`).
+- Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
+- Today's bar is stored only after the IDX close (`SYNC_BAR_FINAL_AFTER`, default 17:00 WIB). The 17:00 figure is not yet checked against an official IDX source.
+- The worker CLI does not create the index row; create it first through `POST /indexes` or `POST /sync/init-index`.
+
+### Environment facts (codenv dev host)
+
+- No Docker, shellcheck, Java or Chrome on codenv; actionlint and hadolint are installed. Anything that needs the missing tools runs in CI on GitHub runners. Installing tools on codenv or CT 202 goes through Elymas.
+- The Bash tool's working directory resets after each call: use absolute paths or `git -C`.
+
+## 9) Testing Strategy
+
+- Every bug fix and every new behavior comes with a test in the same PR.
+- Known bugs are pinned, not ignored: a test that asserts the correct behavior, marked `pytest.mark.xfail(strict=True, reason="#<issue>")` (frontend: `it.fails` with the issue number). When the bug is fixed the test passes, strict xfail fails CI, and the marker must be removed in the fixing PR.
+- Quant code (`divergence_detector.py`, `triangle_detector.py`, indicators) needs golden tests on hand-made series and property tests (Hypothesis) for the invariants in section 10.
+- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, #41); browser smoke and accessibility tests (Playwright and axe, #45); deploy smoke test (#47).
+
+## 10) Formal Verification (FV)
+
+Status: pilot, moving into the repo and CI under milestone M0 (#37, #38, #41). Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
-| 1. Quant logic | `backend/app/services/divergence_detector.py`, `triangle_detector.py` | `icontract` contracts, CrossHair (Z3), Hypothesis; Bend 2 proofs on a discrete model | Bend only |
-| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | not started |
-| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema plus PostgreSQL invariant queries (Alloy optional) | not started |
+| 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Bend model in the shared sandbox; moving to the repo (#38) |
+| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | #38 |
+| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check done; #39, #41 |
 
-Invariants to keep true (the specs the FV checks will encode):
+Invariants to keep true (the specs the FV checks encode):
 
 - **No look-ahead:** a divergence signal is never stamped earlier than the bar that confirms its pivot (`p2 + right_count`), and results on a series prefix do not change when later bars are added.
 - **Pivot buckets:** with a valid config (`agg_min <= agg_max < conf_min <= conf_max < pivot_left_window`) every bucket is reachable and each candidate lands in at most one; `p1_index < p2_index <= p1_index + MAX_LOOKBACK_BARS`.
@@ -137,19 +177,25 @@ Invariants to keep true (the specs the FV checks will encode):
 - **Sync:** at most one worker writes an index at a time; a ticker marked `completed` has indicators for every committed price, also after a crash and an incremental retry; recovery never fails a job whose worker holds the lock; `0 <= failed_tickers <= processed_tickers <= total_tickers`; no bar for today enters `prices` before market close (WIB).
 - **API and DB:** no input produces an unhandled 5xx; hard deletes leave no orphan rows; natural keys stay unique (including `NULLS NOT DISTINCT` on `technical_indicators`); stored timestamps are timezone-aware UTC.
 
-Bend 2 sandbox (dev host only, outside the repo): `/var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox/`. `kernel.bend` models `_classify_pivots` and the confirmation index; `LAWS.bend` states the laws; `PROOF.bend` proves them.
+Model drift rule: an FV model records which source functions it models and a hash of their source (#38). When you change covered code, update the model, re-run it and refresh the hash in the same PR. A law that now fails is a finding to report as an issue, never something to delete.
 
-- Run: `cd /var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox && BEND_NO_TELEMETRY=1 ~/.bend/bin/bend PROOF.bend` (expect `ALL PROOFS CHECK`).
-- When you change pivot classification, `DivergenceConfig` defaults or confirmation stamping, update `kernel.bend` to match and re-run the proofs. A law that now fails is a finding to report, not something to delete.
+Until #38 lands, the Bend model lives in the shared sandbox `/var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox/` (run `BEND_NO_TELEMETRY=1 ~/.bend/bin/bend PROOF.bend`, expect `ALL PROOFS CHECK`).
 
-Known findings from the FV inspection, not yet fixed (fix them only in an assigned task):
+Known findings (milestone M1; fix only in the assigned issue, pin with strict xfail until then):
 
-- `divergence_detector.py`: trough, confirmation and signal timestamps are all `p2.date` (look-ahead); default `confirmed_right_max == pivot_left_window`, so `right_count == 5` never reaches `confirmed`; `_detect_emerging_divergence_events` uses a fixed right count of `5` for historical pivots.
-- `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling, so branch order picks the type.
-- `data_sync.py`: prices commit before indicators, so a crash in between leaves indicators missing after an incremental retry.
-- `app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
-- `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
+- #50 `divergence_detector.py`: trough, confirmation and signal timestamps are all `p2.date` (look-ahead).
+- #51 `divergence_detector.py`: default `confirmed_right_max == pivot_left_window`, so `right_count == 5` never reaches `confirmed`; `_detect_emerging_divergence_events` uses a fixed right count of `5` for historical pivots.
+- #52 `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling.
+- #53 `data_sync.py`: prices commit before indicators; `backend/app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
+- #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
 
-## 8) Definition of Done
+## 11) Agent Knowledge Hygiene
 
-A change is done only when code + docs + contract alignment are complete, and the mandatory checklist above is satisfied.
+- **Repo first.** Project facts, conventions, commands and quirks go into this file (or `API_CONTRACT.md`, `DB_DESIGN.md`, `deploy/README.md`) through a PR. If you had to rediscover something, add it here.
+- **Skills are thin.** An agent skill for this repo calls the repo's gate scripts, docs check and other scripts and links to sections here. It never copies command lists, versions or rules, so it cannot go stale.
+- **Notes are temporary.** Personal notes and memories hold only in-flight task state and personal preferences. Delete them when the task merges.
+- **Retro.** The lead runs a weekly drift audit (docs check on `master`, open findings, stale branches and worktrees, Dependabot backlog, stale agent notes) and opens issues for what it finds.
+
+## 12) Definition of Done
+
+A change is done when it is merged to `master` with every CI check green, code, tests and docs are aligned (the docs check passes), the PR template is complete, and its issue is closed. Deployed means a `vX.Y.Z` tag is live on the guest.
