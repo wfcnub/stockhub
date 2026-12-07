@@ -15,7 +15,7 @@ Every fact has one home. CI fails when a home and the code disagree, so drift is
 | Repo paths named in README.md and AGENTS.md | the tree | `scripts/check_docs.py` (backticked paths must exist) |
 | "This change needs a doc change" | PR path rules | `scripts/check_docs.py --pr-base` plus `.github/pull_request_template.md` |
 | Quality gates | `backend/scripts/check.sh`, `npm run check` in `frontend/` | CI calls the same scripts agents run |
-| Quant and sync invariants | section 10 and the FV models (#38) | property tests, FV proofs and a source-hash manifest (#37, #38) |
+| Quant and sync invariants | section 10, `fv/manifest.toml` | property tests (`backend/tests/test_*_properties.py`), FV proofs and the source-hash manifest (`scripts/check_fv_manifest.py`, CI job `fv`) |
 | Known bugs | GitHub issues (milestone M1) | `pytest.mark.xfail(strict=True, reason="#N")`: fixing the bug fails CI until the marker goes |
 
 Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.py` (add `--pr-base origin/master` and `PR_BODY="$(cat body.md)"` to test the PR rules).
@@ -64,7 +64,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 
 ## 4) Workflow (every change)
 
-1. **Issue first.** Work starts from a GitHub issue with an owner label and a milestone. The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
+1. **Issue first.** Work starts from a GitHub issue that names its owner and milestone (the lead's token cannot set issue labels or milestones, so the first line of the body says `Owner: <name>. Milestone: <M0 or M1>.` and the lead's assignment message repeats it). The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
 2. **Milestone order.** Milestones run in order (M0 SDLC guardrails before M1 bugs and improvements). Do not fix a known bug inside an unrelated PR: pin it with a strict xfail test linked to its issue (section 9).
 3. **Fresh worktree.** Never edit the main checkout at `/srv/stockhub`. Start every branch from fresh `origin/master`:
    `git -C /srv/stockhub fetch && git -C /srv/stockhub worktree add /srv/stockhub/.worktrees/<branch> -b <branch> origin/master`.
@@ -73,7 +73,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 5. **Gates.** Run the gate script of every area you touched (section 5) and the docs check. CI runs the same commands.
 6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest.
 7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
-8. **Review and merge** (lead). Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
+8. **Review and merge** (lead). Required checks are `ci-ok` (aggregates every CI job; add new CI jobs to its `needs`) plus the Security workflow's "Secret scan (gitleaks)" and "Vulnerability and misconfiguration scan (trivy)". Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
 9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
 10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green.
 
@@ -100,6 +100,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `cd frontend && npm ci && npm run dev`
   - Gate (CI runs the same command): `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
   - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
+  - Browser tests (Playwright smoke over `/`, `/tickers`, `/tickers/[symbol]`, `/screener` in light and dark at 1440 and 390 wide, plus axe checks; CI job "Frontend (Playwright smoke and axe)") run against a production build and a mock API (`frontend/e2e/mock-api/server.mjs`, synthetic data): `cd frontend && npx playwright install chromium && npm run e2e:build && npm run e2e`. Chromium is not installed on the codenv host; there CI is the only place they run. Details: `frontend/e2e/README.md`.
+  - Before/after screenshots for a UI PR: `npm run e2e:serve` and `npm run screenshots -- --out <dir>` (same pages, themes and widths every time); `frontend/e2e/README.md` shows how to serve the base branch for the "before" set. Do not rebuild this rig by hand.
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
 - Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
@@ -150,6 +152,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 ### Backend and data conventions
 
 - yfinance 1.8: only `yf.set_tz_cache_location` is public for cache placement, and it sets the tz, cookie and ISIN caches; they go to `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`).
+- yfinance keeps one process-wide session, cookie and crumb (`YfData`). Never create a session per call: concurrent workers swap it and Yahoo answers `HTTP Error 401: Invalid Crumb` with an empty info dict (#73). `app/tools/yfinance.py` uses one lazily created shared session; company info is retried once after a pause, and symbols known to have no info are not retried again.
 - Yahoo returns an empty frame, not an exception, for delisted, dropped or suspended IDX symbols (it only logs "possibly delisted"); the sync counts those as failed (`NoPriceDataError`).
 - IDX symbols always need the `.JK` suffix: bare codes such as `META`, `POOL` and `TECH` are other companies on foreign markets.
 - Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
@@ -158,7 +161,9 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ### Environment facts (codenv dev host)
 
-- No Docker, shellcheck, Java or Chrome on codenv; actionlint and hadolint are installed. Anything that needs the missing tools runs in CI on GitHub runners. Installing tools on codenv or CT 202 goes through Elymas.
+- No Docker, shellcheck, jq, Java or Chrome on codenv; actionlint, hadolint, gitleaks, uv and Node.js are installed. Anything that needs the missing tools runs in CI on GitHub runners (they have Docker, shellcheck and jq); shellcheck can also be fetched to `/tmp` for a local run. Installing tools on codenv or CT 202 goes through Elymas.
+- Compose: `COMPOSE_PROJECT_NAME` overrides the `name:` in a compose file (`deploy/smoke.sh` uses this to stay apart from the real stack).
+- The agents' GitHub tokens cannot read Dependabot alerts, set labels or milestones on issues, or change repository settings; Aditya does those in the GitHub UI.
 - The Bash tool's working directory resets after each call: use absolute paths or `git -C`.
 
 ## 9) Testing Strategy
@@ -170,11 +175,11 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ## 10) Formal Verification (FV)
 
-Status: pilot, moving into the repo and CI under milestone M0 (#37, #38, #41). Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`); the TLA+ sync model (#38) and Schemathesis (#41) are still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
-| 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Bend model in the shared sandbox; moving to the repo (#38) |
+| 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
 | 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | #38 |
 | 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check and OpenAPI snapshot done; #41 |
 
@@ -186,9 +191,9 @@ Invariants to keep true (the specs the FV checks encode):
 - **Sync:** at most one worker writes an index at a time; a ticker marked `completed` has indicators for every committed price, also after a crash and an incremental retry; recovery never fails a job whose worker holds the lock; `0 <= failed_tickers <= processed_tickers <= total_tickers`; no bar for today enters `prices` before market close (WIB).
 - **API and DB:** no input produces an unhandled 5xx; hard deletes leave no orphan rows; natural keys stay unique (including `NULLS NOT DISTINCT` on `technical_indicators`); stored timestamps are timezone-aware UTC.
 
-Model drift rule: an FV model records which source functions it models and a hash of their source (#38). When you change covered code, update the model, re-run it and refresh the hash in the same PR. A law that now fails is a finding to report as an issue, never something to delete.
+Model drift rule: `fv/manifest.toml` lists each model, the source symbols it models and a hash of their code (AST, so formatting and comments do not count). CI fails when covered code changes without the manifest. When you change covered code, update the model, re-run it and refresh the hash in the same PR (steps in `fv/README.md`). A law that now fails is a finding to report as an issue, never something to delete.
 
-Until #38 lands, the Bend model lives in the shared sandbox `/var/lib/openbot/OpenBot/Shared/stockhub-bend-sandbox/` (run `BEND_NO_TELEMETRY=1 ~/.bend/bin/bend PROOF.bend`, expect `ALL PROOFS CHECK`).
+Run every model: `cd backend && uv run python ../scripts/check_fv_manifest.py --run` (Bend on codenv is `~/.bend/bin/bend`; put it on `PATH`). The old shared sandbox copy is retired; `fv/bend/` is the only copy.
 
 Known findings (milestone M1; fix only in the assigned issue, pin with strict xfail until then):
 

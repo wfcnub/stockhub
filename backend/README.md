@@ -85,6 +85,8 @@ test before fixing the bug.
 `CORS_ORIGINS` accepts either a comma-separated list (`http://a,http://b`) or a JSON list.
 Unknown keys in `.env` (for example `ACTIVE_EXCHANGES`, written by `start.sh`) are ignored.
 
+yfinance calls (`download_stock_data`, `fetch_company_info`) share one HTTP session per process, created on first use. Company info is retried once after a short pause when Yahoo returns no name.
+
 Sync-related:
 
 - `SYNC_COMPANY_INFO` (default `true`): after a ticker's prices, refresh its name, sector,

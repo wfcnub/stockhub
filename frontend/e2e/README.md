@@ -1,0 +1,40 @@
+# Browser tests and screenshots
+
+Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles; not real prices). The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
+
+## Run the tests
+
+```bash
+cd frontend
+npx playwright install chromium   # once per machine
+npm run e2e:build                 # production build with NEXT_PUBLIC_API_URL=/api/v1
+npm run e2e                       # starts the mock API and the app, then runs the specs
+```
+
+| Spec            | Checks                                                                                                                                                                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `smoke.spec.ts` | each page loads its data, with no page errors, console errors or failed requests, in light and dark at 1440 and 390 wide; navigation, theme toggle, the mobile sidebar sheet, the screener's triangle tab and filters, the chart views |
+| `a11y.spec.ts`  | axe (WCAG 2 A and AA) finds no serious or critical violation on each page, in light and dark at both widths                                                                                                                            |
+
+The only HTTP error the smoke test accepts is `GET /sync/progress` answering 404, which the API does when no sync is running. A real regression in any other call fails the test.
+
+`npm run e2e` runs in CI as "Frontend (Playwright smoke and axe)"; on failure the report and traces are attached to the run as `playwright-report`.
+
+## Take before/after screenshots
+
+The same pages, themes and widths every time: `home`, `tickers`, `ticker` (`/tickers/BBCA`), `screener`, each in dark and light at 1440 and 390 wide. Names are `<page>-<theme>-<width>.png`. Add `--pages screener-triangle` for the triangle view, `--full-page` for the whole page.
+
+```bash
+# After: this branch
+npm run e2e:build
+npm run e2e:serve &                                  # app on 3100, mock API on 4010
+npm run screenshots -- --out shots/after
+
+# Before: the base branch, in its own worktree, served on another port
+git worktree add /tmp/before origin/master
+(cd /tmp/before/frontend && npm ci && npm run e2e:build)
+node scripts/serve.mjs --dir /tmp/before/frontend --app-port 3101 &   # reuses the running mock API
+npm run screenshots -- --base-url http://127.0.0.1:3101 --out shots/before
+```
+
+Stop the servers when you are done (`kill %1 %2`). The base branch needs `e2e:build` to mean the same thing: if it lacks that script, build it with `NEXT_PUBLIC_API_URL=/api/v1 npm run build`.

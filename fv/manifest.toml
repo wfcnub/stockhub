@@ -1,0 +1,40 @@
+# Formal-verification models and the Python code they model.
+#
+# `scripts/check_fv_manifest.py` hashes each covered symbol (its AST, so formatting and
+# comments do not count) and fails CI when the code changed but this file did not. When it
+# fails: update the model so it still matches the code, re-run it, then refresh the hashes with
+#   cd backend && uv run python ../scripts/check_fv_manifest.py --update
+# and commit the model and this file in the same PR. A law that no longer holds is a finding:
+# open an issue; never delete the law to make the run pass.
+
+[[model]]
+name = "divergence-pivots"
+tool = "bend"
+files = ["fv/bend/kernel.bend", "fv/bend/LAWS.bend", "fv/bend/PROOF.bend"]
+run = "cd fv/bend && BEND_NO_TELEMETRY=1 bend PROOF.bend"
+expect = "ALL PROOFS CHECK"
+# Laws default_shadows_conf_max and default_conf_max_unreached prove finding #51 on the
+# current defaults; lookahead_strict_future proves why stamping at p2 is look-ahead (#50).
+# Fixing #51 changes DivergenceConfig, which trips this manifest: rewrite those two laws to
+# state the fixed behaviour (Confirmed reachable at the defaults).
+findings = [50, 51]
+
+[[model.covers]]
+path = "backend/app/services/divergence_detector.py"
+symbol = "DivergenceConfig"
+sha256 = "f3e49b9024f3c010b85d8bca66b17239f4a566c96ce8c2ee0508e9eac9599335"
+
+[[model.covers]]
+path = "backend/app/services/divergence_detector.py"
+symbol = "DivergenceDetectorService._find_pivot_candidates"
+sha256 = "50dff098f017dc104911c55117b10951fa3fce757099e5eb18a86bd3f01c6e70"
+
+[[model.covers]]
+path = "backend/app/services/divergence_detector.py"
+symbol = "DivergenceDetectorService._classify_pivots"
+sha256 = "e47a02a2931031aaae6bb9e8a732f875120cb175e55093eefbc157951476a0c9"
+
+[[model.covers]]
+path = "backend/app/services/divergence_detector.py"
+symbol = "DivergenceDetectorService._build_confirmed_event"
+sha256 = "9508776bef1de12a4395f31be5bf205d101c9e39a72219f9f8fda3fe8121f40c"
