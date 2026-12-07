@@ -38,3 +38,13 @@ sha256 = "e47a02a2931031aaae6bb9e8a732f875120cb175e55093eefbc157951476a0c9"
 path = "backend/app/services/divergence_detector.py"
 symbol = "DivergenceDetectorService._build_confirmed_event"
 sha256 = "9508776bef1de12a4395f31be5bf205d101c9e39a72219f9f8fda3fe8121f40c"
+
+# CI smoke model: proves Java, tla2tools.jar and TLC work in the fv job. It models no code, so it
+# covers nothing (`covers = []`). The sync lock and recovery model (#38) gets its own entry.
+[[model]]
+name = "tlc-smoke"
+tool = "tlc"
+files = ["fv/tla/smoke/Smoke.tla", "fv/tla/smoke/Smoke.cfg"]
+covers = []
+run = "cd fv/tla/smoke && java -cp \"$TLA2TOOLS_JAR\" tlc2.TLC -config Smoke.cfg Smoke.tla"
+expect = "No error has been found"
