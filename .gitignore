@@ -212,3 +212,5 @@ secrets/
 
 # Claude AI configuration
 .claude/
+# TLC state directories
+fv/tla/**/states/

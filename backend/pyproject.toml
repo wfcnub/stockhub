@@ -29,6 +29,7 @@ dev = [
     "pre-commit>=4.7",
     "ta-lib==0.8.3.post1",  # golden-vector tests only; wheel statically links the TA-Lib C library
     "hypothesis>=6.170.32",
+    "schemathesis>=4.35.0",
 ]
 
 [tool.uv]

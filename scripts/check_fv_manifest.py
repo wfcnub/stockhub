@@ -53,7 +53,7 @@ def symbol_hash(path: str, symbol: str) -> str | None:
 
 def update_hashes(text: str, manifest: dict) -> str:
     for model in manifest["model"]:
-        for cover in model["covers"]:
+        for cover in model.get("covers", []):
             new = symbol_hash(cover["path"], cover["symbol"])
             if new is None:
                 sys.exit(f"{cover['path']}: symbol {cover['symbol']} not found")
@@ -85,7 +85,7 @@ def main() -> int:
         for f in model["files"]:
             if not (ROOT / f).is_file():
                 errors.append(f"[{name}] model file {f} is missing")
-        for cover in model["covers"]:
+        for cover in model.get("covers", []):
             actual = symbol_hash(cover["path"], cover["symbol"])
             where = f"{cover['path']}::{cover['symbol']}"
             if actual is None:

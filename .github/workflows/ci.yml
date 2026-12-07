@@ -246,13 +246,18 @@ jobs:
   # Add each new required job of this workflow to `needs` (skipped or cancelled counts as a failure).
   # Required jobs must therefore run on every PR: no path filters on them.
   fv:
-    name: Formal verification (Bend proofs, model manifest)
+    name: Formal verification (Bend proofs, TLC, model manifest)
     runs-on: ubuntu-24.04
     env:
       BEND_VERSION: "2.0.40"
       # sha256 of bend-2.0.40-linux-x64.tar.gz, as published in https://bend-lang.com/install.sh
       BEND_SHA256: c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b
       BEND_NO_TELEMETRY: "1"
+      TLA_VERSION: "1.7.4"
+      # sha256 of tla2tools.jar from the v1.7.4 release of github.com/tlaplus/tlaplus (the release
+      # publishes no checksum file: computed from the downloaded asset, size 2274532 bytes)
+      TLA_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+      TLA2TOOLS_JAR: ${{ github.workspace }}/.tla/tla2tools.jar
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,6 +277,17 @@ jobs:
           mkdir -p "$HOME/.bend"
           tar xzf "/tmp/$name" -C "$HOME/.bend" --strip-components=1
           echo "$HOME/.bend/bin" >> "$GITHUB_PATH"
+      - name: Set up Java (TLC needs it)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install tla2tools.jar (pinned version and checksum)
+        run: |
+          mkdir -p "$(dirname "$TLA2TOOLS_JAR")"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$TLA2TOOLS_JAR" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar"
+          echo "${TLA_SHA256}  ${TLA2TOOLS_JAR}" | sha256sum -c -
       - name: Manifest matches code, and every model checks
         working-directory: backend
         run: uv run --no-project python ../scripts/check_fv_manifest.py --run

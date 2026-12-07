@@ -172,17 +172,17 @@ If a document needs no change, tick its "no change" box in the PR template.
 - Every bug fix and every new behavior comes with a test in the same PR.
 - Known bugs are pinned, not ignored: a test that asserts the correct behavior, marked `pytest.mark.xfail(strict=True, reason="#<issue>")` (frontend: `it.fails` with the issue number). When the bug is fixed the test passes, strict xfail fails CI, and the marker must be removed in the fixing PR.
 - Quant code (`divergence_detector.py`, `triangle_detector.py`, indicators) needs golden tests on hand-made series and property tests (Hypothesis) for the invariants in section 10.
-- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, #41); browser smoke and accessibility tests (Playwright and axe, #45); deploy smoke test (#47).
+- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, `backend/tests/test_schemathesis_api.py`: every operation against a seeded PostgreSQL, no 5xx and responses match the schema; findings that are not fixed yet are listed in its `KNOWN_FAILURES` with their issue and run as strict xfail, so remove an entry in the PR that fixes it); browser smoke and accessibility tests (Playwright and axe, #45); deploy smoke test (#47).
 
 ## 10) Formal Verification (FV)
 
-Status: in the repo and CI (`fv/`, CI job `fv`); the TLA+ sync model (#38) and Schemathesis (#41) are still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the TLA+ sync model (#38) is still to come. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
 | 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
 | 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC | #38 |
-| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check and OpenAPI snapshot done; #41 |
+| 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check, OpenAPI snapshot and Schemathesis run done |
 
 Invariants to keep true (the specs the FV checks encode):
 
