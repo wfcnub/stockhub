@@ -54,6 +54,7 @@ This file briefs coding agents working in this repository.
   - `cd backend && uv run python -m app.sync run --index JCI` (options: `--start-date`, `--workers`, `--skip-ticker-list`, `--full`)
   - `cd backend && uv run python -m app.sync recover` (mark jobs without a live worker as failed)
   - Exit codes: 0 completed or cancelled, 1 failed, 2 completed with some ticker failures, 3 another sync for the index is running.
+  - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds/reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
 - Frontend local:
   - `cd frontend && npm run dev`
 - Frontend quality gates:

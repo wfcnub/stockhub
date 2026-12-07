@@ -23,6 +23,7 @@ from app.models.price import DailyPrice, SyncStatus
 from app.models.ticker import Ticker
 from app.sync.market_time import drop_unfinished_bars, now_wib
 from app.tools.ticker_list_fetchers import get_ticker_list_fetcher
+from app.tools.ticker_list_fetchers.snapshot import load_snapshot_tickers
 from app.tools.yfinance import download_stock_data
 from indicators.base import BaseIndicator, IndicatorResult
 from indicators.registry import IndicatorRegistry
@@ -84,8 +85,27 @@ class DataSyncService:
         """
         Sync the ticker list for an index from the remote source.
         Adds new tickers, deactivates removed tickers, reactivates returned tickers.
+
+        When the remote source fails and a bundled snapshot exists for the index, the snapshot is
+        used instead: tickers are added and reactivated but never deactivated, because a snapshot
+        can be older than the database.
         """
-        remote_tickers = set(self.fetch_ticker_list(index.code))
+        source = "remote"
+        try:
+            remote_tickers = set(self.fetch_ticker_list(index.code))
+        except Exception as exc:
+            snapshot = load_snapshot_tickers(index.code)
+            if not snapshot:
+                raise
+            logger.warning(
+                "Ticker list for %s: remote failed (%s: %s); using bundled snapshot (%d codes)",
+                index.code,
+                type(exc).__name__,
+                exc,
+                len(snapshot),
+            )
+            remote_tickers = set(snapshot)
+            source = "snapshot"
 
         db_tickers = {
             t.symbol: t for t in self.db.query(Ticker).filter(Ticker.index_id == index.id).all()
@@ -100,7 +120,7 @@ class DataSyncService:
             self.db.add(Ticker(symbol=symbol, index_id=index.id, is_active=True))
 
         deactivated_count = 0
-        for symbol in removed_symbols:
+        for symbol in removed_symbols if source == "remote" else ():
             if db_tickers[symbol].is_active:
                 db_tickers[symbol].is_active = False
                 deactivated_count += 1
@@ -119,6 +139,7 @@ class DataSyncService:
             "reactivated": reactivated_count,
             "total_remote": len(remote_tickers),
             "total_db": len(db_symbols),
+            "source": source,
         }
 
     def get_last_sync_date(self, ticker_id: int) -> Optional[date]:
