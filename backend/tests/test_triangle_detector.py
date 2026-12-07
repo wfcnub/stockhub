@@ -257,7 +257,7 @@ def test_known_slope_exactly_at_the_falling_threshold_is_falling() -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="new finding, no issue yet (lead to open one): with breakout_relaxed=True the two "
+    reason="#71: with breakout_relaxed=True the two "
     "latest bars are left out of the line validation, and a line fitted through a pivot there "
     "is reported with touch_count 1, below min_touches_upper=2",
 )
