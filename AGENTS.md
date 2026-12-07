@@ -196,6 +196,10 @@ Known findings (milestone M1; fix only in the assigned issue, pin with strict xf
 - #53 `data_sync.py`: prices commit before indicators; `backend/app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
 - #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
 
+These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_divergence_detector.py` (#50, #51) and `test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
+- A triangle line fitted in `breakout_relaxed` mode can report `touch_count` 1 (below `min_touches`): pinned by `test_known_relaxed_lines_keep_the_minimum_touches` (#71).
+- A confirmed regular divergence uses `p1.low` as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This matches the API contract, so it is pinned as behaviour, not a bug; whether it is the intended rule is a product question.
+
 ## 11) Agent Knowledge Hygiene
 
 - **Repo first.** Project facts, conventions, commands and quirks go into this file (or `API_CONTRACT.md`, `DB_DESIGN.md`, `deploy/README.md`) through a PR. If you had to rediscover something, add it here.

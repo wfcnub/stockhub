@@ -22,10 +22,25 @@ os.environ.setdefault(
     "DATABASE_URL", "postgresql+psycopg://stockhub:unused@127.0.0.1:1/stockhub_unit"
 )
 
+from hypothesis import HealthCheck, settings  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
 
 from app.config import _normalize_database_url  # noqa: E402
+
+# Property tests: the default profile is derandomized (same examples on every run, so CI cannot
+# flake) and small. HYPOTHESIS_PROFILE=explore runs a thousand random examples per test.
+settings.register_profile(
+    "stockhub",
+    max_examples=40,
+    derandomize=True,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.register_profile(
+    "explore", max_examples=1000, deadline=None, suppress_health_check=[HealthCheck.too_slow]
+)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "stockhub"))
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LOCAL_PG_SCRIPT = BACKEND_DIR / "scripts" / "local-pg.sh"
