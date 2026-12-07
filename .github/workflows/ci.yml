@@ -170,3 +170,27 @@ jobs:
           if docker compose -f docker-compose.yml config -q 2>/dev/null; then
             echo "dev compose accepted a missing POSTGRES_PASSWORD"; exit 1
           fi
+
+  shellcheck:
+    name: Shell scripts (shellcheck)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # shellcheck comes with the runner image; warnings and errors fail, style notes do not
+      - name: shellcheck
+        run: shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh
+
+  deploy-smoke:
+    name: Deploy smoke (compose prod, migrations, sync, health)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds both images, then runs docker-compose.prod.yml with a throwaway .env: alembic upgrade head
+      # (twice), deploy/sync.sh with a tiny run, backend /health, frontend / and the /api proxy
+      - name: Run deploy/smoke.sh
+        run: deploy/smoke.sh

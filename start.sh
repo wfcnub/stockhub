@@ -240,6 +240,7 @@ trap 'kill $(jobs -p) 2>/dev/null; exit' INT TERM EXIT
 print_info "Starting backend server..."
 cd "$SCRIPT_DIR/backend"
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 &
+# shellcheck disable=SC2034 # kept for debugging
 BACKEND_PID=$!
 print_success "Backend started on http://localhost:8000"
 
@@ -250,6 +251,7 @@ sleep 2
 print_info "Starting frontend development server..."
 cd "$SCRIPT_DIR/frontend"
 npm run dev &
+# shellcheck disable=SC2034 # kept for debugging
 FRONTEND_PID=$!
 print_success "Frontend started on http://localhost:3000"
 
