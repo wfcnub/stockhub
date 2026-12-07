@@ -34,7 +34,11 @@ def get_platform_stats(db: Session = Depends(get_db)):
         .first()
     )
 
-    last_global_sync = last_sync_index.last_synced_at.isoformat() if last_sync_index else None
+    last_global_sync = (
+        last_sync_index.last_synced_at.isoformat()
+        if last_sync_index and last_sync_index.last_synced_at
+        else None
+    )
 
     # Get all indexes with details
     indexes = db.query(Index).filter(Index.is_active == True).all()

@@ -128,17 +128,17 @@ def get_latest_indicators(ticker_symbol: str, db: Session = Depends(get_db)):
         return {"error": "Ticker not found"}
 
     # Get latest date for this ticker's indicators
-    latest_date = (
+    latest_row = (
         db.query(TechnicalIndicator.date)
         .filter(TechnicalIndicator.ticker_id == ticker.id)
         .order_by(TechnicalIndicator.date.desc())
         .first()
     )
 
-    if not latest_date:
+    if not latest_row:
         return {"ticker": ticker_symbol.upper(), "date": None, "indicators": []}
 
-    latest_date = latest_date[0]
+    latest_date = latest_row[0]
 
     # Get all indicators for that date
     indicators = (

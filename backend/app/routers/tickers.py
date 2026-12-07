@@ -1,5 +1,5 @@
 import json
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, or_
@@ -109,7 +109,7 @@ def get_ticker(symbol: str, db: Session = Depends(get_db)):
     # Get index info
     index = db.query(Index).filter(Index.id == ticker.index_id).first()
 
-    response = {
+    response: dict[str, Any] = {
         "symbol": ticker.symbol,
         "name": ticker.name,
         "sector": ticker.sector,
@@ -200,7 +200,7 @@ def get_ticker_chart(
     )
 
     # Group indicators by date
-    indicators_by_date = {}
+    indicators_by_date: dict[date, dict[str, Any]] = {}
 
     def parse_macd_payload(indicator: TechnicalIndicator, default_ma_type: str):
         macd_data = {
@@ -258,7 +258,7 @@ def get_ticker_chart(
             values["macd"] = selected_macd
 
     # Build chart data
-    chart_data = {
+    chart_data: dict[str, Any] = {
         "symbol": ticker.symbol,
         "range": range,
         "macd_ma_type": requested_macd_ma_type,
