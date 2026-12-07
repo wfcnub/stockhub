@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Deploy smoke test: runs the production compose stack the way the guest does, on any Docker host
+# (CI runner or a laptop). Builds both images, uses a throwaway .env, then checks migrations, the
+# sync worker, the backend /health, the frontend page and the /api proxy. Nothing leaves the machine.
+#
+#   deploy/smoke.sh                 build the images, run everything, tear down
+#   SMOKE_SKIP_BUILD=1 deploy/smoke.sh   use images already tagged ghcr.io/wfcnub/stockhub-*:smoke
+#   SMOKE_KEEP=1 deploy/smoke.sh    leave the stack and temp dir up for debugging
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TAG=smoke
+WORK="$(mktemp -d)"
+FRONTEND_URL="http://127.0.0.1:3000"
+# Also read by deploy/sync.sh, which calls compose without -p; beats the name: in the compose file
+export COMPOSE_PROJECT_NAME=stockhub-smoke
+
+# A new password per run, never stored outside the temp dir (mode 600)
+umask 077
+{
+  echo "POSTGRES_USER=stockhub"
+  echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+  echo "POSTGRES_DB=stockhub"
+} > "$WORK/.env"
+echo "STOCKHUB_TAG=$TAG" > "$WORK/release.env"
+cp "$ROOT/docker-compose.prod.yml" "$WORK/docker-compose.prod.yml"
+
+compose() { docker compose -f "$WORK/docker-compose.prod.yml" --env-file "$WORK/.env" --env-file "$WORK/release.env" "$@"; }
+
+cleanup() {
+  status=$?
+  if [[ $status -ne 0 ]]; then
+    echo "::group::smoke test failed: container state and logs"
+    compose ps -a || true
+    compose logs --no-color --tail 80 || true
+    echo "::endgroup::"
+  fi
+  if [[ -z "${SMOKE_KEEP:-}" ]]; then
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+  else
+    echo "kept: $WORK (compose project stockhub-smoke)"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+step() { echo; echo "== $*"; }
+
+if [[ -z "${SMOKE_SKIP_BUILD:-}" ]]; then
+  step "build images"
+  docker build -t "ghcr.io/wfcnub/stockhub-backend:$TAG" "$ROOT/backend"
+  docker build -t "ghcr.io/wfcnub/stockhub-frontend:$TAG" "$ROOT/frontend"
+fi
+
+step "database up"
+compose up -d --wait db
+
+step "alembic upgrade head (twice: the second run must be a no-op)"
+compose run --rm --no-deps -T backend alembic upgrade head
+compose run --rm --no-deps -T backend alembic upgrade head
+compose run --rm --no-deps -T backend alembic current
+
+step "sync.sh with a tiny run (--skip-ticker-list: no ticker source needed, no network)"
+STOCKHUB_DIR="$WORK" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh"
+
+step "stack up (backend and frontend healthchecks)"
+compose up -d --wait
+
+step "backend /health from inside the network"
+compose exec -T backend python -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5); print(r.status, r.read().decode()); raise SystemExit(0 if r.status == 200 else 1)"
+
+step "frontend /"
+code="$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-connrefused --retry-delay 2 "$FRONTEND_URL/")"
+echo "GET / -> $code"
+[[ "$code" == "200" ]]
+
+step "frontend /api proxy reaches the backend (GET /api/v1/indexes lists the JCI row sync.sh created)"
+body="$(curl -sS --fail "$FRONTEND_URL/api/v1/indexes")"
+echo "$body" | head -c 400; echo
+grep -q '"JCI"' <<<"$body"
+
+step "frontend /api must stay read-only (POST is refused)"
+code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$FRONTEND_URL/api/v1/sync/start")"
+echo "POST /api/v1/sync/start -> $code"
+[[ "$code" =~ ^(403|404|405)$ ]]
+
+echo; echo "smoke test passed"

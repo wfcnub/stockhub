@@ -55,7 +55,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/lib/api.ts`: API client (contract-aligned). `frontend/src/types/index.ts`: request and response types (contract-aligned).
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
-- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`).
+- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
 - Root: `start.sh` / `stop.sh` (one-command local stack), `docker-compose.yml` (dev), `docker-compose.prod.yml` (guest).
@@ -97,8 +97,11 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds or reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
 - Frontend (Node.js 24 from `frontend/.nvmrc`):
   - `cd frontend && npm ci && npm run dev`
-  - Gates (CI runs the same; `npm run check` replaces this list with #42): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+  - Gate (CI runs the same command): `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
+  - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
+- Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
+- Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
 - Required checks: branch protection lists only `ci-ok` (job in `.github/workflows/ci.yml`, passes when every job in its `needs` list succeeded) plus the Security workflow jobs. A new required CI job must be added to `ci-ok`'s `needs` in the same PR.
 
 ## 6) API and DB Alignment Rules
@@ -134,10 +137,13 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ### Frontend conventions
 
-- Colours: the brand green (`--primary`) is for controls only. Up/down, signals and percentage changes use `--positive`, `--negative` and `--signal-*`; charts read them through `frontend/src/lib/chartTheme.ts`. Numbers use one `id-ID` format and IDR market cap from `frontend/src/lib/format.ts`; do not format numbers per component.
-- shadcn/ui: the `shadcn` package is a devDependency; generated components live in `frontend/src/components/ui/`.
-- Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`.
-- Lightweight Charts: a chart-level `priceFormatter` overrides every price scale; set formatters per series or scale when they differ.
+- Colours: the brand green (`--primary`) is for controls only. Data uses `--positive`/`--negative` (up/down, % change), `--signal-confirmed`, `--signal-aggressive`, `--signal-pending` and `--ma-*`; no violet in signal colours. Chart-facing tokens are hex only, because `frontend/src/lib/chartTheme.ts` parses them and adds alpha with `withAlpha()`.
+- Numbers: one `id-ID` format (11.573,05) and IDR market cap, all from `frontend/src/lib/format.ts`. Never call `toLocaleString` or `toFixed` in components.
+- Tailwind 4 is CSS-first: configuration lives in `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant dark`); the PostCSS plugin is `@tailwindcss/postcss`; there is no Tailwind config file.
+- shadcn/ui: components live in `frontend/src/components/ui/`, added with `npx shadcn@latest add`. `shadcn` and `tw-animate-css` are devDependencies (only `globals.css` imports them, at build time). `cn` comes from `frontend/src/lib/utils.ts`.
+- After regenerating `frontend/src/hooks/use-mobile.ts`, restore its `useSyncExternalStore` version: the generated one calls setState in an effect, which the react-hooks lint rules reject under `--max-warnings 0`.
+- Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`. Components with a Tooltip need a `TooltipProvider` in tests. Radix Tabs activate on pointer down, so use `userEvent`, not `fireEvent.click`. Tests and scripts must not depend on the shell environment (`frontend/vitest.config.mts` blanks the API env vars).
+- Lightweight Charts: a chart-level `localization.priceFormatter` overrides every scale, including volume. Set `priceFormat` per series with `CHART_PRICE_FORMAT`, `CHART_DECIMAL_FORMAT` or `CHART_VOLUME_FORMAT` from `frontend/src/lib/format.ts`. Do not set `localization.locale`; it also translates the date axis.
 - The Next.js API proxy forwards only `GET` and `HEAD`; admin actions are disabled in the UI unless `NEXT_PUBLIC_ADMIN_ACTIONS` is set (see `API_CONTRACT.md`).
 
 ### Backend and data conventions
