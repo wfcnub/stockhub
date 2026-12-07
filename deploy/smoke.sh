@@ -12,6 +12,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG=smoke
 WORK="$(mktemp -d)"
 FRONTEND_URL="http://127.0.0.1:3000"
+# Also read by deploy/sync.sh, which calls compose without -p; beats the name: in the compose file
+export COMPOSE_PROJECT_NAME=stockhub-smoke
 
 # A new password per run, never stored outside the temp dir (mode 600)
 umask 077
@@ -23,7 +25,7 @@ umask 077
 echo "STOCKHUB_TAG=$TAG" > "$WORK/release.env"
 cp "$ROOT/docker-compose.prod.yml" "$WORK/docker-compose.prod.yml"
 
-compose() { docker compose -p stockhub-smoke -f "$WORK/docker-compose.prod.yml" --env-file "$WORK/.env" --env-file "$WORK/release.env" "$@"; }
+compose() { docker compose -f "$WORK/docker-compose.prod.yml" --env-file "$WORK/.env" --env-file "$WORK/release.env" "$@"; }
 
 cleanup() {
   status=$?
