@@ -26,7 +26,9 @@ This file briefs coding agents working in this repository.
   - `frontend/src/app/`: route pages (`/`, `/tickers`, `/tickers/[symbol]`, `/screener`).
   - `frontend/src/components/`: feature components (landing, charts, screener, ticker).
   - `frontend/src/lib/api.ts`: frontend API client (must stay contract-aligned).
-  - `frontend/src/lib/chartTheme.ts`: chart colours derived from the CSS variables in `globals.css`.
+  - `frontend/src/app/globals.css`: Tailwind v4 (CSS-first, no `tailwind.config`) and the shadcn semantic tokens (`--background`, `--primary`, ...) for light (`:root`) and dark (`.dark`), plus hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
+  - `frontend/src/components/ui/`: shadcn/ui components (`components.json`); add new ones with `npx shadcn@latest add`.
+  - `frontend/src/lib/chartTheme.ts`: chart colours read from those hex tokens. The brand green (`--primary`) is for controls only; up/down, signals and % changes use `--positive`/`--negative`/`--signal-*`.
   - `frontend/src/lib/` must stay tracked: Python ignore rules in `.gitignore` are anchored to `/backend/`; never add unanchored `lib/`, `build/`, `dist/` or `env/` rules.
   - `frontend/src/types/index.ts`: request/response types (must stay contract-aligned).
 - Root scripts:
