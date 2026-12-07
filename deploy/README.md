@@ -31,7 +31,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 
 ## Requirements this puts on the app
 - Backend `GET /health` (root path) returning 200 only when the database answers: image healthcheck, deploy health gate and Elymas's monitor use it. **Without it the deploy rolls back.**
-- `backend/uv.lock` is committed and the image installs from it (`uv sync --frozen --no-dev`).
+- `backend/uv.lock` is committed and the image installs from it (`uv sync --frozen --no-dev --no-install-project`).
 - Schema: `deploy.sh` runs `alembic upgrade head` in a one-shot backend container before the stack restarts (idempotent; migrations live in `backend/migrations`, the image carries `alembic.ini` and `migrations/`).
 - Daily sync: `sync.sh` creates the index row if missing, then runs `python -m app.sync run --index JCI` in a one-shot backend container (Mon-Fri 17:30 WIB, after the 17:00 WIB final-bar cutoff). `POST /api/v1/sync/start` still works for manual runs from inside the backend. Exit codes are in the table below.
 - The API has **no authentication**. Access (edge) is the only gate, and Next must forward only GET/HEAD to `/api` until the admin token exists. The backend and database publish no ports.
@@ -72,7 +72,7 @@ Kanae does not change servers. A deploy-side change that needs the guest is requ
   1. Pick the dump in `/var/backups/stockhub` (or get one from Drive through Elymas) and test it first: `bin/restore-test.sh <file>` must print `restore test OK`.
   2. Stop the API so nothing writes: `docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env stop backend frontend`.
   3. Load it: `gunzip -c <file> | docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
-  4. Bring the stack back with `bin/deploy.sh` (it runs `alembic upgrade head`, restarts and health-checks), then check `/health` and the site.
+  4. Start the API and frontend again with `... start backend frontend` (same compose prefix as step 2), then check `/health` and the site. `deploy.sh` is not the way back: it exits early when the tag is already deployed. If the restored dump is older than the schema, run `... run --rm --no-deps backend alembic upgrade head` first.
   A major PostgreSQL upgrade is dump and restore into a new `postgres:<major>` volume, never a data volume mounted on a different major.
 
 ## Not tested yet
