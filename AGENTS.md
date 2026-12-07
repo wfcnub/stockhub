@@ -8,7 +8,7 @@ Every fact has one home. CI fails when a home and the code disagree, so drift is
 
 | Fact | Home | Guard |
 |---|---|---|
-| Routes, params, shapes, errors | `API_CONTRACT.md` | `scripts/check_docs.py` (routes); Pydantic response models on every route and the committed `backend/openapi.json` (`backend/tests/test_openapi_snapshot.py` regenerates and diffs it); generated frontend types (#43) |
+| Routes, params, shapes, errors | `API_CONTRACT.md` | `scripts/check_docs.py` (routes); Pydantic response models on every route and the committed `backend/openapi.json` (`backend/tests/test_openapi_snapshot.py` regenerates and diffs it); generated frontend types `frontend/src/types/api.gen.ts` (`npm run types:check`, first step of `npm run check`) |
 | Tables, columns, constraints | `DB_DESIGN.md` | `scripts/check_docs.py` (tables and columns) |
 | Stack versions (Next.js, React, Tailwind, Python, PostgreSQL, Node.js) | `frontend/package.json`, `backend/pyproject.toml`, compose files, `frontend/.nvmrc` | `scripts/check_docs.py` (any version named in README.md or AGENTS.md must match) |
 | Contract and DB doc versions | title line of each doc and its changelog | `scripts/check_docs.py` (title equals newest changelog row; other docs link instead of restating) |
@@ -172,7 +172,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 - Every bug fix and every new behavior comes with a test in the same PR.
 - Known bugs are pinned, not ignored: a test that asserts the correct behavior, marked `pytest.mark.xfail(strict=True, reason="#<issue>")` (frontend: `it.fails` with the issue number). When the bug is fixed the test passes, strict xfail fails CI, and the marker must be removed in the fixing PR.
 - Quant code (`divergence_detector.py`, `triangle_detector.py`, indicators) needs golden tests on hand-made series and property tests (Hypothesis) for the invariants in section 10.
-- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, `backend/tests/test_schemathesis_api.py`: every operation against a seeded PostgreSQL, no 5xx and responses match the schema; findings that are not fixed yet are listed in its `KNOWN_FAILURES` with their issue and run as strict xfail, so remove an entry in the PR that fixes it); browser smoke and accessibility tests (Playwright and axe, #45); deploy smoke test (#47).
+- Layers: unit and property tests (backend pytest, frontend vitest); API contract tests (Schemathesis, `backend/tests/test_schemathesis_api.py`: every operation against a seeded PostgreSQL, no 5xx and responses match the schema; findings that are not fixed yet are listed in its `KNOWN_FAILURES` with their issue and run as strict xfail, so remove an entry in the PR that fixes it); browser smoke and accessibility tests (Playwright and axe, CI job "Frontend (Playwright smoke and axe)"); deploy smoke test (`deploy/smoke.sh`, CI job `deploy-smoke`).
 
 ## 10) Formal Verification (FV)
 
