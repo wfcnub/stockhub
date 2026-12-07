@@ -97,7 +97,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds or reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
 - Frontend (Node.js 24 from `frontend/.nvmrc`):
   - `cd frontend && npm ci && npm run dev`
-  - Gates (CI runs the same; `npm run check` replaces this list with #42): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+  - Gate (CI runs the same command): `cd frontend && npm run check` runs lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
+  - The single steps are `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`; use them only to iterate. `npm run format:check` is separate and not part of the gate.
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 
 ## 6) API and DB Alignment Rules
