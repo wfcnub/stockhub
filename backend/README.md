@@ -67,7 +67,7 @@ scripts/local-pg.sh destroy        # delete everything
 
 `tests/test_divergence_*.py` and `tests/test_triangle_*.py` need no database. Golden tests use
 hand-built series (layout in `tests/detector_helpers.py`); Hypothesis property tests check the
-invariants in AGENTS.md section 7. Known bugs are strict xfails named after their issue (#50,
+invariants in AGENTS.md section 10. Known bugs are strict xfails named after their issue (#50,
 #51, #52): fixing one makes its test pass, which fails the run until the marker is removed.
 `HYPOTHESIS_PROFILE=explore` runs 1000 random examples per property (about 40 s) instead of 40
 derandomized ones. A failing property prints the shrunk counterexample; paste it into a golden
