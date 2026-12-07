@@ -1,0 +1,72 @@
+import { expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+export type Theme = 'dark' | 'light';
+
+export interface AppPage {
+  name: string;
+  path: string;
+  /** Resolves when the page shows its data, not only its loading state. */
+  ready: (page: Page) => Promise<void>;
+}
+
+export const THEMES: Theme[] = ['dark', 'light'];
+
+export const VIEWPORTS = {
+  desktop: { width: 1440, height: 900 },
+  mobile: { width: 390, height: 844 },
+} as const;
+
+async function noSkeletons(page: Page) {
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+}
+
+export const PAGES: AppPage[] = [
+  {
+    name: 'home',
+    path: '/',
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { name: 'Charts and signal screens for Indonesian stocks' }),
+      ).toBeVisible();
+      await expect(page.getByText('Jakarta Composite Index').first()).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
+    name: 'tickers',
+    path: '/tickers',
+    ready: async (page) => {
+      await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+      await expect(page.getByText('15 symbols')).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
+    name: 'ticker',
+    path: '/tickers/BBCA',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'BBCA', exact: true }).first()).toBeVisible();
+      await expect(page.getByText('Rp 1.120,00 T')).toBeVisible();
+      await expect(page.locator('canvas').first()).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
+    name: 'screener',
+    path: '/screener',
+    ready: async (page) => {
+      await expect(page.getByRole('tab', { name: 'Divergence', selected: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+];
+
+/** Opens a page in a theme (next-themes reads the stored choice) and waits for its data. */
+export async function openPage(page: Page, appPage: AppPage, theme: Theme) {
+  await page.addInitScript((value) => window.localStorage.setItem('stockhub-theme', value), theme);
+  await page.goto(appPage.path);
+  await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /(^|\s)dark(\s|$)/ : /^((?!dark).)*$/);
+  await appPage.ready(page);
+}
