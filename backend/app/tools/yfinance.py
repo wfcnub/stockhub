@@ -5,6 +5,7 @@ Yahoo Finance tools for downloading stock data
 import logging
 import os
 import threading
+import time
 from datetime import datetime
 from typing import Any, Optional
 
@@ -44,6 +45,30 @@ def configure_cache(cache_dir: Optional[str] = None) -> str:
         yf.set_tz_cache_location(path)  # public API; sets the tz, cookie and ISIN caches
         _cache_dir = path
         return path
+
+
+# yfinance keeps ONE process-wide HTTP session, cookie and crumb (its YfData singleton). Passing
+# a new session to every Ticker swaps that session under the other threads while the crumb stays
+# tied to the old session's cookies, which Yahoo answers with 401 "Invalid Crumb". So the whole
+# process shares one session, created lazily and under a lock (the sync runs 4 worker threads).
+_session_lock = threading.Lock()
+_session: Optional[requests.Session] = None
+
+
+def get_session() -> requests.Session:
+    """The process-wide Yahoo HTTP session (created on first use, safe to call from any thread)."""
+    global _session
+    with _session_lock:
+        if _session is None:
+            _session = requests.Session(impersonate="chrome123")
+        return _session
+
+
+def _reset_session() -> None:
+    """Drop the shared session (tests only)."""
+    global _session
+    with _session_lock:
+        _session = None
 
 
 def _parse_history_datetime(value: str | datetime | None, fallback: datetime) -> datetime:
@@ -86,8 +111,7 @@ def download_stock_data(
                       symbol (yfinance then logs "possibly delisted" instead of raising).
     """
     configure_cache()
-    session = requests.Session(impersonate="chrome123")
-    ticker = yf.Ticker(_full_symbol(symbol, suffix), session=session)
+    ticker = yf.Ticker(_full_symbol(symbol, suffix), session=get_session())
 
     start = _parse_history_datetime(start_date, datetime.strptime("2021-01-01", "%Y-%m-%d"))
     end = _parse_history_datetime(end_date, datetime.now())
@@ -108,14 +132,50 @@ def download_stock_data(
     return data
 
 
+# One retry after a short pause when Yahoo returns no company name (a transient crumb or
+# rate-limit answer looks exactly like an unknown symbol). Symbols that stay empty are
+# remembered, so a symbol Yahoo really does not know costs one retry per process, not one per call.
+INFO_RETRY_PAUSE_SECONDS = 1.5
+_no_info_symbols: set[str] = set()
+_no_info_lock = threading.Lock()
+
+
+def _has_name(info: dict[str, Any]) -> bool:
+    return bool(info.get("longName") or info.get("shortName"))
+
+
+def _reset_info_memory() -> None:
+    """Forget which symbols had no company info (tests only)."""
+    with _no_info_lock:
+        _no_info_symbols.clear()
+
+
 def fetch_company_info(symbol: str, suffix: str = "") -> dict[str, Any]:
     """Return Yahoo's quote summary ("info") for a symbol.
 
     Used for the company profile (name, sector, industry) and the latest key metrics. Unknown
     symbols give a near-empty dict (yfinance swallows the 404 "Quote not found"); network errors
-    raise.
+    raise. When no name comes back the request is repeated once after INFO_RETRY_PAUSE_SECONDS,
+    unless this process already saw the symbol come back empty.
     """
     configure_cache()
-    session = requests.Session(impersonate="chrome123")
-    info = yf.Ticker(_full_symbol(symbol, suffix), session=session).info
-    return dict(info or {})
+    full_symbol = _full_symbol(symbol, suffix)
+    session = get_session()
+
+    def request() -> dict[str, Any]:
+        return dict(yf.Ticker(full_symbol, session=session).info or {})
+
+    info = request()
+    if _has_name(info):
+        return info
+
+    with _no_info_lock:
+        known_empty = full_symbol in _no_info_symbols
+    if not known_empty:
+        time.sleep(INFO_RETRY_PAUSE_SECONDS)
+        info = request()
+        if _has_name(info):
+            return info
+    with _no_info_lock:
+        _no_info_symbols.add(full_symbol)
+    return info
