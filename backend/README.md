@@ -68,6 +68,17 @@ scripts/local-pg.sh destroy        # delete everything
 `CORS_ORIGINS` accepts either a comma-separated list (`http://a,http://b`) or a JSON list.
 Unknown keys in `.env` (for example `ACTIVE_EXCHANGES`, written by `start.sh`) are ignored.
 
+Sync-related:
+
+- `SYNC_COMPANY_INFO` (default `true`): after a ticker's prices, refresh its name, sector,
+  industry and today's `key_metrics` row from Yahoo Finance. One extra request per ticker with
+  new bars; a failure is logged and never fails the ticker.
+- `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`): where yfinance keeps its timezone and cookie
+  caches. Its own default (`~/.cache`, i.e. `/app/.cache` in the image) is read-only for the
+  runtime user 10001; `/tmp` is a tmpfs in `docker-compose.prod.yml`, so the cache is per run.
+- A ticker the source has no data for on its first sync or a `--full` run fails with
+  `NoPriceDataError` in `sync_status.error_message` and counts in `failed_tickers` (exit code 2).
+
 ## Indicators
 
 `indicators/` follows the canonical definitions and is checked three ways in
