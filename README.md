@@ -1,11 +1,11 @@
-# StockHub (v1.1.0)
+# StockHub
 
 StockHub is a stock analysis platform with historical price data, technical indicators, sync orchestration, divergence screening, and triangle pattern screening. It currently supports Jakarta Composite Index (IDX) and is designed to be extended to additional indexes/exchanges.
 
 ## Tech Stack
 
 - **Backend**: FastAPI (Python 3.14, managed with uv)
-- **Frontend**: Next.js 14 (TypeScript)
+- **Frontend**: Next.js 16, React 19, TypeScript, Tailwind CSS 4 + shadcn/ui
 - **Database**: PostgreSQL 18 (schema managed with Alembic)
 - **Charts**: Lightweight Charts
 - **Data Source**: Yahoo Finance (`yfinance`)
@@ -33,8 +33,8 @@ stockhub/
 │   │   ├── lib/               # API client
 │   │   └── types/             # TypeScript contract types
 │   └── package.json
-├── API_CONTRACT.md            # API contract v1.1.0
-├── DB_DESIGN.md               # Database design v1.1.0
+├── API_CONTRACT.md            # API contract (source of truth)
+├── DB_DESIGN.md               # Database design (source of truth)
 ├── AGENTS.md                  # Agent workflow and guardrails
 ├── start.sh                   # Quick start script (all services)
 ├── stop.sh                    # Stop local services
@@ -44,7 +44,7 @@ stockhub/
 ## Prerequisites
 
 - **uv** - [Install uv](https://docs.astral.sh/uv/getting-started/installation/) (it installs Python 3.14 if needed)
-- **Node.js 18+** - [Download Node.js](https://nodejs.org/)
+- **Node.js 24** (see `frontend/.nvmrc`) - [Download Node.js](https://nodejs.org/)
 - **Docker** (optional, PostgreSQL local dev) - [Download Docker](https://www.docker.com/)
 
 ## Quick Start
@@ -95,36 +95,9 @@ npm run dev
 
 Access the app at `http://localhost:3000`.
 
-## API Endpoints (v1.1.0)
+## API Endpoints
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/v1/stats` | GET | Platform statistics for the hero section |
-| `/api/v1/screener` | GET | Generic screener filters and preset-based screeners |
-| `/api/v1/indexes` | GET, POST | List/create indexes |
-| `/api/v1/indexes/{index_id}` | GET, PATCH, DELETE | Get/update/delete index |
-| `/api/v1/tickers` | GET | Ticker discovery with filters, sorting, pagination |
-| `/api/v1/tickers/{symbol}` | GET | Ticker profile + latest key metrics |
-| `/api/v1/tickers/{symbol}/chart` | GET | Unified price + indicators time-series |
-| `/api/v1/prices/{symbol}` | GET | Raw price history by date range |
-| `/api/v1/prices/{symbol}/latest` | GET | Latest price snapshot |
-| `/api/v1/indicators/{ticker_symbol}` | GET | Indicator history for a ticker |
-| `/api/v1/indicators/{ticker_symbol}/latest` | GET | Latest available indicator set |
-| `/api/v1/indicators/available-types` | GET | Available indicator metadata |
-| `/api/v1/charts/{ticker_symbol}/divergences` | GET | Ticker-level divergence events |
-| `/api/v1/screener/divergences` | GET | Market-level divergence screener |
-| `/api/v1/charts/{ticker_symbol}/triangles` | GET | Ticker-level triangle pattern events |
-| `/api/v1/screener/triangles` | GET | Market-level triangle pattern screener |
-| `/api/v1/sync/start` | POST | Start background sync job |
-| `/api/v1/sync/progress` | GET | Poll sync progress |
-| `/api/v1/sync/stop` | POST | Stop active sync job |
-| `/api/v1/sync/init-index` | POST | Initialize an index record |
-| `/api/v1/sync/discover/{index_code}` | POST | Sync ticker constituents only |
-| `/api/v1/sync/status/{symbol}` | GET | Per-ticker last sync status |
-| `/health` | GET | Health check |
-| `/` | GET | API metadata |
-
-See [API_CONTRACT.md](./API_CONTRACT.md) for full request/response details.
+All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/response shapes and errors live only in [API_CONTRACT.md](./API_CONTRACT.md); CI checks that it matches the app's routes.
 
 ## Frontend Pages
 
@@ -195,16 +168,9 @@ ACTIVE_EXCHANGES=IDX
 NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
 ```
 
-## Database Schema (v1.1.0)
+## Database Schema
 
-See [DB_DESIGN.md](./DB_DESIGN.md) for the complete schema:
-- `indexes`
-- `tickers`
-- `prices`
-- `key_metrics`
-- `technical_indicators`
-- `sync_status`
-- `sync_jobs`
+Tables, columns, constraints and the SQL schema live only in [DB_DESIGN.md](./DB_DESIGN.md); CI checks that it matches the SQLAlchemy models.
 
 ## Extending to Other Markets
 
