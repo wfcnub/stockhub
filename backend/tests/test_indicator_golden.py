@@ -1,7 +1,7 @@
 """Golden-vector tests for backend/indicators.
 
 Three independent checks per indicator:
-1. against TA-Lib 0.8.3 outputs committed in tests/fixtures/indicator_golden.json
+1. against TA-Lib 0.8.4 outputs committed in tests/fixtures/indicator_golden.json
    (regenerate with `uv run python -m tests.fixtures.generate_indicator_golden`);
 2. against the plain-Python reference in tests/reference/indicators_stdlib.py;
 3. against small hand-computed vectors (exact fractions, derivation in comments).
