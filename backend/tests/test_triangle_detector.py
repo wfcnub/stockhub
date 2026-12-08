@@ -183,11 +183,13 @@ def test_count_breakout_closes_walks_back_from_the_last_bar() -> None:
     ("upper_pct", "lower_pct", "expected"),
     [
         (0.0, 0.05, TRIANGLE_TYPE_ASCENDING),
-        (0.02, 0.05, TRIANGLE_TYPE_ASCENDING),  # |slope| == flat_eps still counts as flat
+        (DEFAULT_FLAT_EPS_PCT, 0.05, TRIANGLE_TYPE_ASCENDING),  # |slope| == flat_eps is flat
         (-0.05, 0.0, TRIANGLE_TYPE_DESCENDING),
-        (-0.05, -0.02, TRIANGLE_TYPE_DESCENDING),
+        (-0.05, -DEFAULT_FLAT_EPS_PCT, TRIANGLE_TYPE_DESCENDING),
         (-0.05, 0.05, TRIANGLE_TYPE_SYMMETRICAL),
+        (-DEFAULT_TREND_MIN_PCT, 0.05, TRIANGLE_TYPE_SYMMETRICAL),
         (-0.0201, 0.05, TRIANGLE_TYPE_SYMMETRICAL),
+        (0.018, 0.05, None),  # between flat_eps and trend_min: neither flat nor trending
         (0.05, 0.05, None),  # both rising
         (-0.05, -0.05, None),  # both falling
         (0.0, 0.0, None),  # both flat
@@ -230,24 +232,13 @@ def test_confidence_score_orders_potential_below_single_below_double_breakout() 
 # ------------------------------------------------------- known findings (strict xfail)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#52 default thresholds overlap: flat_eps_pct == trend_min_pct, so a slope of "
-    "exactly -0.02% is both flat and falling and branch order decides the type. Fix by making "
-    "the two ranges disjoint (and update this test to the chosen rule).",
-)
-def test_known_flat_and_falling_ranges_do_not_overlap() -> None:
+def test_flat_and_falling_ranges_do_not_overlap() -> None:
     assert DEFAULT_FLAT_EPS_PCT < DEFAULT_TREND_MIN_PCT
     c = TriangleConfig()
     assert c.flat_eps_pct < c.trend_min_pct
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#52 upper slope exactly at the falling threshold is classified as flat "
-    "(ascending) because the flat branch is checked first",
-)
-def test_known_slope_exactly_at_the_falling_threshold_is_falling() -> None:
+def test_slope_exactly_at_the_falling_threshold_is_falling() -> None:
     d = triangle_detector(triangle_bars())
     average_close = 1000.0
     upper = FittedLine(-DEFAULT_TREND_MIN_PCT * average_close / 100, 0.0, 2, 0, 0.0, 0, 0.0)
