@@ -57,7 +57,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
   - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number and date formats). New logic of that kind goes there first.
-- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
+- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`; `deploy/POSTGRES_UPGRADE.md` holds the major PostgreSQL upgrade runbook, and major `postgres` bumps are ignored in `.github/dependabot.yml` until scheduled); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
 - Root: `start.sh` / `stop.sh` (one-command local stack), `docker-compose.yml` (dev), `docker-compose.prod.yml` (guest).
