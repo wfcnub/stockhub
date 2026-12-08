@@ -2895,6 +2895,8 @@
             "name": "index_id",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Index Id",
               "type": "integer"
             }
@@ -2959,6 +2961,8 @@
             "name": "index_id",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Index Id",
               "type": "integer"
             }
@@ -3011,6 +3015,8 @@
             "name": "index_id",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Index Id",
               "type": "integer"
             }
@@ -3120,6 +3126,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -3138,6 +3145,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 2147483647,
+                  "minimum": 1,
                   "type": "integer"
                 },
                 {
@@ -3155,6 +3164,7 @@
             "schema": {
               "default": 100,
               "maximum": 500,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -3406,9 +3416,17 @@
             "name": "preset",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Preset name: bullish_divergence",
-              "title": "Preset",
-              "type": "string"
+              "title": "Preset"
             }
           },
           {
@@ -3417,9 +3435,16 @@
             "name": "min_price",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Minimum latest price",
-              "title": "Min Price",
-              "type": "number"
+              "title": "Min Price"
             }
           },
           {
@@ -3428,9 +3453,16 @@
             "name": "max_price",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Maximum latest price",
-              "title": "Max Price",
-              "type": "number"
+              "title": "Max Price"
             }
           },
           {
@@ -3439,9 +3471,18 @@
             "name": "min_volume",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Minimum average volume",
-              "title": "Min Volume",
-              "type": "integer"
+              "title": "Min Volume"
             }
           },
           {
@@ -3450,9 +3491,17 @@
             "name": "sector",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Filter by sector",
-              "title": "Sector",
-              "type": "string"
+              "title": "Sector"
             }
           },
           {
@@ -3461,9 +3510,16 @@
             "name": "min_pe",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Minimum P/E ratio",
-              "title": "Min Pe",
-              "type": "number"
+              "title": "Min Pe"
             }
           },
           {
@@ -3472,9 +3528,16 @@
             "name": "max_pe",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Maximum P/E ratio",
-              "title": "Max Pe",
-              "type": "number"
+              "title": "Max Pe"
             }
           },
           {
@@ -3483,9 +3546,16 @@
             "name": "min_market_cap",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Minimum market cap",
-              "title": "Min Market Cap",
-              "type": "number"
+              "title": "Min Market Cap"
             }
           },
           {
@@ -3494,9 +3564,16 @@
             "name": "max_market_cap",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Maximum market cap",
-              "title": "Max Market Cap",
-              "type": "number"
+              "title": "Max Market Cap"
             }
           },
           {
@@ -3743,6 +3820,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4006,6 +4084,7 @@
             "required": true,
             "schema": {
               "description": "Index code (e.g., JCI)",
+              "pattern": "^[^\\x00]*$",
               "title": "Code",
               "type": "string"
             }
@@ -4017,6 +4096,7 @@
             "required": true,
             "schema": {
               "description": "Index name",
+              "pattern": "^[^\\x00]*$",
               "title": "Name",
               "type": "string"
             }
@@ -4029,6 +4109,7 @@
             "schema": {
               "default": "",
               "description": "Yahoo Finance suffix (e.g., .JK for IDX)",
+              "pattern": "^[^\\x00]*$",
               "title": "Yfinance Suffix",
               "type": "string"
             }
@@ -4086,6 +4167,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4161,6 +4243,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4223,6 +4306,7 @@
             "required": true,
             "schema": {
               "description": "Index code to sync (e.g., JCI)",
+              "pattern": "^[^\\x00]*$",
               "title": "Index Code",
               "type": "string"
             }
@@ -4235,6 +4319,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4382,6 +4467,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4445,6 +4531,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4463,6 +4550,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4481,6 +4569,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "pattern": "^[^\\x00]*$",
                   "type": "string"
                 },
                 {
@@ -4509,6 +4598,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -4522,6 +4612,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -4541,6 +4632,7 @@
             "schema": {
               "default": "symbol",
               "description": "Sort field: symbol or name",
+              "pattern": "^[^\\x00]*$",
               "title": "Sort By",
               "type": "string"
             }
@@ -4553,6 +4645,7 @@
             "schema": {
               "default": "asc",
               "description": "Sort order: asc or desc",
+              "pattern": "^[^\\x00]*$",
               "title": "Sort Order",
               "type": "string"
             }
@@ -4673,6 +4766,7 @@
             "schema": {
               "default": "ALL",
               "description": "Preset range: 1M, 3M, 6M, 1Y, 5Y, ALL",
+              "pattern": "^[^\\x00]*$",
               "title": "Range",
               "type": "string"
             }
@@ -4685,6 +4779,7 @@
             "schema": {
               "default": "10,15,20,50,100,200",
               "description": "Comma-separated MA periods",
+              "pattern": "^[^\\x00]*$",
               "title": "Ma Periods",
               "type": "string"
             }
@@ -4697,6 +4792,7 @@
             "schema": {
               "default": "sma",
               "description": "MACD moving-average mode: sma or ema",
+              "pattern": "^[^\\x00]*$",
               "title": "Macd Ma Type",
               "type": "string"
             }

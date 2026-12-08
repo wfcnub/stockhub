@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker
-from app.schemas.common import errors
+from app.schemas.common import INT32_MAX, NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.market import ChartResponse, TickerDetail, TickerListResponse
 
 router = APIRouter(prefix="/tickers", tags=["tickers"])
@@ -15,14 +15,18 @@ router = APIRouter(prefix="/tickers", tags=["tickers"])
 
 @router.get("/", response_model=TickerListResponse, responses=errors(400))
 def get_tickers(
-    search: Optional[str] = Query(None, description="Search by symbol or name"),
-    index: Optional[str] = Query(None, description="Filter by index code"),
-    sector: Optional[str] = Query(None, description="Filter by sector"),
+    search: Optional[str] = Query(
+        None, pattern=NO_NUL_PATTERN, description="Search by symbol or name"
+    ),
+    index: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by index code"),
+    sector: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by sector"),
     limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-    skip: Optional[int] = Query(None, ge=0, description="Alias for offset"),
-    sort_by: str = Query("symbol", description="Sort field: symbol or name"),
-    sort_order: str = Query("asc", description="Sort order: asc or desc"),
+    offset: int = Query(0, ge=0, le=INT32_MAX),
+    skip: Optional[int] = Query(None, ge=0, le=INT32_MAX, description="Alias for offset"),
+    sort_by: str = Query(
+        "symbol", pattern=NO_NUL_PATTERN, description="Sort field: symbol or name"
+    ),
+    sort_order: str = Query("asc", pattern=NO_NUL_PATTERN, description="Sort order: asc or desc"),
     db: Session = Depends(get_db),
 ):
     """
@@ -88,7 +92,7 @@ def get_tickers(
 
 
 @router.get("/{symbol}", response_model=TickerDetail, responses=errors(404))
-def get_ticker(symbol: str, db: Session = Depends(get_db)):
+def get_ticker(symbol: NoNulStr, db: Session = Depends(get_db)):
     """
     Get ticker details by symbol.
 
@@ -141,10 +145,16 @@ def get_ticker(symbol: str, db: Session = Depends(get_db)):
     response_model_exclude_unset=True,
 )
 def get_ticker_chart(
-    symbol: str,
-    range: str = Query("ALL", description="Preset range: 1M, 3M, 6M, 1Y, 5Y, ALL"),
-    ma_periods: str = Query("10,15,20,50,100,200", description="Comma-separated MA periods"),
-    macd_ma_type: str = Query("sma", description="MACD moving-average mode: sma or ema"),
+    symbol: NoNulStr,
+    range: str = Query(
+        "ALL", pattern=NO_NUL_PATTERN, description="Preset range: 1M, 3M, 6M, 1Y, 5Y, ALL"
+    ),
+    ma_periods: str = Query(
+        "10,15,20,50,100,200", pattern=NO_NUL_PATTERN, description="Comma-separated MA periods"
+    ),
+    macd_ma_type: str = Query(
+        "sma", pattern=NO_NUL_PATTERN, description="MACD moving-average mode: sma or ema"
+    ),
     db: Session = Depends(get_db),
 ):
     """

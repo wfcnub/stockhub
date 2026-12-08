@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.indicator import TechnicalIndicator
 from app.models.ticker import Ticker
-from app.schemas.common import NotFoundBody
+from app.schemas.common import INT32_MAX, NO_NUL_PATTERN, NoNulStr, NotFoundBody
 from app.schemas.market import (
     AvailableIndicatorTypesResponse,
     IndicatorsResponse,
@@ -61,14 +61,19 @@ def get_available_indicator_types():
     response_model_exclude_unset=True,
 )
 def get_indicators(
-    ticker_symbol: str,
+    ticker_symbol: NoNulStr,
     indicator_type: Optional[str] = Query(
-        None, description="Filter by indicator type: sma, ema, macd, macd_sma, macd_ema, rsi, vwap"
+        None,
+        pattern=NO_NUL_PATTERN,
+        description="Filter by indicator type: sma, ema, macd, macd_sma, macd_ema, rsi, vwap",
     ),
     window_period: Optional[int] = Query(
-        None, description="Filter by window period (e.g., 14 for RSI, 20 for SMA)"
+        None,
+        ge=1,
+        le=INT32_MAX,
+        description="Filter by window period (e.g., 14 for RSI, 20 for SMA)",
     ),
-    limit: int = Query(100, le=500),
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
     """
@@ -118,7 +123,7 @@ def get_indicators(
     response_model=LatestIndicatorsResponse | NotFoundBody,
     response_model_exclude_unset=True,
 )
-def get_latest_indicators(ticker_symbol: str, db: Session = Depends(get_db)):
+def get_latest_indicators(ticker_symbol: NoNulStr, db: Session = Depends(get_db)):
     """
     Get the most recent indicator values for a ticker.
     Returns the latest computed values for all indicator types.

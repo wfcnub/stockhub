@@ -1,6 +1,19 @@
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+INT32_MAX = 2_147_483_647
+INT64_MAX = 9_223_372_036_854_775_807
+NO_NUL_PATTERN = r"^[^\x00]*$"
+
+
+def _reject_nul(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("NUL bytes are not allowed")
+    return value
+
+
+NoNulStr = Annotated[str, AfterValidator(_reject_nul)]
 
 
 class ErrorDetail(BaseModel):

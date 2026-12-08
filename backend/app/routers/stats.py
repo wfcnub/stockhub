@@ -1,9 +1,12 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import DailyPrice, Index, KeyMetric, Ticker
+from app.schemas.common import INT64_MAX, NO_NUL_PATTERN
 from app.schemas.market import (
     ScreenerPresetResponse,
     ScreenerResponse,
@@ -66,15 +69,19 @@ def get_platform_stats(db: Session = Depends(get_db)):
     response_model_exclude_unset=True,
 )
 def stock_screener(
-    preset: str = Query(None, description="Preset name: bullish_divergence"),
-    min_price: float = Query(None, description="Minimum latest price"),
-    max_price: float = Query(None, description="Maximum latest price"),
-    min_volume: int = Query(None, description="Minimum average volume"),
-    sector: str = Query(None, description="Filter by sector"),
-    min_pe: float = Query(None, description="Minimum P/E ratio"),
-    max_pe: float = Query(None, description="Maximum P/E ratio"),
-    min_market_cap: float = Query(None, description="Minimum market cap"),
-    max_market_cap: float = Query(None, description="Maximum market cap"),
+    preset: Optional[str] = Query(
+        None, pattern=NO_NUL_PATTERN, description="Preset name: bullish_divergence"
+    ),
+    min_price: Optional[float] = Query(None, description="Minimum latest price"),
+    max_price: Optional[float] = Query(None, description="Maximum latest price"),
+    min_volume: Optional[int] = Query(
+        None, ge=0, le=INT64_MAX, description="Minimum average volume"
+    ),
+    sector: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by sector"),
+    min_pe: Optional[float] = Query(None, description="Minimum P/E ratio"),
+    max_pe: Optional[float] = Query(None, description="Maximum P/E ratio"),
+    min_market_cap: Optional[float] = Query(None, description="Minimum market cap"),
+    max_market_cap: Optional[float] = Query(None, description="Maximum market cap"),
     limit: int = Query(50, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
