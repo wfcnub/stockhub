@@ -75,7 +75,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
 8. **Review and merge** (lead). Required checks are `ci-ok` (aggregates every CI job; add new CI jobs to its `needs`) plus the Security workflow's "Secret scan (gitleaks)" and "Vulnerability and misconfiguration scan (trivy)". Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
 9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
-10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green.
+10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green. `.github/workflows/release.yml` injects `APP_VERSION` (`X.Y.Z` on `vX.Y.Z` tags, `sha-<short>` on `master`) into the backend image and fails before pushing if the built backend reports a different version.
 
 ## 5) Runtime and Commands
 
@@ -105,7 +105,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - API types: `src/types/api.gen.ts` is generated from `backend/openapi.json` (`openapi-typescript`). After a backend API change run `cd backend && uv run python scripts/export_openapi.py`, then `cd frontend && npm run types:gen`, and commit both. `npm run types:check` fails when the committed file differs from the schema; it is the first step of `npm run check`, so the frontend CI job runs it. `src/types/index.ts` aliases the generated response types under the names components import (query-parameter types and option lists stay hand-written); `src/lib/api.ts` uses them. Chart rows carry dynamic `ma_<period>` keys (index signature), and the indicator routes answer 200 with data or `{ error }` (`IndicatorsResult`).
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
-- Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
+- Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, `GET /` version, the frontend and the `/api` proxy.
 - Required checks: branch protection lists only `ci-ok` (job in `.github/workflows/ci.yml`, passes when every job in its `needs` list succeeded) plus the Security workflow jobs. A new required CI job must be added to `ci-ok`'s `needs` in the same PR.
 
 ## 6) API and DB Alignment Rules

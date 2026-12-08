@@ -49,7 +49,7 @@ step() { echo; echo "== $*"; }
 
 if [[ -z "${SMOKE_SKIP_BUILD:-}" ]]; then
   step "build images"
-  docker build -t "ghcr.io/wfcnub/stockhub-backend:$TAG" "$ROOT/backend"
+  docker build --build-arg "APP_VERSION=$TAG" -t "ghcr.io/wfcnub/stockhub-backend:$TAG" "$ROOT/backend"
   docker build -t "ghcr.io/wfcnub/stockhub-frontend:$TAG" "$ROOT/frontend"
 fi
 
@@ -69,6 +69,9 @@ compose up -d --wait
 
 step "backend /health from inside the network"
 compose exec -T backend python -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5); print(r.status, r.read().decode()); raise SystemExit(0 if r.status == 200 else 1)"
+
+step "backend / reports the build version"
+compose exec -T -e EXPECTED_TAG="$TAG" -e SKIP_BUILD="${SMOKE_SKIP_BUILD:-}" backend python -c "import json, os, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5); body = json.loads(r.read().decode()); print(r.status, body); assert r.status == 200 and body.get('message') == 'StockHub API'; expected = os.environ['EXPECTED_TAG']; assert os.environ['SKIP_BUILD'] or body.get('version') == expected, f'expected {expected!r}, got {body!r}'"
 
 step "frontend /"
 code="$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-connrefused --retry-delay 2 "$FRONTEND_URL/")"

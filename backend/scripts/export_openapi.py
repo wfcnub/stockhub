@@ -18,6 +18,8 @@ SNAPSHOT = BACKEND_DIR / "openapi.json"
 
 # Importing the app builds engines lazily; no database is contacted.
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://stockhub:unused@127.0.0.1:1/stockhub")
+# Keep the committed snapshot deterministic even if APP_VERSION is exported in the shell.
+os.environ.pop("APP_VERSION", None)
 sys.path.insert(0, str(BACKEND_DIR))
 
 

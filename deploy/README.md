@@ -8,7 +8,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 ## Release flow
 1. PRs run CI (`.github/workflows/ci.yml`, `security.yml`) against `master`.
 2. A merge to `master` publishes `ghcr.io/wfcnub/stockhub-{backend,frontend}:sha-<short>` and `edge`. These are **not deployed**.
-3. Tagging `vX.Y.Z` on `master` publishes `X.Y.Z`, `X.Y` after a Trivy scan. The timer deploys the highest `vX.Y.Z` tag.
+3. Tagging `vX.Y.Z` on `master` publishes `X.Y.Z`, `X.Y` after a Trivy scan. The timer deploys the highest `vX.Y.Z` tag. `.github/workflows/release.yml` bakes `APP_VERSION` (`X.Y.Z` on tags, `sha-<short>` on `master`) into the backend image and fails before pushing if the backend reports a different version.
 4. Hold or roll back by hand: put a tag (for example `v1.2.0`) in `/opt/stockhub/pin`; remove the file to follow releases again.
 
 ## Layout on the guest (`/opt/stockhub`, owned by the `stockhub` user, mode 750)
