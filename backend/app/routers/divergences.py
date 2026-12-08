@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import Ticker
-from app.schemas.common import errors
+from app.schemas.common import NoNulStr, errors
 from app.schemas.signals import DivergenceScreenerResponse, TickerDivergencesResponse
 from app.services.divergence_detector import (
     DEFAULT_CONFIRMED_RIGHT_MAX,
@@ -57,7 +57,7 @@ def _build_divergence_config(
     responses=errors(400, 404),
 )
 def get_ticker_divergences(
-    ticker_symbol: str,
+    ticker_symbol: NoNulStr,
     pivot_left_window: int = Query(
         5,
         ge=1,
