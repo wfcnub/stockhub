@@ -71,7 +71,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
    Read code from `origin/master` or your worktree, never from an old checkout. Branch names: `feat/`, `fix/`, `docs/`, `ci/`, `chore/`, `test/`, `refactor/`.
 4. **Implement** with the change checklist (section 7) in mind.
 5. **Gates.** Run the gate script of every area you touched (section 5) and the docs check. CI runs the same commands.
-6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest.
+6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest. Dependabot PRs skip the box rules (they have no template body) but still get a lead review.
 7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
 8. **Review and merge** (lead). Required checks are `ci-ok` (aggregates every CI job; add new CI jobs to its `needs`) plus the Security workflow's "Secret scan (gitleaks)" and "Vulnerability and misconfiguration scan (trivy)". Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
 9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
@@ -199,10 +199,9 @@ Run every model: `cd backend && uv run python ../scripts/check_fv_manifest.py --
 
 Known findings (milestone M1; fix only in the assigned issue, pin with strict xfail until then):
 
-- #52 `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling.
 - #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
 
-These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
+#54 is pinned by `KNOWN_FAILURES` in `backend/tests/test_schemathesis_api.py`. Pin a new finding with `pytest.mark.xfail(strict=True, reason="#<issue>")`: when the fix lands, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
 - A confirmed regular divergence uses `p1.low` as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This matches the API contract, so it is pinned as behaviour, not a bug; whether it is the intended rule is a product question.
 
 ## 11) Agent Knowledge Hygiene

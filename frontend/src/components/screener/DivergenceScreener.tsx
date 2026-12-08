@@ -22,6 +22,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { formatDecimal, formatPrice } from '@/lib/format';
 import {
+  MAX_PIVOT_LEFT_WINDOW,
+  MAX_RIGHT_WINDOW,
+  MIN_CONFIRMED_RIGHT,
+  MIN_PIVOT_LEFT_WINDOW,
   formatTimestamp,
   normalizeGrade,
   toGradeFilter,
@@ -262,24 +266,24 @@ export function DivergenceScreener({
             <NumberField
               id="pivotLeftWindow"
               label="Pivot left"
-              min={1}
-              max={20}
+              min={MIN_PIVOT_LEFT_WINDOW}
+              max={MAX_PIVOT_LEFT_WINDOW}
               value={pivotLeftWindow}
               onChange={onPivotLeftWindowChange}
             />
             <NumberField
               id="confirmedRightMin"
               label="Confirmed min"
-              min={0}
-              max={10}
+              min={MIN_CONFIRMED_RIGHT}
+              max={Math.min(MAX_RIGHT_WINDOW, pivotLeftWindow - 1)}
               value={confirmedRightMin}
               onChange={onConfirmedRightMinChange}
             />
             <NumberField
               id="confirmedRightMax"
               label="Confirmed max"
-              min={0}
-              max={10}
+              min={MIN_CONFIRMED_RIGHT}
+              max={Math.min(MAX_RIGHT_WINDOW, pivotLeftWindow - 1)}
               value={confirmedRightMax}
               onChange={onConfirmedRightMaxChange}
             />
@@ -287,7 +291,7 @@ export function DivergenceScreener({
               id="aggressiveRightMin"
               label="Aggressive min"
               min={0}
-              max={10}
+              max={Math.min(MAX_RIGHT_WINDOW, pivotLeftWindow - 2)}
               value={aggressiveRightMin}
               onChange={onAggressiveRightMinChange}
             />
@@ -295,7 +299,7 @@ export function DivergenceScreener({
               id="aggressiveRightMax"
               label="Aggressive max"
               min={0}
-              max={10}
+              max={Math.min(MAX_RIGHT_WINDOW, pivotLeftWindow - 2)}
               value={aggressiveRightMax}
               onChange={onAggressiveRightMaxChange}
             />

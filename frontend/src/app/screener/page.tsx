@@ -40,8 +40,11 @@ import {
   summarizeDivergences,
   summarizeTriangles,
   triangleTickerHref,
+  updateDivergenceWindow,
 } from '@/lib/screenerLogic';
 import type {
+  DivergenceSettings,
+  DivergenceWindowField,
   GradeFilter,
   ScreenerMode,
   SignalFilter,
@@ -74,12 +77,19 @@ function ScreenerContent() {
   const [page, setPage] = useState(initial.page);
 
   const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
-  const [pivotLeftWindow, setPivotLeftWindow] = useState(initial.divergence.pivotLeft);
-  const [confirmedRightMin, setConfirmedRightMin] = useState(initial.divergence.confirmedMin);
-  const [confirmedRightMax, setConfirmedRightMax] = useState(initial.divergence.confirmedMax);
-  const [aggressiveRightMin, setAggressiveRightMin] = useState(initial.divergence.aggressiveMin);
-  const [aggressiveRightMax, setAggressiveRightMax] = useState(initial.divergence.aggressiveMax);
-  const [includeInvalidated, setIncludeInvalidated] = useState(initial.divergence.includeInvalidated);
+  const [divergenceSettings, setDivergenceSettings] = useState<DivergenceSettings>(initial.divergence);
+  const {
+    pivotLeft: pivotLeftWindow,
+    confirmedMin: confirmedRightMin,
+    confirmedMax: confirmedRightMax,
+    aggressiveMin: aggressiveRightMin,
+    aggressiveMax: aggressiveRightMax,
+    includeInvalidated,
+  } = divergenceSettings;
+
+  const handleDivergenceWindowChange = useCallback((field: DivergenceWindowField, value: number) => {
+    setDivergenceSettings((current) => updateDivergenceWindow(current, field, value));
+  }, []);
 
   const [triangleIncludePotential, setTriangleIncludePotential] = useState(initial.triangle.includePotential);
   const [triangleIncludeBreakouts, setTriangleIncludeBreakouts] = useState(initial.triangle.includeBreakouts);
@@ -297,11 +307,14 @@ function ScreenerContent() {
   };
 
   const handleResetDivergenceDefaults = () => {
-    setPivotLeftWindow(DEFAULT_PIVOT_LEFT_WINDOW);
-    setConfirmedRightMin(DEFAULT_CONFIRMED_RIGHT_MIN);
-    setConfirmedRightMax(DEFAULT_CONFIRMED_RIGHT_MAX);
-    setAggressiveRightMin(DEFAULT_AGGRESSIVE_RIGHT_MIN);
-    setAggressiveRightMax(DEFAULT_AGGRESSIVE_RIGHT_MAX);
+    setDivergenceSettings((current) => ({
+      ...current,
+      pivotLeft: DEFAULT_PIVOT_LEFT_WINDOW,
+      confirmedMin: DEFAULT_CONFIRMED_RIGHT_MIN,
+      confirmedMax: DEFAULT_CONFIRMED_RIGHT_MAX,
+      aggressiveMin: DEFAULT_AGGRESSIVE_RIGHT_MIN,
+      aggressiveMax: DEFAULT_AGGRESSIVE_RIGHT_MAX,
+    }));
   };
 
   const handleResetTriangleDefaults = () => {
@@ -372,19 +385,19 @@ function ScreenerContent() {
           onItemsPerPageChange={handleItemsPerPageChange}
           includeInvalidated={includeInvalidated}
           onIncludeInvalidatedChange={(checked) => {
-            setIncludeInvalidated(checked);
+            setDivergenceSettings((current) => ({ ...current, includeInvalidated: checked }));
             setPage(0);
           }}
           pivotLeftWindow={pivotLeftWindow}
-          onPivotLeftWindowChange={setPivotLeftWindow}
+          onPivotLeftWindowChange={(value) => handleDivergenceWindowChange('pivotLeft', value)}
           confirmedRightMin={confirmedRightMin}
-          onConfirmedRightMinChange={setConfirmedRightMin}
+          onConfirmedRightMinChange={(value) => handleDivergenceWindowChange('confirmedMin', value)}
           confirmedRightMax={confirmedRightMax}
-          onConfirmedRightMaxChange={setConfirmedRightMax}
+          onConfirmedRightMaxChange={(value) => handleDivergenceWindowChange('confirmedMax', value)}
           aggressiveRightMin={aggressiveRightMin}
-          onAggressiveRightMinChange={setAggressiveRightMin}
+          onAggressiveRightMinChange={(value) => handleDivergenceWindowChange('aggressiveMin', value)}
           aggressiveRightMax={aggressiveRightMax}
-          onAggressiveRightMaxChange={setAggressiveRightMax}
+          onAggressiveRightMaxChange={(value) => handleDivergenceWindowChange('aggressiveMax', value)}
           onReset={handleResetDivergenceDefaults}
           onApply={handleApply}
           getTickerHref={buildTriangleTickerHref}

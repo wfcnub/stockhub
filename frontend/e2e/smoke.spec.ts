@@ -78,6 +78,22 @@ test.describe('screener', () => {
     await expect(page.getByText('Bearish', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Bullish', { exact: true }).first()).toBeVisible();
   });
+
+  test('lowering pivot left to 3 caps confirmed max to 2 and still returns results', async ({ page, problems }) => {
+    await page.goto('/screener');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+
+    const pivotLeft = page.getByLabel('Pivot left');
+    const confirmedMax = page.getByLabel('Confirmed max');
+    await pivotLeft.fill('3');
+
+    await expect(confirmedMax).toHaveValue('2');
+    await expect(page).toHaveURL(/pivot_left=3/);
+    await expect(page).toHaveURL(/conf_max=2/);
+    await expect(page.getByText('Failed to load signals')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
 });
 
 test.describe('ticker chart', () => {
