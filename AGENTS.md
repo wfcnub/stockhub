@@ -176,12 +176,12 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ## 10) Formal Verification (FV)
 
-Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the sync lock and recovery model `fv/tla/sync/` (#38) reproduces the #53 race as an expected violation and passes for the designed fix. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the sync lock and recovery model `fv/tla/sync/` (#38) passes cleanly on the fixed protocol (#53 fixed). Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
 | 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
-| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC (`fv/tla/sync/`, run by CI job `fv`) | done; the #53 race is an expected violation |
+| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC (`fv/tla/sync/`, run by CI job `fv`) | done; all invariants pass (`fixed.cfg`) |
 | 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check, OpenAPI snapshot and Schemathesis run done |
 
 Invariants to keep true (the specs the FV checks encode):
@@ -200,7 +200,6 @@ Known findings (milestone M1; fix only in the assigned issue, pin with strict xf
 
 - #51 `divergence_detector.py`: default `confirmed_right_max == pivot_left_window`, so `right_count == 5` never reaches `confirmed`; `_detect_emerging_divergence_events` uses a fixed right count of `5` for historical pivots.
 - #52 `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling.
-- #53 `data_sync.py`: prices commit before indicators; `backend/app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
 - #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
 
 These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_divergence_detector.py` (#51) and `test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).

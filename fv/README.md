@@ -7,7 +7,7 @@ Each model, the Python code it models and how to run it are listed in `manifest.
 |---|---|---|---|
 | `bend/` divergence-pivots | Bend 2.0.40 (dependent types) | `DivergenceConfig`, `_find_pivot_candidates`, `_classify_pivots`, `_build_confirmed_event` in `backend/app/services/divergence_detector.py` | 7 laws in `bend/LAWS.bend`, proved in `bend/PROOF.bend` |
 | `tla/smoke/` CI smoke counter | TLA+ / TLC 1.7.4 | nothing (`covers = []`) | `TypeOK`; proves TLC works in CI |
-| `tla/sync/` sync lock and recovery | TLA+ / TLC 1.7.4 | `IndexLock`, `recover_stale_jobs`, `run_job`, `_fail_job` in `backend/app/sync/runner.py` | 4 laws in `tla/sync/SyncLock.tla`; 3 are violated by the current code (#53, expected), all hold for the fixed protocol |
+| `tla/sync/` sync lock and recovery | TLA+ / TLC 1.7.4 | `IndexLock`, `recover_stale_jobs`, `run_job`, `_fail_job` in `backend/app/sync/runner.py` | 4 laws in `tla/sync/SyncLock.tla`; all hold for the fixed protocol (#53 fixed) |
 
 ## Run
 
@@ -40,21 +40,11 @@ used by `_build_confirmed_event` (#50 fixed).
 ## Sync lock and recovery model (`tla/sync/`)
 
 `SyncLock.tla` models two workers and one `recover_stale_jobs` pass at statement granularity.
-`Protocol = "current"` is the code today; `Protocol = "fixed"` is the repair designed for #53 (recovery
-only reads the lock instead of taking it, the failing UPDATE is conditional on the status it read, and a
-worker re-reads its job after acquiring the lock). `tla/sync/run.sh` runs four TLC configs and succeeds
-only when all four outcomes are the expected ones, so CI is green while the violations stay visible in the log:
+`Protocol = "fixed"` models the production protocol (#53 fixed: recovery reads `pg_locks` instead
+of taking the lock, the failing UPDATE is conditional on the status it read, and a worker re-reads
+its job after acquiring the lock). `tla/sync/run.sh` runs `fixed.cfg` and succeeds only when TLC
+finds no error across all four laws (`MutualExclusion`, `RunningJobIsInProgress`, `NoSpuriousBusy`,
+`TerminalStable`).
 
-| Config | Law | Expected | Shortest counterexample (steps) |
-|---|---|---|---|
-| `current_spurious_busy.cfg` | `NoSpuriousBusy`: recovery's lock probe never makes a starting worker exit busy | violated | recovery loads a pending job and probes the lock; the worker acquires, is refused, fails its own job (5) |
-| `current_running_failed.cfg` | `RunningJobIsInProgress`: recovery never fails a job whose worker holds the lock and runs | violated | recovery loads a pending job, probes and releases; the worker acquires and starts; recovery commits `failed` over `in_progress` (8) |
-| `current_terminal_overwritten.cfg` | `TerminalStable`: a completed job never becomes failed | violated | as above, but the worker finishes first and recovery overwrites `completed` (9) |
-| `fixed.cfg` | all of the above and `MutualExclusion` | no error | |
-
-The step counts come from an independent breadth-first search of the same transitions; TLC is only
-run in CI (no Java on codenv), so the counterexamples in the CI log are authoritative.
+TLC is only run in CI (no Java on codenv).
 Not modelled: tickers, cancel, the pending grace period, repeated recovery passes.
-
-When #53 is fixed: change the code as the `fixed` protocol says, make `current_*.cfg` use it (or delete
-them and their lines in `run.sh`), update the table above and refresh the manifest hashes.
