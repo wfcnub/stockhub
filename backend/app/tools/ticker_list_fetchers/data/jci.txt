@@ -1,5 +1,5 @@
 # JCI constituents snapshot (all IDX-listed stocks), used only when the live idx.co.id scrape fails.
-# Source: https://www.idx.co.id/id/data-pasar/data-saham/daftar-saham/ , taken 2026-12-07, 943 codes.
+# Source: https://www.idx.co.id/id/data-pasar/data-saham/daftar-saham/ , taken 2026-12-07, 916 active codes (27 suspended/delisting-watch moved to jci_suspended.txt).
 # Refresh: open that page in a browser and replace the list (one code per line, sorted).
 AADI
 AALI
@@ -56,7 +56,6 @@ ARGO
 ARII
 ARKA
 ARKO
-ARMY
 ARNA
 ARTA
 ARTI
@@ -180,7 +179,6 @@ BSML
 BSSR
 BSWD
 BTEK
-BTEL
 BTON
 BTPN
 BTPS
@@ -203,7 +201,6 @@ CASA
 CASH
 CASS
 CBDK
-CBMF
 CBPE
 CBRE
 CBUT
@@ -232,7 +229,6 @@ COAL
 COCO
 COIN
 CPIN
-CPRI
 CPRO
 CRAB
 CRSN
@@ -307,7 +303,6 @@ ESIP
 ESSA
 ESTA
 ESTI
-ETWA
 EURO
 EXCL
 FAPA
@@ -328,7 +323,6 @@ FPNI
 FUJI
 FUTR
 FWCT
-GAMA
 GDST
 GDYR
 GEMA
@@ -374,13 +368,10 @@ HEXA
 HGII
 HILL
 HITS
-HKMU
 HMSP
 HOKI
-HOME
 HOMI
 HOPE
-HOTL
 HRME
 HRTA
 HRUM
@@ -397,7 +388,6 @@ IDPR
 IFII
 IFSH
 IGAR
-IIKP
 IKAI
 IKAN
 IKBI
@@ -456,7 +446,6 @@ JKON
 JMAS
 JPFA
 JRPT
-JSKY
 JSMR
 JSPT
 JTPE
@@ -468,7 +457,6 @@ KBAG
 KBLI
 KBLM
 KBLV
-KBRI
 KDSI
 KDTN
 KEEN
@@ -529,7 +517,6 @@ LSIP
 LTLS
 LUCK
 LUCY
-MAGP
 MAHA
 MAIN
 MANG
@@ -562,7 +549,6 @@ MEJA
 MENN
 MERI
 MERK
-META
 MFMI
 MGLV
 MGNA
@@ -636,12 +622,10 @@ NPGF
 NRCA
 NSSS
 NTBK
-NUSA
 NZIA
 OASA
 OBAT
 OBMD
-OCAP
 OILS
 OKAS
 OLIV
@@ -692,9 +676,7 @@ POLI
 POLL
 POLU
 POLY
-POOL
 PORT
-POSA
 POWR
 PPGL
 PPRE
@@ -723,7 +705,6 @@ PTSN
 PTSP
 PUDP
 PURA
-PURE
 PURI
 PWON
 PYFA
@@ -744,7 +725,6 @@ RELI
 RGAS
 RICY
 RIGS
-RIMO
 RISE
 RLCO
 RMKE
@@ -767,7 +747,6 @@ SBMA
 SCCO
 SCMA
 SCNP
-SCPI
 SDMU
 SDPC
 SDRA
@@ -780,7 +759,6 @@ SHIP
 SICO
 SIDO
 SILO
-SIMA
 SIMP
 SINI
 SIPD
@@ -802,7 +780,6 @@ SMLE
 SMMA
 SMMT
 SMRA
-SMRU
 SMSM
 SNLK
 SOCI
@@ -848,7 +825,6 @@ TBMS
 TCID
 TCPI
 TEBE
-TECH
 TFAS
 TFCO
 TGKA
@@ -873,11 +849,9 @@ TOTO
 TOWR
 TPIA
 TPMA
-TRAM
 TRGU
 TRIM
 TRIN
-TRIO
 TRIS
 TRJA
 TRON
@@ -932,7 +906,6 @@ WOMF
 WOOD
 WOWS
 WSBP
-WSKT
 WTON
 YELO
 YOII

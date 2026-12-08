@@ -25,7 +25,10 @@ from app.models.ticker import Ticker
 from app.services.company_info import parse_key_metrics, parse_profile
 from app.sync.market_time import drop_unfinished_bars, now_wib
 from app.tools.ticker_list_fetchers import get_ticker_list_fetcher
-from app.tools.ticker_list_fetchers.snapshot import load_snapshot_tickers
+from app.tools.ticker_list_fetchers.snapshot import (
+    load_snapshot_tickers,
+    load_suspended_tickers,
+)
 from app.tools.yfinance import download_stock_data, fetch_company_info
 from indicators.base import BaseIndicator, IndicatorResult
 from indicators.registry import IndicatorRegistry
@@ -121,6 +124,9 @@ class DataSyncService:
             remote_tickers = set(snapshot)
             source = "snapshot"
 
+        suspended_symbols = set(load_suspended_tickers(index.code))
+        remote_tickers -= suspended_symbols
+
         db_tickers = {
             t.symbol: t for t in self.db.query(Ticker).filter(Ticker.index_id == index.id).all()
         }
@@ -134,7 +140,8 @@ class DataSyncService:
             self.db.add(Ticker(symbol=symbol, index_id=index.id, is_active=True))
 
         deactivated_count = 0
-        for symbol in removed_symbols if source == "remote" else ():
+        to_deactivate = removed_symbols if source == "remote" else (db_symbols & suspended_symbols)
+        for symbol in to_deactivate:
             if db_tickers[symbol].is_active:
                 db_tickers[symbol].is_active = False
                 deactivated_count += 1
