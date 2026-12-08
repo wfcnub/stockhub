@@ -8,7 +8,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 ## Release flow
 1. PRs run CI (`.github/workflows/ci.yml`, `security.yml`) against `master`.
 2. A merge to `master` publishes `ghcr.io/wfcnub/stockhub-{backend,frontend}:sha-<short>` and `edge`. These are **not deployed**.
-3. Tagging `vX.Y.Z` on `master` publishes `X.Y.Z`, `X.Y` after a Trivy scan. The timer deploys the highest `vX.Y.Z` tag.
+3. Tagging `vX.Y.Z` on `master` publishes `X.Y.Z`, `X.Y` after a Trivy scan. The timer deploys the highest `vX.Y.Z` tag. `.github/workflows/release.yml` bakes `APP_VERSION` (`X.Y.Z` on tags, `sha-<short>` on `master`) into the backend image and fails before pushing if the backend reports a different version.
 4. Hold or roll back by hand: put a tag (for example `v1.2.0`) in `/opt/stockhub/pin`; remove the file to follow releases again.
 
 ## Layout on the guest (`/opt/stockhub`, owned by the `stockhub` user, mode 750)
@@ -73,7 +73,7 @@ Kanae does not change servers. A deploy-side change that needs the guest is requ
   2. Stop the API so nothing writes: `docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env stop backend frontend`.
   3. Load it: `gunzip -c <file> | docker compose -f docker-compose.prod.yml --env-file .env --env-file release.env exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`.
   4. Start the API and frontend again with `... start backend frontend` (same compose prefix as step 2), then check `/health` and the site. `deploy.sh` is not the way back: it exits early when the tag is already deployed. If the restored dump is older than the schema, run `... run --rm --no-deps backend alembic upgrade head` first.
-  A major PostgreSQL upgrade is dump and restore into a new `postgres:<major>` volume, never a data volume mounted on a different major.
+  A major PostgreSQL upgrade uses dump and restore into a new `/var/lib/postgresql/<major>/docker` cluster inside the volume, never a data cluster mounted on a different major. See `deploy/POSTGRES_UPGRADE.md` for the CT 202 cutover runbook, pre-conditions, rollback, and downtime budget.
 
 ## Not tested yet
 The images, compose files and scripts have not run on a real Docker host from codenv (it has no Docker). The deploy smoke job in CI (issue #47) is the first automatic test; the first deploy on the guest is the first real one.

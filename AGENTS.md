@@ -57,7 +57,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
   - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number and date formats). New logic of that kind goes there first.
-- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
+- `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`; `deploy/POSTGRES_UPGRADE.md` holds the major PostgreSQL upgrade runbook, and major `postgres` bumps are ignored in `.github/dependabot.yml` until scheduled); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
 - Root: `start.sh` / `stop.sh` (one-command local stack), `docker-compose.yml` (dev), `docker-compose.prod.yml` (guest).
@@ -75,7 +75,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
 8. **Review and merge** (lead). Required checks are `ci-ok` (aggregates every CI job; add new CI jobs to its `needs`) plus the Security workflow's "Secret scan (gitleaks)" and "Vulnerability and misconfiguration scan (trivy)". Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
 9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
-10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green.
+10. **Release.** A merge to `master` publishes `edge` images; only a `vX.Y.Z` tag on `master` is deployed (see `deploy/README.md`). The lead cuts tags once `master` CI and the release workflow are green. `.github/workflows/release.yml` injects `APP_VERSION` (`X.Y.Z` on `vX.Y.Z` tags, `sha-<short>` on `master`) into the backend image and fails before pushing if the built backend reports a different version.
 
 ## 5) Runtime and Commands
 
@@ -95,7 +95,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `cd backend && uv run python -m app.sync run --index JCI` (options: `--start-date`, `--workers`, `--skip-ticker-list`, `--full`)
   - `cd backend && uv run python -m app.sync recover` (mark jobs without a live worker as failed)
   - Exit codes: 0 completed or cancelled, 1 failed, 2 completed with some ticker failures, 3 another sync for the index is running.
-  - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds or reactivates only, never deactivates). Refresh the snapshot from the IDX page in a browser when listings change.
+  - Ticker list: scraped from idx.co.id; its bot protection blocks server IPs, so on failure the sync uses the bundled snapshot `backend/app/tools/ticker_list_fetchers/data/jci.txt` (adds or reactivates only, never deactivates unknown listings, except symbols explicitly listed in `backend/app/tools/ticker_list_fetchers/data/jci_suspended.txt` which are excluded and deactivated so long-suspended/delisted tickers do not fail every daily run). Refresh the snapshot from the IDX page in a browser when listings change.
 - Frontend (Node.js 24 from `frontend/.nvmrc`):
   - `cd frontend && npm ci && npm run dev`
   - Gate (CI runs the same command): `cd frontend && npm run check` runs the API types drift check (`types:check`), lint (0 warnings), typecheck, tests and the production build, in that order, and stops at the first failure. Run it before every frontend PR; set `NEXT_PUBLIC_API_URL=/api/v1` if you want the build to match CI. Tests ignore the shell's `NEXT_PUBLIC_*` and backend proxy variables (`frontend/vitest.config.mts`).
@@ -105,7 +105,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - API types: `src/types/api.gen.ts` is generated from `backend/openapi.json` (`openapi-typescript`). After a backend API change run `cd backend && uv run python scripts/export_openapi.py`, then `cd frontend && npm run types:gen`, and commit both. `npm run types:check` fails when the committed file differs from the schema; it is the first step of `npm run check`, so the frontend CI job runs it. `src/types/index.ts` aliases the generated response types under the names components import (query-parameter types and option lists stay hand-written); `src/lib/api.ts` uses them. Chart rows carry dynamic `ma_<period>` keys (index signature), and the indicator routes answer 200 with data or `{ error }` (`IndicatorsResult`).
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
-- Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, the frontend and the `/api` proxy.
+- Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, `GET /` version, the frontend and the `/api` proxy.
 - Required checks: branch protection lists only `ci-ok` (job in `.github/workflows/ci.yml`, passes when every job in its `needs` list succeeded) plus the Security workflow jobs. A new required CI job must be added to `ci-ok`'s `needs` in the same PR.
 
 ## 6) API and DB Alignment Rules
@@ -203,7 +203,6 @@ Known findings (milestone M1; fix only in the assigned issue, pin with strict xf
 - #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
 
 These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
-- A triangle line fitted in `breakout_relaxed` mode can report `touch_count` 1 (below `min_touches`): pinned by `test_known_relaxed_lines_keep_the_minimum_touches` (#71).
 - A confirmed regular divergence uses `p1.low` as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This matches the API contract, so it is pinned as behaviour, not a bug; whether it is the intended rule is a product question.
 
 ## 11) Agent Knowledge Hygiene

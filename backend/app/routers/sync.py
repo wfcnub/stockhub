@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import get_db
 from app.models import Index, SyncJob, Ticker
-from app.schemas.common import errors
+from app.schemas.common import NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.sync import (
     DiscoverResponse,
     InitIndexResponse,
@@ -60,8 +60,12 @@ def _spawn_sync_worker(sync_id: str, start_date: Optional[str]) -> None:
     responses=errors(400, 404, 409, 500),
 )
 def start_sync(
-    index_code: str = Query(..., description="Index code to sync (e.g., JCI)"),
-    start_date: Optional[str] = Query(None, description="Start date YYYY-MM-DD"),
+    index_code: str = Query(
+        ..., pattern=NO_NUL_PATTERN, description="Index code to sync (e.g., JCI)"
+    ),
+    start_date: Optional[str] = Query(
+        None, pattern=NO_NUL_PATTERN, description="Start date YYYY-MM-DD"
+    ),
     db: Session = Depends(get_db),
 ):
     """
@@ -118,6 +122,7 @@ def start_sync(
 def get_sync_progress(
     sync_id: Optional[str] = Query(
         None,
+        pattern=NO_NUL_PATTERN,
         description="Sync job ID (optional; latest active job if omitted)",
     ),
     db: Session = Depends(get_db),
@@ -157,6 +162,7 @@ def get_sync_progress(
 def stop_sync(
     sync_id: Optional[str] = Query(
         None,
+        pattern=NO_NUL_PATTERN,
         description="Sync job ID (optional; latest active job if omitted)",
     ),
     db: Session = Depends(get_db),
@@ -199,7 +205,9 @@ def stop_sync(
     response_model_exclude_unset=True,
 )
 def migrate_macd_data(
-    index_code: Optional[str] = Query(None, description="Optional index code scope (e.g., JCI)"),
+    index_code: Optional[str] = Query(
+        None, pattern=NO_NUL_PATTERN, description="Optional index code scope (e.g., JCI)"
+    ),
     include_inactive: bool = Query(False, description="Include inactive tickers"),
     db: Session = Depends(get_db),
 ):
@@ -230,9 +238,11 @@ def migrate_macd_data(
 
 @router.post("/init-index", response_model=InitIndexResponse, responses=errors(400))
 def init_index(
-    code: str = Query(..., description="Index code (e.g., JCI)"),
-    name: str = Query(..., description="Index name"),
-    yfinance_suffix: str = Query("", description="Yahoo Finance suffix (e.g., .JK for IDX)"),
+    code: str = Query(..., pattern=NO_NUL_PATTERN, description="Index code (e.g., JCI)"),
+    name: str = Query(..., pattern=NO_NUL_PATTERN, description="Index name"),
+    yfinance_suffix: str = Query(
+        "", pattern=NO_NUL_PATTERN, description="Yahoo Finance suffix (e.g., .JK for IDX)"
+    ),
     db: Session = Depends(get_db),
 ):
     """
@@ -262,7 +272,7 @@ def init_index(
     response_model=DiscoverResponse,
     responses=errors(404, 500),
 )
-def discover_tickers(index_code: str, db: Session = Depends(get_db)):
+def discover_tickers(index_code: NoNulStr, db: Session = Depends(get_db)):
     """
     Discover and sync ticker list for an index from the remote source.
 
@@ -296,7 +306,7 @@ def discover_tickers(index_code: str, db: Session = Depends(get_db)):
 
 
 @router.get("/status/{symbol}", response_model=SyncStatusResponse, responses=errors(404))
-def get_sync_status(symbol: str, db: Session = Depends(get_db)):
+def get_sync_status(symbol: NoNulStr, db: Session = Depends(get_db)):
     """Get last sync status for a ticker"""
     ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
     if not ticker:

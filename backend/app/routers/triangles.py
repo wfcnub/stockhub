@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import Index, Ticker
-from app.schemas.common import errors
+from app.schemas.common import NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signals import TickerTrianglesResponse, TriangleScreenerResponse
 from app.services._coerce import as_int
 from app.services.triangle_detector import (
@@ -127,7 +127,7 @@ def _event_matches(
     responses=errors(400, 404),
 )
 def get_ticker_triangles(
-    ticker_symbol: str,
+    ticker_symbol: NoNulStr,
     lookback_bars: int = Query(
         60,
         ge=30,
@@ -235,6 +235,7 @@ def get_triangle_screener(
     ),
     index_code: Optional[str] = Query(
         None,
+        pattern=NO_NUL_PATTERN,
         description="Optional index code scope for screening universe",
     ),
     state: str = Query(

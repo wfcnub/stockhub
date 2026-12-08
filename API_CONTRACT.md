@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.4)
+# StockHub API Contract (v1.2.5)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -937,11 +937,11 @@ Checks the database with `SELECT 1`.
 ```
 
 ### GET /
-`version` is the backend package version (`app.__version__`).
+`version` is the backend runtime version (`app.__version__`), read from `APP_VERSION` baked into the release image (`X.Y.Z` on `vX.Y.Z` release tags, `sha-<short>` on `master` edge images, and `0.0.0.dev0` in untagged local development).
 ```json
 {
   "message": "StockHub API",
-  "version": "1.1.0"
+  "version": "1.4.2"
 }
 ```
 
@@ -1019,6 +1019,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.5 | 2026-12-08 | `GET /` `version` (and OpenAPI `info.version`) now follows the `APP_VERSION` build-time env var baked into release images (`X.Y.Z` on release tags, `sha-<short>` on `master` edge builds, `0.0.0.dev0` locally) instead of staying pinned at `1.1.0` (#58). No response shape change. |
 | 1.2.4 | 2026-12-08 | Divergence buckets fix (#51): default `confirmed_right_max` lowered from `5` to `4` (below `pivot_left_window=5`), added `confirmed_right_max < pivot_left_window` validation (400 on violation), and emerging events for historical pivots now report their real right count instead of a fixed `5`. |
 | 1.2.3 | 2026-12-08 | Divergence look-ahead fix (#50): `confirmation_timestamp` and `signal_timestamp` are now stamped at the confirming bar (`p2 + confirmation_degree`) while `trough_timestamp` stays at `p2.date`. No schema or field shape changes. |
 | 1.2.2 | 2026-12-07 | No shape or behaviour change. Documentation fix: divergence events are invalidated by a later candle with `low < invalidation_level` (strict), as the code and section 7 already say; the `low <= invalidation_level` wording in rows 1.0.4 and 1.1.0 is superseded. Whether `p1.low` is the right level for confirmed events is an open product question (#72). |

@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app import __version__
+from app import __version__, get_version
 from app.config import settings
 from app.db.database import SessionLocal, engine
 from app.routers import divergences, indexes, indicators, prices, stats, sync, tickers, triangles
@@ -55,7 +55,7 @@ app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 
 @app.get("/", response_model=RootResponse)
 async def root():
-    return {"message": "StockHub API", "version": __version__}
+    return {"message": "StockHub API", "version": get_version()}
 
 
 @app.get(

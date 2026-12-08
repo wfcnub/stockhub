@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import NoNulStr
+
 
 # --- stats and screener -------------------------------------------------------------------------
 class StatsIndex(BaseModel):
@@ -43,16 +45,16 @@ class ScreenerPresetResponse(BaseModel):
 
 # --- indexes ------------------------------------------------------------------------------------
 class IndexCreate(BaseModel):
-    code: str
-    name: str
-    yfinance_suffix: str | None = ""
+    code: NoNulStr
+    name: NoNulStr
+    yfinance_suffix: NoNulStr | None = ""
 
 
 class IndexUpdate(BaseModel):
-    code: str | None = None
-    name: str | None = None
+    code: NoNulStr | None = None
+    name: NoNulStr | None = None
     is_active: bool | None = None
-    yfinance_suffix: str | None = None
+    yfinance_suffix: NoNulStr | None = None
 
 
 class IndexResponse(BaseModel):
@@ -178,11 +180,11 @@ class PriceHistoryResponse(BaseModel):
 
 class LatestPriceBar(BaseModel):
     date: str
-    open: float
-    high: float
-    low: float
+    open: float | None
+    high: float | None
+    low: float | None
     close: float
-    volume: int
+    volume: int | None
     adj_close: float | None
 
 
