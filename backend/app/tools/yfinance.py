@@ -117,12 +117,13 @@ def download_stock_data(
     end = _parse_history_datetime(end_date, datetime.now())
     data = ticker.history(start=start, end=end)
 
-    columns_to_drop = ["Dividends", "Stock Splits", "Capital Gains"]
-    for col in columns_to_drop:
-        if col in data.columns:
-            data.drop(columns=[col], inplace=True)
+    columns_to_drop = [
+        col for col in ("Dividends", "Stock Splits", "Capital Gains") if col in data.columns
+    ]
+    if columns_to_drop:
+        data = data.drop(columns=columns_to_drop)
 
-    data.reset_index(inplace=True)
+    data = data.reset_index()
 
     try:
         data["Date"] = data["Date"].dt.date
