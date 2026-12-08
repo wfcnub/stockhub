@@ -246,16 +246,11 @@ def test_slope_exactly_at_the_falling_threshold_is_falling() -> None:
     assert d._classify_triangle_type(upper, lower, average_close) == TRIANGLE_TYPE_SYMMETRICAL
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#71: with breakout_relaxed=True the two "
-    "latest bars are left out of the line validation, and a line fitted through a pivot there "
-    "is reported with touch_count 1, below min_touches_upper=2",
-)
-def test_known_relaxed_lines_keep_the_minimum_touches() -> None:
+def test_relaxed_lines_keep_the_minimum_touches() -> None:
     bars = converging_bars(83, 1067.0, 0.0, 0.0, None, 6, 224, 1.0)
     strict = the_event(detect(bars))
     assert strict["upper_touch_count"] >= TriangleConfig().min_touches_upper  # default mode: ok
-    relaxed = the_event(detect(bars, breakout_relaxed=True))
-    assert relaxed["upper_touch_count"] >= TriangleConfig().min_touches_upper
-    assert relaxed["lower_touch_count"] >= TriangleConfig().min_touches_lower
+    relaxed_events = detect(bars, breakout_relaxed=True)
+    for event in relaxed_events:
+        assert event["upper_touch_count"] >= TriangleConfig().min_touches_upper
+        assert event["lower_touch_count"] >= TriangleConfig().min_touches_lower

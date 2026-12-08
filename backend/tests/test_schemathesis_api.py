@@ -123,18 +123,22 @@ EXCLUDED_CHECKS = [positive_data_acceptance]
 # fixing one makes the test XPASS and fails: delete its entry then and the fix is guarded.
 KNOWN_FAILURES: dict[str, str] = {
     "POST /api/v1/indexes": "#54 code longer than 20 characters -> 500",
-    "POST /api/v1/sync/init-index": "#54 code longer than 20 characters -> 500; #79 NUL byte",
-    "GET /api/v1/indexes/{index_id}": "#79 integer out of range -> 500",
-    "PATCH /api/v1/indexes/{index_id}": "#79 integer out of range -> 500",
-    "DELETE /api/v1/indexes/{index_id}": "#79 integer out of range -> 500",
-    "GET /api/v1/tickers/": "#79 skip/offset out of range -> 500",
-    "GET /api/v1/screener": "#79 min_volume out of range -> 500",
-    "POST /api/v1/sync/start": "#79 NUL byte in index_code -> 500",
+    "PATCH /api/v1/indexes/{index_id}": "#54 string fields longer than DB column -> 500",
+    "POST /api/v1/sync/init-index": "#54 code longer than 20 characters -> 500",
 }
 
 
 def _is_known(ctx) -> bool:
     return ctx.operation.label in KNOWN_FAILURES
+
+
+# Run known findings before the passing suite so DELETE /indexes/{index_id} (which runs
+# hard_delete=true on the seeded index) does not mask #54 on PATCH /indexes/{index_id}.
+@schema.include(func=_is_known).parametrize()
+@settings(derandomize=True, deadline=None, max_examples=60)
+@pytest.mark.xfail(strict=True, reason="known findings, see KNOWN_FAILURES")
+def test_known_findings_still_fail(case: schemathesis.Case) -> None:
+    case.call_and_validate(excluded_checks=EXCLUDED_CHECKS)
 
 
 # derandomize: the same inputs on every run, so the known findings fail every time and a new one
@@ -145,13 +149,24 @@ def test_api_matches_its_schema(case: schemathesis.Case) -> None:
     case.call_and_validate(excluded_checks=EXCLUDED_CHECKS)
 
 
-@schema.include(func=_is_known).parametrize()
-@settings(derandomize=True, deadline=None, max_examples=60)
-@pytest.mark.xfail(strict=True, reason="known findings, see KNOWN_FAILURES")
-def test_known_findings_still_fail(case: schemathesis.Case) -> None:
-    case.call_and_validate(excluded_checks=EXCLUDED_CHECKS)
-
-
 def test_known_failures_name_real_operations() -> None:
     labels = {op.ok().label for op in schema.get_all_operations()}
     assert set(KNOWN_FAILURES) <= labels
+
+
+def test_out_of_range_integers_and_nul_bytes_return_422() -> None:
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app)
+    huge = 9_223_372_036_854_775_808
+    assert client.get(f"/api/v1/indexes/{huge}").status_code == 422
+    assert client.patch(f"/api/v1/indexes/{huge}", json={"name": "x"}).status_code == 422
+    assert client.delete(f"/api/v1/indexes/{huge}").status_code == 422
+    assert client.get(f"/api/v1/tickers/?skip={huge}").status_code == 422
+    assert client.get(f"/api/v1/tickers/?offset={huge}").status_code == 422
+    assert client.get(f"/api/v1/screener?min_volume={huge}").status_code == 422
+    assert client.post("/api/v1/sync/start", params={"index_code": "\x00"}).status_code == 422
+    assert (
+        client.post("/api/v1/sync/init-index", params={"code": "X", "name": "a\x00b"}).status_code
+        == 422
+    )
