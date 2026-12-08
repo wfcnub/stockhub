@@ -933,13 +933,13 @@ export interface components {
             /** Date */
             date: string;
             /** High */
-            high: number;
+            high: number | null;
             /** Low */
-            low: number;
+            low: number | null;
             /** Open */
-            open: number;
+            open: number | null;
             /** Volume */
-            volume: number;
+            volume: number | null;
         };
         /** LatestPriceResponse */
         LatestPriceResponse: {

@@ -75,11 +75,11 @@ def get_latest_price(symbol: str, db: Session = Depends(get_db)):
         "ticker": {"symbol": ticker.symbol, "name": ticker.name},
         "data": {
             "date": price.date.isoformat(),
-            "open": float(price.open),  # type: ignore[arg-type]  # #85: nullable column
-            "high": float(price.high),  # type: ignore[arg-type]  # #85: nullable column
-            "low": float(price.low),  # type: ignore[arg-type]  # #85: nullable column
+            "open": float(price.open) if price.open is not None else None,
+            "high": float(price.high) if price.high is not None else None,
+            "low": float(price.low) if price.low is not None else None,
             "close": float(price.close),
-            "volume": int(price.volume),  # type: ignore[arg-type]  # #85: nullable column
-            "adj_close": float(price.adj_close) if price.adj_close else None,
+            "volume": int(price.volume) if price.volume is not None else None,
+            "adj_close": float(price.adj_close) if price.adj_close is not None else None,
         },
     }
