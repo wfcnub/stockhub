@@ -38,6 +38,11 @@ export const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
 export const DEFAULT_LOOKBACK_DAYS = 7;
 export const LOOKBACK_DAYS_OPTIONS = [1, 3, 7, 14, 30] as const;
 
+export const MIN_PIVOT_LEFT_WINDOW = 2;
+export const MAX_PIVOT_LEFT_WINDOW = 20;
+export const MIN_CONFIRMED_RIGHT = 1;
+export const MAX_RIGHT_WINDOW = 10;
+
 export const DEFAULT_PIVOT_LEFT_WINDOW = 5;
 export const DEFAULT_CONFIRMED_RIGHT_MIN = 2;
 export const DEFAULT_CONFIRMED_RIGHT_MAX = 4;
@@ -318,6 +323,96 @@ export interface DivergenceSettings {
   includeInvalidated: boolean;
 }
 
+export type DivergenceWindowField = 'pivotLeft' | 'confirmedMin' | 'confirmedMax' | 'aggressiveMin' | 'aggressiveMax';
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+/**
+ * Enforces the backend divergence bucket ordering invariant:
+ *   0 <= aggressiveMin <= aggressiveMax < confirmedMin <= confirmedMax < pivotLeft <= 20
+ * with each right-window value in [0, 10] and pivotLeft in [2, 20].
+ */
+export function clampDivergenceWindows(settings: DivergenceSettings): DivergenceSettings {
+  const pivotLeft = clampInt(settings.pivotLeft, MIN_PIVOT_LEFT_WINDOW, MAX_PIVOT_LEFT_WINDOW);
+  const maxConfirmed = Math.min(MAX_RIGHT_WINDOW, pivotLeft - 1);
+  const confirmedMax = clampInt(settings.confirmedMax, MIN_CONFIRMED_RIGHT, maxConfirmed);
+  const confirmedMin = clampInt(settings.confirmedMin, MIN_CONFIRMED_RIGHT, confirmedMax);
+  const aggressiveMax = clampInt(settings.aggressiveMax, 0, Math.min(MAX_RIGHT_WINDOW, confirmedMin - 1));
+  const aggressiveMin = clampInt(settings.aggressiveMin, 0, aggressiveMax);
+
+  return {
+    ...settings,
+    pivotLeft,
+    confirmedMin,
+    confirmedMax,
+    aggressiveMin,
+    aggressiveMax,
+  };
+}
+
+/**
+ * Updates one divergence window input and adjusts neighboring bounds so the combination
+ * always satisfies the backend ordering rules.
+ */
+export function updateDivergenceWindow(
+  current: DivergenceSettings,
+  field: DivergenceWindowField,
+  rawValue: number,
+): DivergenceSettings {
+  if (!Number.isFinite(rawValue)) {
+    return current;
+  }
+
+  const next = { ...current };
+  const value = Math.trunc(rawValue);
+
+  if (field === 'pivotLeft') {
+    next.pivotLeft = value;
+    return clampDivergenceWindows(next);
+  }
+
+  const maxConfirmed = Math.min(MAX_RIGHT_WINDOW, current.pivotLeft - 1);
+  const maxAggressive = Math.min(MAX_RIGHT_WINDOW, current.pivotLeft - 2);
+
+  if (field === 'confirmedMax') {
+    next.confirmedMax = clampInt(value, MIN_CONFIRMED_RIGHT, maxConfirmed);
+    return clampDivergenceWindows(next);
+  }
+
+  if (field === 'confirmedMin') {
+    next.confirmedMin = clampInt(value, MIN_CONFIRMED_RIGHT, maxConfirmed);
+    if (next.confirmedMin > next.confirmedMax) {
+      next.confirmedMax = next.confirmedMin;
+    }
+    return clampDivergenceWindows(next);
+  }
+
+  if (field === 'aggressiveMax') {
+    next.aggressiveMax = clampInt(value, 0, maxAggressive);
+    if (next.aggressiveMax >= next.confirmedMin) {
+      next.confirmedMin = next.aggressiveMax + 1;
+      if (next.confirmedMin > next.confirmedMax) {
+        next.confirmedMax = next.confirmedMin;
+      }
+    }
+    return clampDivergenceWindows(next);
+  }
+
+  next.aggressiveMin = clampInt(value, 0, maxAggressive);
+  if (next.aggressiveMin > next.aggressiveMax) {
+    next.aggressiveMax = next.aggressiveMin;
+    if (next.aggressiveMax >= next.confirmedMin) {
+      next.confirmedMin = next.aggressiveMax + 1;
+      if (next.confirmedMin > next.confirmedMax) {
+        next.confirmedMax = next.confirmedMin;
+      }
+    }
+  }
+  return clampDivergenceWindows(next);
+}
+
 export interface TriangleFilters {
   type: TriangleTypeFilter;
   state: TriangleStateFilter;
@@ -357,14 +452,19 @@ export function parseScreenerUrlState(get: (key: string) => string | null): Scre
     lookbackDays: LOOKBACK_DAYS_OPTIONS.some((option) => option === lookbackDaysValue)
       ? lookbackDaysValue
       : DEFAULT_LOOKBACK_DAYS,
-    divergence: {
-      pivotLeft: parseBoundedInteger(get('pivot_left'), DEFAULT_PIVOT_LEFT_WINDOW, 1, 20),
-      confirmedMin: parseBoundedInteger(get('conf_min'), DEFAULT_CONFIRMED_RIGHT_MIN, 0, 10),
-      confirmedMax: parseBoundedInteger(get('conf_max'), DEFAULT_CONFIRMED_RIGHT_MAX, 0, 10),
-      aggressiveMin: parseBoundedInteger(get('agg_min'), DEFAULT_AGGRESSIVE_RIGHT_MIN, 0, 10),
-      aggressiveMax: parseBoundedInteger(get('agg_max'), DEFAULT_AGGRESSIVE_RIGHT_MAX, 0, 10),
+    divergence: clampDivergenceWindows({
+      pivotLeft: parseBoundedInteger(
+        get('pivot_left'),
+        DEFAULT_PIVOT_LEFT_WINDOW,
+        MIN_PIVOT_LEFT_WINDOW,
+        MAX_PIVOT_LEFT_WINDOW,
+      ),
+      confirmedMin: parseBoundedInteger(get('conf_min'), DEFAULT_CONFIRMED_RIGHT_MIN, 0, MAX_RIGHT_WINDOW),
+      confirmedMax: parseBoundedInteger(get('conf_max'), DEFAULT_CONFIRMED_RIGHT_MAX, 0, MAX_RIGHT_WINDOW),
+      aggressiveMin: parseBoundedInteger(get('agg_min'), DEFAULT_AGGRESSIVE_RIGHT_MIN, 0, MAX_RIGHT_WINDOW),
+      aggressiveMax: parseBoundedInteger(get('agg_max'), DEFAULT_AGGRESSIVE_RIGHT_MAX, 0, MAX_RIGHT_WINDOW),
       includeInvalidated: parseBooleanParam(get('audit'), false),
-    },
+    }),
     triangle: {
       type: toTriangleTypeFilter(get('tri_type')),
       state: toTriangleStateFilter(get('tri_state')),
@@ -459,15 +559,16 @@ export function buildTriangleQueryParams(
   };
 }
 
-/** The API parameters for the divergence screener. */
+/** The API parameters for the divergence screener, clamped to satisfy backend ordering rules. */
 export function buildDivergenceQueryParams(settings: DivergenceSettings): DivergenceConfigParams {
+  const safe = clampDivergenceWindows(settings);
   return {
-    pivot_left_window: settings.pivotLeft,
-    confirmed_right_min: settings.confirmedMin,
-    confirmed_right_max: settings.confirmedMax,
-    aggressive_right_min: settings.aggressiveMin,
-    aggressive_right_max: settings.aggressiveMax,
-    include_invalidated: settings.includeInvalidated,
+    pivot_left_window: safe.pivotLeft,
+    confirmed_right_min: safe.confirmedMin,
+    confirmed_right_max: safe.confirmedMax,
+    aggressive_right_min: safe.aggressiveMin,
+    aggressive_right_max: safe.aggressiveMax,
+    include_invalidated: safe.includeInvalidated,
   };
 }
 

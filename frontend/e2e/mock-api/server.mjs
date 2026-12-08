@@ -202,6 +202,19 @@ const indexes = [
 
 const RANGE_BARS = { '1M': 22, '3M': 66, '6M': 130, '1Y': 252, '5Y': 1260, ALL: 100000 };
 
+function validateDivergenceParams(q) {
+  const pivotLeft = Number(q.get('pivot_left_window') ?? 5);
+  const confMin = Number(q.get('confirmed_right_min') ?? 2);
+  const confMax = Number(q.get('confirmed_right_max') ?? 4);
+  const aggMin = Number(q.get('aggressive_right_min') ?? 0);
+  const aggMax = Number(q.get('aggressive_right_max') ?? 1);
+  if (confMin > confMax) return 'confirmed_right_min cannot be greater than confirmed_right_max';
+  if (aggMin > aggMax) return 'aggressive_right_min cannot be greater than aggressive_right_max';
+  if (confMin <= aggMax) return 'confirmed_right_min must be greater than aggressive_right_max (no overlap)';
+  if (confMax >= pivotLeft) return 'confirmed_right_max must be less than pivot_left_window';
+  return null;
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
@@ -245,11 +258,17 @@ function handle(url) {
       },
     };
   }
-  if (/^\/charts\/[^/]+\/divergences$/.test(p))
+  if (/^\/charts\/[^/]+\/divergences$/.test(p)) {
+    const err = validateDivergenceParams(q);
+    if (err) return [400, { detail: err }];
     return { symbol: 'X', include_invalidated: true, events: divergenceEvents };
+  }
   if (/^\/charts\/[^/]+\/triangles$/.test(p)) return { symbol: 'X', events: triangleEvents };
-  if (p === '/screener/divergences')
+  if (p === '/screener/divergences') {
+    const err = validateDivergenceParams(q);
+    if (err) return [400, { detail: err }];
     return { lookback_days: Number(q.get('days') || 7), count: screenerDiv.length, results: screenerDiv };
+  }
   if (p === '/screener/triangles')
     return { lookback_days: Number(q.get('days') || 7), count: screenerTri.length, results: screenerTri };
   return [404, { detail: 'Not found' }];

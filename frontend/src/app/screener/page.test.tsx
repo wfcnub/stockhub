@@ -78,15 +78,30 @@ describe('screener URL defaults', () => {
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
-  it('keeps explicit 0 for the divergence right-window params instead of replacing it with the default', async () => {
-    renderScreener('?conf_min=0&conf_max=0&agg_max=0');
+  it('keeps explicit 0 for aggressive right-window params instead of replacing it with the default', async () => {
+    renderScreener('?conf_min=1&conf_max=1&agg_min=0&agg_max=0');
 
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
 
     const params = api.getDivergenceScreener.mock.calls[0][1];
-    expect(params.confirmed_right_min).toBe(0);
-    expect(params.confirmed_right_max).toBe(0);
+    expect(params.confirmed_right_min).toBe(1);
+    expect(params.confirmed_right_max).toBe(1);
+    expect(params.aggressive_right_min).toBe(0);
     expect(params.aggressive_right_max).toBe(0);
+  });
+
+  it('clamps confirmed_right_max below pivot_left_window for old URLs like ?pivot_left=3', async () => {
+    renderScreener('?pivot_left=3');
+
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
+
+    expect(api.getDivergenceScreener.mock.calls[0][1]).toMatchObject({
+      pivot_left_window: 3,
+      confirmed_right_min: 2,
+      confirmed_right_max: 2,
+      aggressive_right_min: 0,
+      aggressive_right_max: 1,
+    });
   });
 
   it('uses the divergence defaults when those params are missing', async () => {
