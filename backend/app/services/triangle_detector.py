@@ -268,6 +268,7 @@ class TriangleDetectorService:
 
         tolerance = 1e-6
         boundary_sign = 1.0 if use_highs else -1.0
+        min_touches = self.config.min_touches_upper if use_highs else self.config.min_touches_lower
         candidate_pairs = sorted(set(int(idx) for idx in pivot_indexes))
 
         recent_window = min(15, len(bars))
@@ -368,6 +369,8 @@ class TriangleDetectorService:
                     * touch_tolerance_ratio,
                 )
                 touch_count = int(np.sum(np.abs(pivot_boundary_diff) <= touch_tolerances))
+                if touch_count < min_touches:
+                    continue
                 span = int(j - i)
 
                 pattern_length = int((len(bars) - 1) - start_index)
