@@ -1,4 +1,5 @@
 import type { DivergenceConfigParams } from '@/lib/api';
+import { formatDate } from '@/lib/format';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
 import type {
   BreakoutDirection,
@@ -217,11 +218,7 @@ export function resolveTriangleState(
 }
 
 export function formatTimestamp(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString('en-GB', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-  });
+  return formatDate(new Date(unixSeconds * 1000));
 }
 
 export function formatTriangleType(value: TriangleType): string {
@@ -569,6 +566,8 @@ export function summarizeDivergences(items: DivergenceScreenerItem[]) {
   };
 }
 
+export type DivergenceSummary = ReturnType<typeof summarizeDivergences>;
+
 export function summarizeTriangles(items: TriangleScreenerItem[]) {
   const count = (predicate: (item: TriangleScreenerItem) => boolean) => items.filter(predicate).length;
   return {
@@ -579,3 +578,5 @@ export function summarizeTriangles(items: TriangleScreenerItem[]) {
     highConfidence: count((item) => item.confidence_level === 'high'),
   };
 }
+
+export type TriangleSummary = ReturnType<typeof summarizeTriangles>;
