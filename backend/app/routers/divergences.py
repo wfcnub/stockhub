@@ -5,7 +5,11 @@ from app.db.database import get_db
 from app.models import Ticker
 from app.schemas.common import errors
 from app.schemas.signals import DivergenceScreenerResponse, TickerDivergencesResponse
-from app.services.divergence_detector import DivergenceConfig, DivergenceDetectorService
+from app.services.divergence_detector import (
+    DEFAULT_CONFIRMED_RIGHT_MAX,
+    DivergenceConfig,
+    DivergenceDetectorService,
+)
 
 router = APIRouter(tags=["divergences"])
 
@@ -31,6 +35,11 @@ def _build_divergence_config(
         raise HTTPException(
             status_code=400,
             detail="confirmed_right_min must be greater than aggressive_right_max (no overlap)",
+        )
+    if confirmed_right_max >= pivot_left_window:
+        raise HTTPException(
+            status_code=400,
+            detail="confirmed_right_max must be less than pivot_left_window",
         )
 
     return DivergenceConfig(
@@ -62,7 +71,7 @@ def get_ticker_divergences(
         description="Minimum right bars for a pivot to be confirmed",
     ),
     confirmed_right_max: int = Query(
-        5,
+        DEFAULT_CONFIRMED_RIGHT_MAX,
         ge=0,
         le=10,
         description="Maximum right bars for a confirmed pivot",
@@ -158,7 +167,7 @@ def get_divergence_screener(
         description="Minimum right bars for a pivot to be confirmed",
     ),
     confirmed_right_max: int = Query(
-        5,
+        DEFAULT_CONFIRMED_RIGHT_MAX,
         ge=0,
         le=10,
         description="Maximum right bars for a confirmed pivot",

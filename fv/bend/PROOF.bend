@@ -292,11 +292,11 @@ def aggressive_unpack(
 
 # --- Proofs of LAWS.bend ---
 
-def L.default_shadows_conf_max():
+def L.default_config_is_valid():
   {==}
 
-def L.default_conf_max_unreached():
-  e => bucket_hist_ne_conf(e)
+def L.default_conf_max_reaches_confirmed():
+  {==}
 
 def L.historical_above_window(cfg, rc, e):
   match cfg:

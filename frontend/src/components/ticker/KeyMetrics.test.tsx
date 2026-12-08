@@ -22,6 +22,7 @@ describe('KeyMetrics', () => {
     );
 
     expect(screen.getByText('BBCA')).toBeInTheDocument();
+    expect(screen.getByText('Data as of 01 Apr 2026')).toBeInTheDocument();
     expect(screen.getByText('Rp 950,00 T')).toBeInTheDocument();
     expect(screen.getByText('25,5')).toBeInTheDocument();
     expect(screen.getByText('1,20%')).toBeInTheDocument();

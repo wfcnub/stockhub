@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatCompact,
+  formatDate,
+  formatDateTime,
   formatDecimal,
   formatInteger,
   formatNumber,
@@ -43,5 +45,22 @@ describe('format', () => {
       expect(formatter(undefined)).toBe('-');
       expect(formatter(Number.NaN)).toBe('-');
     }
+  });
+
+  it('formats dates consistently in en-GB', () => {
+    expect(formatDate('2026-03-02')).toBe('02 Mar 2026');
+    expect(formatDate('2026-04-01')).toBe('01 Apr 2026');
+    expect(formatDate(new Date('2026-03-02T12:00:00Z'))).toBe('02 Mar 2026');
+    expect(formatDate(null)).toBe('-');
+    expect(formatDate(undefined)).toBe('-');
+    expect(formatDate('not-a-date')).toBe('-');
+    expect(formatDate('not-a-date', 'not-a-date')).toBe('not-a-date');
+  });
+
+  it('formats date-times consistently in en-GB with a fallback', () => {
+    const formatted = formatDateTime('2026-04-01T10:30:00Z');
+    expect(formatted).toMatch(/^\d{2} [A-Z][a-z]{2} 2026, \d{2}:\d{2}$/);
+    expect(formatDateTime(null, 'not yet')).toBe('not yet');
+    expect(formatDateTime('invalid', 'not yet')).toBe('not yet');
   });
 });

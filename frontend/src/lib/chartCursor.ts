@@ -1,6 +1,7 @@
 import type { Time } from 'lightweight-charts';
 import type { ChartDataPoint } from '@/types';
 import { isFiniteNumber } from '@/lib/chartOverlays';
+import { formatDate } from '@/lib/format';
 
 /** Helpers that turn Lightweight Charts crosshair data into the cursor readout above the chart. */
 
@@ -72,16 +73,7 @@ export function isSingleValueData(value: unknown): value is { value: number } {
 }
 
 export function formatDateLabel(dateKey: string): string {
-  const date = new Date(`${dateKey}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) {
-    return dateKey;
-  }
-
-  return date.toLocaleDateString('en-GB', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-  });
+  return formatDate(dateKey, dateKey);
 }
 
 /** The series values the crosshair reports for one bar; any of them may be missing or malformed. */

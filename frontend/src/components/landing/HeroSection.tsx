@@ -7,14 +7,7 @@ import { statsQuery } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
-import { formatInteger } from '@/lib/format';
-
-function formatSyncDate(dateString: string | null | undefined): string {
-  if (!dateString) return 'not yet';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return 'not yet';
-  return date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-}
+import { formatDateTime, formatInteger } from '@/lib/format';
 
 /** Dashboard hero: what StockHub covers, from live stats, and the two ways in. */
 export function HeroSection() {
@@ -80,7 +73,7 @@ export function HeroSection() {
               ) : error ? (
                 'Failed'
               ) : (
-                formatSyncDate(stats?.last_global_sync)
+                formatDateTime(stats?.last_global_sync, 'not yet')
               )}
             </dd>
           </div>

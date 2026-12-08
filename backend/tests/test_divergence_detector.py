@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from app.services.divergence_detector import (
     ACTION_HINT_AGGRESSIVE,
     ACTION_HINT_EMERGING,
@@ -185,10 +183,10 @@ def test_line_of_sight_tolerance_boundary() -> None:
 
 def test_grade_is_oversold_at_rsi_30_inclusive() -> None:
     d = divergence_detector()
-    points = make_points([10, 9, 8], [31, 29.9, 30.0])
+    points = make_points([10, 9, 8, 9, 10], [31, 29.9, 30.0, 35.0, 40.0])
     assert d._build_confirmed_event(points, 0, 1, "regular", 2)["grade"] == "oversold"
     assert d._build_confirmed_event(points, 0, 2, "regular", 2)["grade"] == "oversold"
-    points = make_points([10, 9], [31, 30.1])
+    points = make_points([10, 9, 10, 11], [31, 30.1, 35.0, 40.0])
     assert d._build_confirmed_event(points, 0, 1, "regular", 2)["grade"] == "neutral"
     assert d._build_aggressive_event(points, 0, 1, "regular", 0)["grade"] == "neutral"
 
@@ -292,12 +290,7 @@ def test_confirmed_signal_reproduces_on_the_series_cut_at_its_stamp() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#51 default config breaks its own ordering rule agg_max < conf_min <= conf_max < "
-    "pivot_left_window: confirmed_right_max == pivot_left_window",
-)
-def test_known_default_config_bucket_ordering() -> None:
+def test_default_config_bucket_ordering() -> None:
     c = DivergenceConfig()
     assert (
         c.aggressive_right_min
@@ -308,12 +301,7 @@ def test_known_default_config_bucket_ordering() -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#51 right count 5 (== pivot_left_window) is classified historical before the "
-    "confirmed range is checked, so the top of the confirmed range is unreachable",
-)
-def test_known_every_confirmed_right_count_reaches_the_confirmed_bucket() -> None:
+def test_every_confirmed_right_count_reaches_the_confirmed_bucket() -> None:
     d = divergence_detector()
     c = d.config
     for right_count in range(c.confirmed_right_min, c.confirmed_right_max + 1):
@@ -321,12 +309,7 @@ def test_known_every_confirmed_right_count_reaches_the_confirmed_bucket() -> Non
         assert confirmed == [(10, right_count)], right_count
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#51 emerging events use a fixed right count of 5 for historical pivots instead "
-    "of the pivot's real right count",
-)
-def test_known_emerging_degree_of_a_historical_pivot_is_its_real_right_count() -> None:
+def test_emerging_degree_of_a_historical_pivot_is_its_real_right_count() -> None:
     d = divergence_detector()
     points = regular_series(11)  # p2 now has 11 higher lows after it: a historical pivot
     assert (P2, 11) in d._find_pivot_candidates(points)
