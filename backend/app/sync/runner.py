@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import Connection, Engine, func, select, text
+from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
@@ -92,12 +92,25 @@ class IndexLock:
 
     @staticmethod
     def is_held(engine: Engine, index_id: int) -> bool:
-        """True if some live session holds the lock for this index."""
-        probe = IndexLock(engine, index_id)
-        if probe.acquire():
-            probe.release()
-            return False
-        return True
+        """True if some live session holds the lock for this index (read-only pg_locks check)."""
+        with engine.connect() as conn:
+            held = conn.execute(
+                text(
+                    "SELECT EXISTS ("
+                    "  SELECT 1 FROM pg_locks"
+                    "  WHERE database = ("
+                    "    SELECT oid FROM pg_database WHERE datname = current_database()"
+                    "  )"
+                    "    AND locktype = 'advisory'"
+                    "    AND objsubid = 2"
+                    "    AND classid = :ns"
+                    "    AND objid = :idx"
+                    "    AND granted = true"
+                    ")"
+                ),
+                {"ns": SYNC_LOCK_NAMESPACE, "idx": index_id},
+            ).scalar_one()
+        return bool(held)
 
 
 def _engine_of(session_factory: sessionmaker[Session]) -> Engine:
@@ -135,12 +148,26 @@ def recover_stale_jobs(
     with session_factory() as db:
         jobs = db.scalars(select(SyncJob).where(SyncJob.status.in_(ACTIVE_STATUSES))).all()
         for job in jobs:
-            if job.status == "pending" and job.started_at and job.started_at > now - grace:
+            seen_status = job.status
+            if seen_status == "pending" and job.started_at and job.started_at > now - grace:
                 continue
             if IndexLock.is_held(engine, job.index_id):
                 continue
-            _fail_job(job, "Interrupted: no sync worker is running this job (crash or restart)")
-            recovered.append(job.sync_id)
+            updated_id = db.scalar(
+                update(SyncJob)
+                .where(SyncJob.id == job.id, SyncJob.status == seen_status)
+                .values(
+                    status="failed",
+                    error_message=_truncate(
+                        "Interrupted: no sync worker is running this job (crash or restart)"
+                    ),
+                    current_ticker=None,
+                    completed_at=utcnow(),
+                )
+                .returning(SyncJob.id)
+            )
+            if updated_id is not None:
+                recovered.append(job.sync_id)
         db.commit()
     for sync_id in recovered:
         logger.warning("Marked stale sync job %s as failed", sync_id)
@@ -245,6 +272,13 @@ def run_job(
             _fail_job(job, f"Another sync for {index.code} is already running")
             db.commit()
             return JobOutcome(sync_id, "failed", EXIT_BUSY, message=job.error_message)
+
+        # Re-read the job after acquiring the lock: recovery may have failed it while we waited.
+        db.refresh(job)
+        if job.status != "pending":
+            return JobOutcome(
+                sync_id, job.status, EXIT_FAILED, message=f"job is {job.status}, not pending"
+            )
 
         # We hold the index lock, so any other active job for this index has no live worker.
         for other in db.scalars(

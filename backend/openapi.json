@@ -2504,7 +2504,7 @@
             "name": "confirmed_right_max",
             "required": false,
             "schema": {
-              "default": 5,
+              "default": 4,
               "description": "Maximum right bars for a confirmed pivot",
               "maximum": 10,
               "minimum": 0,
@@ -3627,7 +3627,7 @@
             "name": "confirmed_right_max",
             "required": false,
             "schema": {
-              "default": 5,
+              "default": 4,
               "description": "Maximum right bars for a confirmed pivot",
               "maximum": 10,
               "minimum": 0,
