@@ -1885,23 +1885,23 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Preset name: bullish_divergence */
-                preset?: string;
+                preset?: string | null;
                 /** @description Minimum latest price */
-                min_price?: number;
+                min_price?: number | null;
                 /** @description Maximum latest price */
-                max_price?: number;
+                max_price?: number | null;
                 /** @description Minimum average volume */
-                min_volume?: number;
+                min_volume?: number | null;
                 /** @description Filter by sector */
-                sector?: string;
+                sector?: string | null;
                 /** @description Minimum P/E ratio */
-                min_pe?: number;
+                min_pe?: number | null;
                 /** @description Maximum P/E ratio */
-                max_pe?: number;
+                max_pe?: number | null;
                 /** @description Minimum market cap */
-                min_market_cap?: number;
+                min_market_cap?: number | null;
                 /** @description Maximum market cap */
-                max_market_cap?: number;
+                max_market_cap?: number | null;
                 limit?: number;
             };
             header?: never;
