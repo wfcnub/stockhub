@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.5)
+# StockHub API Contract (v1.2.6)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -404,6 +404,8 @@ Returns most recent OHLCV row.
   }
 }
 ```
+
+- `close` is always a number. `open`, `high`, `low` and `volume` can be `null` when the source row has no value for them (#85); clients must not assume a full OHLCV bar.
 
 Possible errors:
 - `404`: `Ticker {symbol} not found`
@@ -1019,6 +1021,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.6 | 2026-12-08 | Documentation catch-up for #85 (shipped in PR #96): `GET /prices/{symbol}/latest` `data.open`, `data.high`, `data.low` and `data.volume` are nullable (the OpenAPI schema already says so); `close` stays required. |
 | 1.2.5 | 2026-12-08 | `GET /` `version` (and OpenAPI `info.version`) now follows the `APP_VERSION` build-time env var baked into release images (`X.Y.Z` on release tags, `sha-<short>` on `master` edge builds, `0.0.0.dev0` locally) instead of staying pinned at `1.1.0` (#58). No response shape change. |
 | 1.2.4 | 2026-12-08 | Divergence buckets fix (#51): default `confirmed_right_max` lowered from `5` to `4` (below `pivot_left_window=5`), added `confirmed_right_max < pivot_left_window` validation (400 on violation), and emerging events for historical pivots now report their real right count instead of a fixed `5`. |
 | 1.2.3 | 2026-12-08 | Divergence look-ahead fix (#50): `confirmation_timestamp` and `signal_timestamp` are now stamped at the confirming bar (`p2 + confirmation_degree`) while `trough_timestamp` stays at `p2.date`. No schema or field shape changes. |
