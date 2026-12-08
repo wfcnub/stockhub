@@ -13,12 +13,10 @@ tool = "bend"
 files = ["fv/bend/kernel.bend", "fv/bend/LAWS.bend", "fv/bend/PROOF.bend"]
 run = "cd fv/bend && BEND_NO_TELEMETRY=1 bend PROOF.bend"
 expect = "ALL PROOFS CHECK"
-# Laws default_shadows_conf_max and default_conf_max_unreached prove finding #51 on the
-# current defaults; lookahead_ge_pivot and lookahead_strict_future encode the confirming-bar
-# index (p2 + right_count) now used by _build_confirmed_event (#50 fixed).
-# Fixing #51 changes DivergenceConfig, which trips this manifest: rewrite those two laws to
-# state the fixed behaviour (Confirmed reachable at the defaults).
-findings = [51]
+# All 7 laws hold for the fixed divergence detector (#50 and #51 fixed): default_config_is_valid
+# and default_conf_max_reaches_confirmed prove Confirmed is reachable at the defaults;
+# lookahead_ge_pivot and lookahead_strict_future encode the confirming-bar index (p2 + right_count).
+findings = []
 
 [[model.covers]]
 path = "backend/app/services/divergence_detector.py"
@@ -38,7 +36,7 @@ sha256 = "e47a02a2931031aaae6bb9e8a732f875120cb175e55093eefbc157951476a0c9"
 [[model.covers]]
 path = "backend/app/services/divergence_detector.py"
 symbol = "DivergenceDetectorService._build_confirmed_event"
-sha256 = "0e0f490b1bcce407d5a55b56700cb6ecf6f55e716dbc23d4d231611497639abc"
+sha256 = "8e1108fe609ea51b4ce5a286a9fb78c7efe5b95a1bcdb8c2ede6404315614f55"
 
 # CI smoke model: proves Java, tla2tools.jar and TLC work in the fv job. It models no code, so it
 # covers nothing (`covers = []`). The sync lock and recovery model (#38) gets its own entry.

@@ -13,7 +13,7 @@ from app.services._coerce import as_float, as_int
 # Default configuration values
 DEFAULT_PIVOT_LEFT_WINDOW = 5
 DEFAULT_CONFIRMED_RIGHT_MIN = 2
-DEFAULT_CONFIRMED_RIGHT_MAX = 5
+DEFAULT_CONFIRMED_RIGHT_MAX = 4
 DEFAULT_AGGRESSIVE_RIGHT_MIN = 0
 DEFAULT_AGGRESSIVE_RIGHT_MAX = 1
 MAX_LOOKBACK_BARS = 60
@@ -179,7 +179,10 @@ class DivergenceDetectorService:
         color_hex = "#22C55E" if divergence_type == "regular" else "#14B8A6"
 
         trough_timestamp = self._to_unix_seconds(p2.date)
-        confirm_index = min(p2_index + max(confirmation_degree, 0), len(points) - 1)
+        confirm_index = p2_index + confirmation_degree
+        assert confirmation_degree >= 0 and confirm_index < len(points), (
+            f"confirm_index {confirm_index} out of bounds for {len(points)} points"
+        )
         confirm_timestamp = self._to_unix_seconds(points[confirm_index].date)
 
         return {
@@ -220,7 +223,10 @@ class DivergenceDetectorService:
         p1 = points[p1_index]
         p2 = points[p2_index]
         trough_timestamp = self._to_unix_seconds(p2.date)
-        confirm_index = min(p2_index + max(confirmation_degree, 0), len(points) - 1)
+        confirm_index = p2_index + confirmation_degree
+        assert confirmation_degree >= 0 and confirm_index < len(points), (
+            f"confirm_index {confirm_index} out of bounds for {len(points)} points"
+        )
         confirm_timestamp = self._to_unix_seconds(points[confirm_index].date)
         grade = "oversold" if p2.rsi <= 30 else "neutral"
         return {
@@ -261,7 +267,10 @@ class DivergenceDetectorService:
         p1 = points[p1_index]
         p2 = points[p2_index]
         trough_timestamp = self._to_unix_seconds(p2.date)
-        confirm_index = min(p2_index + max(confirmation_degree, 0), len(points) - 1)
+        confirm_index = p2_index + confirmation_degree
+        assert confirmation_degree >= 0 and confirm_index < len(points), (
+            f"confirm_index {confirm_index} out of bounds for {len(points)} points"
+        )
         confirm_timestamp = self._to_unix_seconds(points[confirm_index].date)
         grade = "oversold" if p2.rsi <= 30 else "neutral"
         return {
@@ -453,6 +462,7 @@ class DivergenceDetectorService:
         points: List[PriceRsiPoint],
         historical_pivots: List[int],
         recent_pivots: List[Tuple[int, int]],
+        pivot_right_counts: Optional[Dict[int, int]] = None,
     ) -> List[Dict[str, object]]:
         """Detect emerging divergences with relaxed RSI swing-low rules (allows 2-3 violations).
 
@@ -483,8 +493,12 @@ class DivergenceDetectorService:
         for idx, rc in recent_pivots:
             all_p2_candidates.append((idx, rc))
         for idx in historical_pivots:
-            # Estimate right_count for historical pivots (already >= 5)
-            all_p2_candidates.append((idx, 5))
+            right_count = (
+                pivot_right_counts[idx]
+                if pivot_right_counts is not None and idx in pivot_right_counts
+                else self.config.pivot_left_window
+            )
+            all_p2_candidates.append((idx, right_count))
 
         for p2_index, right_count in all_p2_candidates:
             # For emerging, allow more RSI violations (up to 3 in left window)
@@ -598,7 +612,10 @@ class DivergenceDetectorService:
         events.extend(aggressive_events)
 
         emerging_events = self._detect_emerging_divergence_events(
-            points, historical_pivots, confirmed_pivots + aggressive_pivots
+            points,
+            historical_pivots,
+            confirmed_pivots + aggressive_pivots,
+            pivot_right_counts=dict(pivot_candidates),
         )
         events.extend(emerging_events)
 

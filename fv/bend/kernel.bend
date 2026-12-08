@@ -90,13 +90,9 @@ def valid_config(cfg: Config) -> Bool:
         )
       )
 
-# StockHub default config (divergence_detector.py:13-17):
-# left_window=5, agg=0..1, conf=2..5 (bug: conf_max == left_window)
+# StockHub default config (divergence_detector.py:14-18):
+# left_window=5, agg=0..1, conf=2..4 (non-overlapping, conf_max < left_window)
 def default_config() -> Config:
-  Config{5n, 0n, 1n, 2n, 5n}
-
-# Repaired non-overlapping config: conf_max=4 < left_window=5
-def fixed_config() -> Config:
   Config{5n, 0n, 1n, 2n, 4n}
 
 # Earliest bar index at which a pivot at p2 with right_count future bars is observable;

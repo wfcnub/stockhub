@@ -40,7 +40,7 @@ export const LOOKBACK_DAYS_OPTIONS = [1, 3, 7, 14, 30] as const;
 
 export const DEFAULT_PIVOT_LEFT_WINDOW = 5;
 export const DEFAULT_CONFIRMED_RIGHT_MIN = 2;
-export const DEFAULT_CONFIRMED_RIGHT_MAX = 5;
+export const DEFAULT_CONFIRMED_RIGHT_MAX = 4;
 export const DEFAULT_AGGRESSIVE_RIGHT_MIN = 0;
 export const DEFAULT_AGGRESSIVE_RIGHT_MAX = 1;
 

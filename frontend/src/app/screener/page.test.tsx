@@ -97,7 +97,7 @@ describe('screener URL defaults', () => {
     expect(api.getDivergenceScreener.mock.calls[0][1]).toMatchObject({
       pivot_left_window: 5,
       confirmed_right_min: 2,
-      confirmed_right_max: 5,
+      confirmed_right_max: 4,
       aggressive_right_min: 0,
       aggressive_right_max: 1,
       include_invalidated: false,

@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.3)
+# StockHub API Contract (v1.2.4)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -495,7 +495,7 @@ Returns divergence events for chart overlays for a single ticker.
 |------|------|---------|-------------|
 | pivot_left_window | int | 5 | Left bars required for pivot (1-20) |
 | confirmed_right_min | int | 2 | Confirmed min right bars (0-10) |
-| confirmed_right_max | int | 5 | Confirmed max right bars (0-10) |
+| confirmed_right_max | int | 4 | Confirmed max right bars (0-10) |
 | aggressive_right_min | int | 0 | Aggressive min right bars (0-10) |
 | aggressive_right_max | int | 1 | Aggressive max right bars (0-10) |
 | include_invalidated | bool | false | Include invalidated aggressive/emerging events |
@@ -504,6 +504,7 @@ Returns divergence events for chart overlays for a single ticker.
 - `confirmed_right_min <= confirmed_right_max`
 - `aggressive_right_min <= aggressive_right_max`
 - `confirmed_right_min > aggressive_right_max` (no overlap)
+- `confirmed_right_max < pivot_left_window` (keeps the confirmed bucket reachable below the historical threshold)
 
 **Detection Notes:**
 - `p1` and `p2` are emitted only when RSI(14) at those anchors forms swing lows using `pivot_left_window` and the available right-window confirmation.
@@ -590,7 +591,7 @@ Returns recent divergence signals across market.
 | limit | int | 500 | Max rows (1-5000) |
 | pivot_left_window | int | 5 | Left bars required for pivot (1-20) |
 | confirmed_right_min | int | 2 | Confirmed min right bars (0-10) |
-| confirmed_right_max | int | 5 | Confirmed max right bars (0-10) |
+| confirmed_right_max | int | 4 | Confirmed max right bars (0-10) |
 | aggressive_right_min | int | 0 | Aggressive min right bars (0-10) |
 | aggressive_right_max | int | 1 | Aggressive max right bars (0-10) |
 
@@ -1018,6 +1019,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.4 | 2026-12-08 | Divergence buckets fix (#51): default `confirmed_right_max` lowered from `5` to `4` (below `pivot_left_window=5`), added `confirmed_right_max < pivot_left_window` validation (400 on violation), and emerging events for historical pivots now report their real right count instead of a fixed `5`. |
 | 1.2.3 | 2026-12-08 | Divergence look-ahead fix (#50): `confirmation_timestamp` and `signal_timestamp` are now stamped at the confirming bar (`p2 + confirmation_degree`) while `trough_timestamp` stays at `p2.date`. No schema or field shape changes. |
 | 1.2.2 | 2026-12-07 | No shape or behaviour change. Documentation fix: divergence events are invalidated by a later candle with `low < invalidation_level` (strict), as the code and section 7 already say; the `low <= invalidation_level` wording in rows 1.0.4 and 1.1.0 is superseded. Whether `p1.low` is the right level for confirmed events is an open product question (#72). |
 | 1.2.1 | 2026-12-07 | No shape changes. The sync now fills ticker `name`/`sector`/`industry` and a daily `key_metrics` row from Yahoo Finance (units documented under `GET /tickers/{symbol}`). A ticker with no source data on a first or full sync now counts in `failed_tickers` (`NoPriceDataError`). |
