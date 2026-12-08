@@ -1,14 +1,13 @@
 import Base
 import ./kernel.bend as K
 
-# 1. Real StockHub default config bug:
-#    With left_window=5 and confirmed_right_max=5, right_count=5 is captured
-#    by Historical before the Confirmed branch is ever reached.
-law default_shadows_conf_max:
-  {K.classify_pivot(K.default_config(), 5n) == K.Historical{} : K.Bucket}
+# 1. StockHub default config is valid and its upper confirmed boundary (right_count = 4)
+#    reaches Confirmed instead of being shadowed by Historical (#51 fixed).
+law default_config_is_valid:
+  {K.valid_config(K.default_config()) == True{} : Bool}
 
-law default_conf_max_unreached:
-  {K.classify_pivot(K.default_config(), 5n) != K.Confirmed{} : K.Bucket}
+law default_conf_max_reaches_confirmed:
+  {K.classify_pivot(K.default_config(), K.cfg_conf_max(K.default_config())) == K.Confirmed{} : K.Bucket}
 
 # 2. Any candidate with right_count >= left_window classifies as Historical.
 law historical_above_window:

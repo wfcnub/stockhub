@@ -1,0 +1,323 @@
+'use client';
+
+import { useMemo } from 'react';
+import { type ColumnDef } from '@tanstack/react-table';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { ResultsTable } from '@/components/screener/ResultsTable';
+import {
+  ApplyButtons,
+  FilterField,
+  LookbackSelect,
+  NumberField,
+  PageSizeSelect,
+  STRATEGY_COLORS,
+  SwitchField,
+  SymbolCell,
+} from '@/components/screener/ScreenerControls';
+import { SignalBadge } from '@/components/screener/SignalBadge';
+import { StatStrip } from '@/components/screener/StatStrip';
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { formatDecimal, formatPrice } from '@/lib/format';
+import {
+  formatTimestamp,
+  normalizeGrade,
+  toGradeFilter,
+  toSignalFilter,
+  toStrategyFilter,
+  type DivergenceSummary,
+  type GradeFilter,
+  type SignalFilter,
+  type StrategyFilter,
+} from '@/lib/screenerLogic';
+import type { DivergenceScreenerItem } from '@/types';
+
+export interface DivergenceScreenerProps {
+  counts: DivergenceSummary;
+  rows: DivergenceScreenerItem[];
+  isLoading: boolean;
+  isRefreshing: boolean;
+  error: string | null;
+  strategyFilter: StrategyFilter;
+  onStrategyFilterChange: (value: StrategyFilter) => void;
+  signalFilter: SignalFilter;
+  onSignalFilterChange: (value: SignalFilter) => void;
+  gradeFilter: GradeFilter;
+  onGradeFilterChange: (value: GradeFilter) => void;
+  lookbackDays: number;
+  onLookbackDaysChange: (value: number) => void;
+  itemsPerPage: number;
+  onItemsPerPageChange: (value: number) => void;
+  includeInvalidated: boolean;
+  onIncludeInvalidatedChange: (checked: boolean) => void;
+  pivotLeftWindow: number;
+  onPivotLeftWindowChange: (value: number) => void;
+  confirmedRightMin: number;
+  onConfirmedRightMinChange: (value: number) => void;
+  confirmedRightMax: number;
+  onConfirmedRightMaxChange: (value: number) => void;
+  aggressiveRightMin: number;
+  onAggressiveRightMinChange: (value: number) => void;
+  aggressiveRightMax: number;
+  onAggressiveRightMaxChange: (value: number) => void;
+  onReset: () => void;
+  onApply: () => void;
+  getTickerHref: (symbol: string) => string;
+}
+
+export function DivergenceScreener({
+  counts,
+  rows,
+  isLoading,
+  isRefreshing,
+  error,
+  strategyFilter,
+  onStrategyFilterChange,
+  signalFilter,
+  onSignalFilterChange,
+  gradeFilter,
+  onGradeFilterChange,
+  lookbackDays,
+  onLookbackDaysChange,
+  itemsPerPage,
+  onItemsPerPageChange,
+  includeInvalidated,
+  onIncludeInvalidatedChange,
+  pivotLeftWindow,
+  onPivotLeftWindowChange,
+  confirmedRightMin,
+  onConfirmedRightMinChange,
+  confirmedRightMax,
+  onConfirmedRightMaxChange,
+  aggressiveRightMin,
+  onAggressiveRightMinChange,
+  aggressiveRightMax,
+  onAggressiveRightMaxChange,
+  onReset,
+  onApply,
+  getTickerHref,
+}: DivergenceScreenerProps) {
+  const columns = useMemo<ColumnDef<DivergenceScreenerItem>[]>(
+    () => [
+      {
+        id: 'signal_date',
+        header: 'Signal date',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{formatTimestamp(row.original.signal_timestamp)}</span>
+        ),
+      },
+      {
+        id: 'symbol',
+        header: 'Symbol',
+        cell: ({ row }) => (
+          <SymbolCell symbol={row.original.symbol} name={row.original.name} href={getTickerHref(row.original.symbol)} />
+        ),
+      },
+      {
+        id: 'strategy',
+        header: 'Strategy',
+        cell: ({ row }) => {
+          const strategy = row.original.strategy_type;
+          return (
+            <div className="flex items-center gap-1.5">
+              <SignalBadge color={STRATEGY_COLORS[strategy] ?? STRATEGY_COLORS.BULLISH_CONFIRMED}>
+                {strategy === 'BULLISH_AGGRESSIVE'
+                  ? 'Aggressive'
+                  : strategy === 'BULLISH_EMERGING'
+                    ? 'Emerging'
+                    : 'Confirmed'}
+              </SignalBadge>
+              {row.original.is_invalidated ? (
+                <Badge variant="outline" className="border-destructive/40 text-destructive">
+                  Invalidated
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'type',
+        header: 'Type',
+        cell: ({ row }) => <SignalBadge>{row.original.type}</SignalBadge>,
+      },
+      {
+        id: 'grade',
+        header: 'Grade',
+        cell: ({ row }) => {
+          const grade = normalizeGrade(row.original.grade) ?? 'neutral';
+          return <SignalBadge color={grade === 'oversold' ? 'var(--warning)' : undefined}>{grade}</SignalBadge>;
+        },
+      },
+      {
+        id: 'confirmation',
+        header: 'Conf.',
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {(row.original as { confirmation_degree?: number }).confirmation_degree ?? '-'}
+          </span>
+        ),
+      },
+      {
+        id: 'p1',
+        header: 'P1 low / RSI',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {formatPrice(row.original.p1.low)} / {formatDecimal(row.original.p1.rsi_14)}
+          </span>
+        ),
+      },
+      {
+        id: 'p2',
+        header: 'P2 low / RSI',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {formatPrice(row.original.p2.low)} / {formatDecimal(row.original.p2.rsi_14)}
+          </span>
+        ),
+      },
+    ],
+    [getTickerHref],
+  );
+
+  return (
+    <>
+      <StatStrip
+        isLoading={isLoading}
+        items={[
+          { label: 'Regular bullish', value: counts.regular },
+          { label: 'Hidden bullish', value: counts.hidden },
+          { label: 'Confirmed', value: counts.confirmed, color: STRATEGY_COLORS.BULLISH_CONFIRMED },
+          { label: 'Aggressive', value: counts.aggressive, color: STRATEGY_COLORS.BULLISH_AGGRESSIVE },
+          {
+            label: 'Emerging',
+            value: counts.emerging,
+            color: STRATEGY_COLORS.BULLISH_EMERGING,
+            note: includeInvalidated ? `Invalidated: ${counts.invalidated}` : undefined,
+          },
+          { label: 'Oversold grade', value: counts.oversold, color: 'var(--warning)' },
+        ]}
+      />
+
+      <Card className="gap-6 px-5 py-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <FilterField label="Strategy" htmlFor="strategyFilter">
+            <Select value={strategyFilter} onValueChange={(value) => onStrategyFilterChange(toStrategyFilter(value))}>
+              <SelectTrigger id="strategyFilter" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All strategies</SelectItem>
+                <SelectItem value="BULLISH_CONFIRMED">Bullish confirmed</SelectItem>
+                <SelectItem value="BULLISH_AGGRESSIVE">Bullish aggressive</SelectItem>
+                <SelectItem value="BULLISH_EMERGING">Bullish emerging</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Signal type" htmlFor="signalFilter">
+            <Select value={signalFilter} onValueChange={(value) => onSignalFilterChange(toSignalFilter(value))}>
+              <SelectTrigger id="signalFilter" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All signals</SelectItem>
+                <SelectItem value="regular">Regular bullish</SelectItem>
+                <SelectItem value="hidden">Hidden bullish</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Grade" htmlFor="gradeFilter">
+            <Select value={gradeFilter} onValueChange={(value) => onGradeFilterChange(toGradeFilter(value))}>
+              <SelectTrigger id="gradeFilter" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All grades</SelectItem>
+                <SelectItem value="oversold">Oversold</SelectItem>
+                <SelectItem value="neutral">Neutral</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <LookbackSelect value={lookbackDays} onChange={onLookbackDaysChange} />
+          <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
+        </div>
+
+        <SwitchField
+          id="auditMode"
+          label="Include invalidated signals"
+          checked={includeInvalidated}
+          onCheckedChange={onIncludeInvalidatedChange}
+        />
+
+        <Separator />
+
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-semibold">Detection settings</legend>
+          <p className="text-xs text-muted-foreground">
+            Bars on each side of a pivot. Wider right windows confirm more but signal later.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            <NumberField
+              id="pivotLeftWindow"
+              label="Pivot left"
+              min={1}
+              max={20}
+              value={pivotLeftWindow}
+              onChange={onPivotLeftWindowChange}
+            />
+            <NumberField
+              id="confirmedRightMin"
+              label="Confirmed min"
+              min={0}
+              max={10}
+              value={confirmedRightMin}
+              onChange={onConfirmedRightMinChange}
+            />
+            <NumberField
+              id="confirmedRightMax"
+              label="Confirmed max"
+              min={0}
+              max={10}
+              value={confirmedRightMax}
+              onChange={onConfirmedRightMaxChange}
+            />
+            <NumberField
+              id="aggressiveRightMin"
+              label="Aggressive min"
+              min={0}
+              max={10}
+              value={aggressiveRightMin}
+              onChange={onAggressiveRightMinChange}
+            />
+            <NumberField
+              id="aggressiveRightMax"
+              label="Aggressive max"
+              min={0}
+              max={10}
+              value={aggressiveRightMax}
+              onChange={onAggressiveRightMaxChange}
+            />
+            <ApplyButtons onReset={onReset} onApply={onApply} isRefreshing={isRefreshing} />
+          </div>
+        </fieldset>
+      </Card>
+
+      {error ? <ErrorNotice title="Failed to load signals" message={error} /> : null}
+
+      <Card className="gap-0 py-0">
+        <ResultsTable
+          columns={columns}
+          rows={rows}
+          getRowId={(item) =>
+            `${item.symbol}-${item.strategy_type}-${item.type}-${item.p1.timestamp}-${item.p2.timestamp}-${item.signal_timestamp}`
+          }
+          isLoading={isLoading}
+          loadingLabel="Loading divergence signals..."
+          emptyMessage="No divergence signals match this filter."
+        />
+      </Card>
+    </>
+  );
+}

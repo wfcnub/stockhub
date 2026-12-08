@@ -1,0 +1,354 @@
+'use client';
+
+import { useMemo } from 'react';
+import { type ColumnDef } from '@tanstack/react-table';
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { ResultsTable } from '@/components/screener/ResultsTable';
+import {
+  ApplyButtons,
+  FilterField,
+  LookbackSelect,
+  NumberField,
+  PageSizeSelect,
+  SwitchField,
+  SymbolCell,
+} from '@/components/screener/ScreenerControls';
+import { SignalBadge } from '@/components/screener/SignalBadge';
+import { StatStrip } from '@/components/screener/StatStrip';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { formatDecimal, formatNumber } from '@/lib/format';
+import {
+  formatBreakoutDirection,
+  formatTimestamp,
+  formatTriangleType,
+  normalizeIndexCode,
+  toTriangleDirectionFilter,
+  toTriangleStateFilter,
+  toTriangleTypeFilter,
+  type TriangleDirectionFilter,
+  type TriangleStateFilter,
+  type TriangleSummary,
+  type TriangleTypeFilter,
+} from '@/lib/screenerLogic';
+import type { BreakoutDirection, TriangleScreenerItem } from '@/types';
+
+export interface TriangleScreenerProps {
+  counts: TriangleSummary;
+  rows: TriangleScreenerItem[];
+  isLoading: boolean;
+  isRefreshing: boolean;
+  error: string | null;
+  typeFilter: TriangleTypeFilter;
+  onTypeFilterChange: (value: TriangleTypeFilter) => void;
+  stateFilter: TriangleStateFilter;
+  onStateFilterChange: (value: TriangleStateFilter) => void;
+  directionFilter: TriangleDirectionFilter;
+  onDirectionFilterChange: (value: TriangleDirectionFilter) => void;
+  minConfidence: number;
+  onMinConfidenceChange: (value: number) => void;
+  lookbackDays: number;
+  onLookbackDaysChange: (value: number) => void;
+  itemsPerPage: number;
+  onItemsPerPageChange: (value: number) => void;
+  includePotential: boolean;
+  onIncludePotentialChange: (checked: boolean) => void;
+  includeBreakouts: boolean;
+  onIncludeBreakoutsChange: (checked: boolean) => void;
+  breakoutRelaxed: boolean;
+  onBreakoutRelaxedChange: (checked: boolean) => void;
+  lookbackBars: number;
+  onLookbackBarsChange: (value: number) => void;
+  pivotLeftWindow: number;
+  onPivotLeftWindowChange: (value: number) => void;
+  pivotRightWindow: number;
+  onPivotRightWindowChange: (value: number) => void;
+  indexCode: string;
+  onIndexCodeChange: (value: string) => void;
+  onReset: () => void;
+  onApply: () => void;
+  getTickerHref: (symbol: string) => string;
+}
+
+function DirectionCell({ direction }: { direction: BreakoutDirection | null }) {
+  if (!direction) {
+    return <span className="text-muted-foreground">-</span>;
+  }
+
+  const isBullish = direction === 'bullish';
+  const Icon = isBullish ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className={`inline-flex items-center gap-1 font-medium ${isBullish ? 'text-positive' : 'text-negative'}`}>
+      <Icon className="size-4" aria-hidden="true" />
+      {formatBreakoutDirection(direction)}
+    </span>
+  );
+}
+
+export function TriangleScreener({
+  counts,
+  rows,
+  isLoading,
+  isRefreshing,
+  error,
+  typeFilter,
+  onTypeFilterChange,
+  stateFilter,
+  onStateFilterChange,
+  directionFilter,
+  onDirectionFilterChange,
+  minConfidence,
+  onMinConfidenceChange,
+  lookbackDays,
+  onLookbackDaysChange,
+  itemsPerPage,
+  onItemsPerPageChange,
+  includePotential,
+  onIncludePotentialChange,
+  includeBreakouts,
+  onIncludeBreakoutsChange,
+  breakoutRelaxed,
+  onBreakoutRelaxedChange,
+  lookbackBars,
+  onLookbackBarsChange,
+  pivotLeftWindow,
+  onPivotLeftWindowChange,
+  pivotRightWindow,
+  onPivotRightWindowChange,
+  indexCode,
+  onIndexCodeChange,
+  onReset,
+  onApply,
+  getTickerHref,
+}: TriangleScreenerProps) {
+  const columns = useMemo<ColumnDef<TriangleScreenerItem>[]>(
+    () => [
+      {
+        id: 'signal_date',
+        header: 'Signal date',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{formatTimestamp(row.original.signal_timestamp)}</span>
+        ),
+      },
+      {
+        id: 'symbol',
+        header: 'Symbol',
+        cell: ({ row }) => (
+          <SymbolCell symbol={row.original.symbol} name={row.original.name} href={getTickerHref(row.original.symbol)} />
+        ),
+      },
+      {
+        id: 'triangle_type',
+        header: 'Type',
+        cell: ({ row }) => <SignalBadge>{formatTriangleType(row.original.triangle_type)}</SignalBadge>,
+      },
+      {
+        id: 'state',
+        header: 'State',
+        cell: ({ row }) => (
+          <SignalBadge color={row.original.state === 'potential' ? 'var(--signal-pending)' : undefined}>
+            {row.original.state}
+          </SignalBadge>
+        ),
+      },
+      {
+        id: 'direction',
+        header: 'Direction',
+        cell: ({ row }) => <DirectionCell direction={row.original.breakout_direction} />,
+      },
+      {
+        id: 'confidence',
+        header: 'Confidence',
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            <span className="font-semibold tabular-nums">{formatNumber(row.original.confidence_score, 1)}</span>{' '}
+            <span className="text-muted-foreground capitalize">{row.original.confidence_level}</span>
+          </span>
+        ),
+      },
+      {
+        id: 'touches',
+        header: 'Touches U/L/T',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {row.original.upper_touch_count} / {row.original.lower_touch_count} / {row.original.total_touch_count}
+          </span>
+        ),
+      },
+      {
+        id: 'breakout_closes',
+        header: 'Breakout closes',
+        cell: ({ row }) => <span className="tabular-nums">{row.original.breakout_close_count}</span>,
+      },
+      {
+        id: 'volume_ratio',
+        header: 'Volume ratio',
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {row.original.volume_ratio !== null ? formatDecimal(row.original.volume_ratio) : '-'}
+          </span>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        cell: ({ row }) => <span className="whitespace-normal text-muted-foreground">{row.original.action}</span>,
+      },
+    ],
+    [getTickerHref],
+  );
+
+  return (
+    <>
+      <StatStrip
+        isLoading={isLoading}
+        items={[
+          { label: 'Potential', value: counts.potential, color: 'var(--signal-pending)' },
+          { label: 'Breakouts', value: counts.breakout },
+          { label: 'Bullish breakouts', value: counts.bullish, color: 'var(--positive)' },
+          { label: 'Bearish breakouts', value: counts.bearish, color: 'var(--negative)' },
+          { label: 'High confidence', value: counts.highConfidence },
+        ]}
+      />
+
+      <Card className="gap-6 px-5 py-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+          <FilterField label="Triangle type" htmlFor="triangleTypeFilter">
+            <Select value={typeFilter} onValueChange={(value) => onTypeFilterChange(toTriangleTypeFilter(value))}>
+              <SelectTrigger id="triangleTypeFilter" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                <SelectItem value="symmetrical">Symmetrical</SelectItem>
+                <SelectItem value="ascending">Ascending</SelectItem>
+                <SelectItem value="descending">Descending</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="State" htmlFor="triangleStateFilter">
+            <Select value={stateFilter} onValueChange={(value) => onStateFilterChange(toTriangleStateFilter(value))}>
+              <SelectTrigger id="triangleStateFilter" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All states</SelectItem>
+                <SelectItem value="potential">Potential</SelectItem>
+                <SelectItem value="breakout">Breakout</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Direction" htmlFor="triangleDirectionFilter">
+            <Select
+              value={directionFilter}
+              onValueChange={(value) => onDirectionFilterChange(toTriangleDirectionFilter(value))}
+            >
+              <SelectTrigger id="triangleDirectionFilter" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All directions</SelectItem>
+                <SelectItem value="bullish">Bullish</SelectItem>
+                <SelectItem value="bearish">Bearish</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <NumberField
+            id="triangleMinConfidence"
+            label="Min confidence"
+            min={0}
+            max={100}
+            value={minConfidence}
+            onChange={onMinConfidenceChange}
+          />
+          <LookbackSelect value={lookbackDays} onChange={onLookbackDaysChange} />
+          <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
+        </div>
+
+        <div className="flex flex-wrap gap-x-8 gap-y-3">
+          <SwitchField
+            id="triangleIncludePotential"
+            label="Include potential"
+            checked={includePotential}
+            onCheckedChange={onIncludePotentialChange}
+          />
+          <SwitchField
+            id="triangleIncludeBreakouts"
+            label="Include breakouts"
+            checked={includeBreakouts}
+            onCheckedChange={onIncludeBreakoutsChange}
+          />
+          <SwitchField
+            id="triangleBreakoutRelaxed"
+            label="Relaxed breakout rule"
+            checked={breakoutRelaxed}
+            onCheckedChange={onBreakoutRelaxedChange}
+          />
+        </div>
+
+        <Separator />
+
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-semibold">Detection settings</legend>
+          <p className="text-xs text-muted-foreground">
+            Narrow windows find more triangles; wide windows are stricter.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            <NumberField
+              id="triangleLookback"
+              label="Lookback bars"
+              min={30}
+              max={180}
+              value={lookbackBars}
+              onChange={onLookbackBarsChange}
+            />
+            <NumberField
+              id="trianglePivotLeft"
+              label="Pivot left"
+              min={1}
+              max={10}
+              value={pivotLeftWindow}
+              onChange={onPivotLeftWindowChange}
+            />
+            <NumberField
+              id="trianglePivotRight"
+              label="Pivot right"
+              min={0}
+              max={10}
+              value={pivotRightWindow}
+              onChange={onPivotRightWindowChange}
+            />
+            <FilterField label="Index code" htmlFor="triangleIndexCode">
+              <Input
+                id="triangleIndexCode"
+                value={indexCode}
+                onChange={(e) => onIndexCodeChange(normalizeIndexCode(e.target.value))}
+                placeholder="Any"
+                className="uppercase"
+              />
+            </FilterField>
+            <ApplyButtons onReset={onReset} onApply={onApply} isRefreshing={isRefreshing} />
+          </div>
+        </fieldset>
+      </Card>
+
+      {error ? <ErrorNotice title="Failed to load signals" message={error} /> : null}
+
+      <Card className="gap-0 py-0">
+        <ResultsTable
+          columns={columns}
+          rows={rows}
+          getRowId={(item) =>
+            `${item.symbol}-${item.triangle_type}-${item.state}-${item.signal_timestamp}-${item.confidence_score}`
+          }
+          isLoading={isLoading}
+          loadingLabel="Loading triangle signals..."
+          emptyMessage="No triangle signals match this filter."
+        />
+      </Card>
+    </>
+  );
+}

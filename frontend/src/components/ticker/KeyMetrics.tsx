@@ -3,7 +3,7 @@
 import type { KeyMetrics as KeyMetricsType } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { formatNumber, formatPercent, formatRupiahCompact } from '@/lib/format';
+import { formatDate, formatNumber, formatPercent, formatRupiahCompact } from '@/lib/format';
 
 interface KeyMetricsProps {
   symbol: string;
@@ -33,14 +33,7 @@ export function KeyMetrics({ symbol, name, sector, metrics }: KeyMetricsProps) {
           <p className="mt-1 truncate text-base text-muted-foreground md:text-lg">{name}</p>
         </div>
         {metrics?.observation_date ? (
-          <p className="text-xs text-subtle-foreground">
-            Data as of{' '}
-            {new Date(metrics.observation_date).toLocaleDateString('en-US', {
-              year: 'numeric',
-              month: 'long',
-              day: 'numeric',
-            })}
-          </p>
+          <p className="text-xs text-subtle-foreground">Data as of {formatDate(metrics.observation_date)}</p>
         ) : null}
       </div>
 

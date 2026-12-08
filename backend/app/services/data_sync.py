@@ -229,6 +229,8 @@ class DataSyncService:
                     since = earliest_changed
                 if full_recompute or earliest_changed is not None:
                     indicators_written = self._calculate_and_upsert_indicators(ticker_id, since)
+                # Commit prices and indicators atomically in one transaction (#53).
+                self.db.commit()
 
             # Prices and indicators are committed at this point; company info is best effort
             # and never fails the ticker (see update_company_info).
@@ -351,7 +353,7 @@ class DataSyncService:
                 ),
             ).returning(table.c.date)
             changed_dates.extend(self.db.scalars(upsert).all())
-        self.db.commit()
+        self.db.flush()
         return len(changed_dates), (min(changed_dates) if changed_dates else None)
 
     def _calculate_and_upsert_indicators(self, ticker_id: int, since: Optional[date] = None) -> int:
@@ -522,6 +524,7 @@ class DataSyncService:
                 ma_type="sma",
                 indicator_type=self.MACD_SMA_TYPE,
             )
+            self.db.commit()
             tickers_processed += 1
 
         return {
@@ -567,5 +570,5 @@ class DataSyncService:
                 ),
             ).returning(table.c.id)
             written += len(self.db.scalars(upsert).all())
-        self.db.commit()
+        self.db.flush()
         return written

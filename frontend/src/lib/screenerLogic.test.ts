@@ -196,7 +196,7 @@ describe('URL state', () => {
     expect(defaults.divergence).toEqual({
       pivotLeft: 5,
       confirmedMin: 2,
-      confirmedMax: 5,
+      confirmedMax: 4,
       aggressiveMin: 0,
       aggressiveMax: 1,
       includeInvalidated: false,
@@ -303,7 +303,7 @@ describe('request parameters', () => {
     expect(buildDivergenceQueryParams({ ...defaults.divergence, includeInvalidated: true })).toEqual({
       pivot_left_window: 5,
       confirmed_right_min: 2,
-      confirmed_right_max: 5,
+      confirmed_right_max: 4,
       aggressive_right_min: 0,
       aggressive_right_max: 1,
       include_invalidated: true,
