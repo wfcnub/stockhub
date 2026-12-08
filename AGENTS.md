@@ -47,6 +47,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `backend/app/schemas/`: Pydantic response models of every route (`common`, `market`, `signals`, `sync`). `backend/openapi.json` is generated from them.
   - `backend/app/models/`: DB models (tables listed in `DB_DESIGN.md`).
   - `backend/app/services/`: domain logic (sync pipeline, divergence and triangle detection).
+  - `backend/app/evaluation/`: read-only signal evaluation module and CLI (forward returns, hit rates, bootstrap CIs vs random-date baseline, invalidation impact).
   - `backend/app/sync/`: the sync worker CLI and its runner.
   - `backend/indicators/`: indicator implementations and registry.
   - `backend/tests/`: pytest suite (indicators golden tests, sync, migrations, config).
@@ -91,6 +92,9 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Indicator golden tests (`backend/tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
   - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`.
+- Signal evaluation (read-only CLI; never writes to the DB):
+  - `cd backend && uv run python -m app.evaluation --index JCI --horizons 5,10,20 --seed 42` (options: `--symbols`, `--include-inactive`, `--bootstrap`, `--format markdown|json`, `--output <path>`)
+  - Offline/synthetic run (no DB required): `cd backend && uv run python -m app.evaluation --synthetic --seed 42`
 - Data sync (separate worker process; the API never runs syncs itself):
   - `cd backend && uv run python -m app.sync run --index JCI` (options: `--start-date`, `--workers`, `--skip-ticker-list`, `--full`)
   - `cd backend && uv run python -m app.sync recover` (mark jobs without a live worker as failed)

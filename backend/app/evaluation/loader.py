@@ -1,0 +1,93 @@
+"""Read-only database loader for signal evaluation.
+
+Never writes to the database: sets PostgreSQL transactions to READ ONLY and
+reads only `tickers`, `daily_prices`, and `technical_indicators` (RSI-14).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from sqlalchemy import and_, text
+from sqlalchemy.orm import Session
+
+from app.evaluation.evaluator import EvalBar
+from app.models import DailyPrice, Index, TechnicalIndicator, Ticker
+from app.services.divergence_detector import RSI_WINDOW_PERIOD
+
+
+def load_bars_from_db(
+    db: Session,
+    *,
+    index_code: str | None = None,
+    symbols: Sequence[str] | None = None,
+    active_only: bool = True,
+) -> dict[str, list[EvalBar]]:
+    """Load OHLCV + RSI(14) series per ticker from PostgreSQL in read-only mode."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        db.execute(text("SET TRANSACTION READ ONLY"))
+
+    ticker_query = db.query(Ticker.id, Ticker.symbol)
+    if active_only:
+        ticker_query = ticker_query.filter(Ticker.is_active.is_(True))
+    if index_code is not None:
+        ticker_query = ticker_query.join(Index, Index.id == Ticker.index_id).filter(
+            Index.code == index_code.upper()
+        )
+    if symbols:
+        normalized = [s.strip().upper() for s in symbols if s.strip()]
+        ticker_query = ticker_query.filter(Ticker.symbol.in_(normalized))
+
+    tickers = ticker_query.order_by(Ticker.symbol.asc()).all()
+    if not tickers:
+        return {}
+
+    bars_by_symbol: dict[str, list[EvalBar]] = {}
+    for ticker_id, symbol in tickers:
+        rows = (
+            db.query(
+                DailyPrice.date.label("date"),
+                DailyPrice.high.label("high"),
+                DailyPrice.low.label("low"),
+                DailyPrice.close.label("close"),
+                DailyPrice.volume.label("volume"),
+                TechnicalIndicator.value.label("rsi"),
+            )
+            .outerjoin(
+                TechnicalIndicator,
+                and_(
+                    TechnicalIndicator.ticker_id == DailyPrice.ticker_id,
+                    TechnicalIndicator.date == DailyPrice.date,
+                    TechnicalIndicator.indicator_type == "rsi",
+                    TechnicalIndicator.window_period == RSI_WINDOW_PERIOD,
+                ),
+            )
+            .filter(
+                DailyPrice.ticker_id == ticker_id,
+                DailyPrice.high.isnot(None),
+                DailyPrice.low.isnot(None),
+                DailyPrice.close.isnot(None),
+            )
+            .order_by(DailyPrice.date.asc())
+            .all()
+        )
+
+        bars: list[EvalBar] = []
+        for row in rows:
+            if row.high is None or row.low is None or row.close is None:
+                continue
+            bars.append(
+                EvalBar(
+                    date=row.date,
+                    high=float(row.high),
+                    low=float(row.low),
+                    close=float(row.close),
+                    volume=float(row.volume) if row.volume is not None else None,
+                    rsi=float(row.rsi) if row.rsi is not None else None,
+                )
+            )
+        if bars:
+            bars_by_symbol[symbol] = bars
+
+    return bars_by_symbol
