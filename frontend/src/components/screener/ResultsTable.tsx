@@ -1,11 +1,15 @@
 'use client';
 
-import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
+import { flexRender, tableFeatures, useTable, type ColumnDef, type RowData } from '@tanstack/react-table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-interface ResultsTableProps<T> {
-  columns: ColumnDef<T>[];
+const resultsTableFeatures = tableFeatures({});
+
+export type ResultsTableColumnDef<T extends RowData> = ColumnDef<typeof resultsTableFeatures, T>;
+
+interface ResultsTableProps<T extends RowData> {
+  columns: ResultsTableColumnDef<T>[];
   /** The rows of the current page; paging and filtering happen in the page (they drive the URL). */
   rows: T[];
   getRowId: (row: T) => string;
@@ -17,7 +21,7 @@ interface ResultsTableProps<T> {
 const SKELETON_ROWS = 6;
 
 /** shadcn Table rendered through TanStack Table; one look for both screener modes. */
-export function ResultsTable<T>({
+export function ResultsTable<T extends RowData>({
   columns,
   rows,
   getRowId,
@@ -25,15 +29,11 @@ export function ResultsTable<T>({
   emptyMessage,
   loadingLabel,
 }: ResultsTableProps<T>) {
-  // TanStack Table returns new function references on every render, which the React Compiler cannot
-  // memoise; this component does not pass them to memoised children, so that is fine.
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({
+  const table = useTable({
+    features: resultsTableFeatures,
     data: rows,
     columns,
     getRowId: (row) => getRowId(row),
-    getCoreRowModel: getCoreRowModel(),
-    manualPagination: true,
   });
 
   return (
@@ -72,7 +72,7 @@ export function ResultsTable<T>({
         ) : (
           table.getRowModel().rows.map((row) => (
             <TableRow key={row.id} className="h-14">
-              {row.getVisibleCells().map((cell) => (
+              {row.getAllCells().map((cell) => (
                 <TableCell key={cell.id} className="whitespace-nowrap first:pl-5 last:pr-5">
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>

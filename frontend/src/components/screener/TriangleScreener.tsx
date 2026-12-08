@@ -1,10 +1,9 @@
 'use client';
 
 import { useMemo } from 'react';
-import { type ColumnDef } from '@tanstack/react-table';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
-import { ResultsTable } from '@/components/screener/ResultsTable';
+import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/ResultsTable';
 import {
   ApplyButtons,
   FilterField,
@@ -124,7 +123,7 @@ export function TriangleScreener({
   onApply,
   getTickerHref,
 }: TriangleScreenerProps) {
-  const columns = useMemo<ColumnDef<TriangleScreenerItem>[]>(
+  const columns = useMemo<ResultsTableColumnDef<TriangleScreenerItem>[]>(
     () => [
       {
         id: 'signal_date',
