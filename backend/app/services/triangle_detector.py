@@ -724,8 +724,13 @@ class TriangleDetectorService:
             action=action,
         )
 
-    def detect_for_ticker(self, ticker_id: int) -> List[Dict[str, object]]:
-        bars = self._fetch_prices(ticker_id=ticker_id)
+    def detect_for_ticker(
+        self,
+        ticker_id: int,
+        bars: Optional[List[PriceBar]] = None,
+    ) -> List[Dict[str, object]]:
+        if bars is None:
+            bars = self._fetch_prices(ticker_id=ticker_id)
 
         if len(bars) < self.config.lookback_bars:
             return []
