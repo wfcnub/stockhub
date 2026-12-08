@@ -1,9 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
-import { type ColumnDef } from '@tanstack/react-table';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
-import { ResultsTable } from '@/components/screener/ResultsTable';
+import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/ResultsTable';
 import {
   ApplyButtons,
   FilterField,
@@ -103,7 +102,7 @@ export function DivergenceScreener({
   onApply,
   getTickerHref,
 }: DivergenceScreenerProps) {
-  const columns = useMemo<ColumnDef<DivergenceScreenerItem>[]>(
+  const columns = useMemo<ResultsTableColumnDef<DivergenceScreenerItem>[]>(
     () => [
       {
         id: 'signal_date',
