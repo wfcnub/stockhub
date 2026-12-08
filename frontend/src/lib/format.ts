@@ -1,12 +1,14 @@
 /**
- * Shared number formats for the whole UI.
+ * Shared number and date formats for the whole UI.
  *
  * StockHub shows IDX stocks priced in rupiah, so numbers use the Indonesian convention (id-ID):
- * "." groups thousands and "," marks decimals (11.573,05). Use these helpers in tables, metrics,
- * tooltips and charts instead of calling toLocaleString or toFixed directly.
+ * "." groups thousands and "," marks decimals (11.573,05). Dates stay in English (en-GB) so
+ * month names match the rest of the UI (02 Mar 2026). Use these helpers in tables, metrics,
+ * tooltips and charts instead of calling toLocaleString, toLocaleDateString or toFixed directly.
  */
 
 export const NUMBER_LOCALE = 'id-ID';
+export const DATE_LOCALE = 'en-GB';
 
 const EMPTY = '-';
 
@@ -93,3 +95,51 @@ export const CHART_VOLUME_FORMAT = {
   formatter: (value: number) => formatCompact(value),
   minMove: 1,
 } as const;
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const dateFormatter = new Intl.DateTimeFormat(DATE_LOCALE, {
+  year: 'numeric',
+  month: 'short',
+  day: '2-digit',
+});
+
+const utcDateFormatter = new Intl.DateTimeFormat(DATE_LOCALE, {
+  year: 'numeric',
+  month: 'short',
+  day: '2-digit',
+  timeZone: 'UTC',
+});
+
+const dateTimeFormatter = new Intl.DateTimeFormat(DATE_LOCALE, {
+  year: 'numeric',
+  month: 'short',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+function toValidDate(value: string | Date | null | undefined): { date: Date; dateOnly: boolean } | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : { date: value, dateOnly: false };
+  }
+  const dateOnly = DATE_ONLY_PATTERN.test(value);
+  const date = new Date(dateOnly ? `${value}T00:00:00Z` : value);
+  return Number.isNaN(date.getTime()) ? null : { date, dateOnly };
+}
+
+/** A calendar date in one locale (en-GB): 02 Mar 2026. Date-only YYYY-MM-DD strings stay in UTC. */
+export function formatDate(value: string | Date | null | undefined, fallback = EMPTY): string {
+  const parsed = toValidDate(value);
+  if (!parsed) return fallback;
+  return (parsed.dateOnly ? utcDateFormatter : dateFormatter).format(parsed.date);
+}
+
+/** A date and 24-hour time in one locale (en-GB): 02 Mar 2026, 10:30. */
+export function formatDateTime(value: string | Date | null | undefined, fallback = EMPTY): string {
+  const parsed = toValidDate(value);
+  if (!parsed) return fallback;
+  return dateTimeFormatter.format(parsed.date);
+}

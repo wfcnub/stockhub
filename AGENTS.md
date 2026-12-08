@@ -56,7 +56,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/lib/api.ts`: API client (contract-aligned). `frontend/src/types/index.ts`: request and response types (contract-aligned).
   - `frontend/src/app/globals.css`: Tailwind 4 (CSS-first, no Tailwind config file), shadcn semantic tokens for light (`:root`) and dark (`.dark`), and hex data tokens (`--positive`, `--negative`, `--signal-*`, `--ma-*`, `--chart-*`).
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
-  - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number formats). New logic of that kind goes there first.
+  - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number and date formats). New logic of that kind goes there first.
 - `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
 - `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
 - `scripts/check_docs.py`: docs drift check (section 0).
@@ -142,13 +142,14 @@ If a document needs no change, tick its "no change" box in the PR template.
 ### Frontend conventions
 
 - Colours: the brand green (`--primary`) is for controls only. Data uses `--positive`/`--negative` (up/down, % change), `--signal-confirmed`, `--signal-aggressive`, `--signal-pending` and `--ma-*`; no violet in signal colours. Chart-facing tokens are hex only, because `frontend/src/lib/chartTheme.ts` parses them and adds alpha with `withAlpha()`.
-- Numbers: one `id-ID` format (11.573,05) and IDR market cap, all from `frontend/src/lib/format.ts`. Never call `toLocaleString` or `toFixed` in components.
+- Numbers and dates: one `id-ID` number format (11.573,05), IDR market cap, and one `en-GB` date format (`02 Mar 2026` / `02 Mar 2026, 10:30`), all from `frontend/src/lib/format.ts`. Never call `toLocaleString`, `toLocaleDateString` or `toFixed` in components.
 - Tailwind 4 is CSS-first: configuration lives in `frontend/src/app/globals.css` (`@theme inline`, `@custom-variant dark`); the PostCSS plugin is `@tailwindcss/postcss`; there is no Tailwind config file.
 - shadcn/ui: components live in `frontend/src/components/ui/`, added with `npx shadcn@latest add`. `shadcn` and `tw-animate-css` are devDependencies (only `globals.css` imports them, at build time). `cn` comes from `frontend/src/lib/utils.ts`.
 - After regenerating `frontend/src/hooks/use-mobile.ts`, restore its `useSyncExternalStore` version: the generated one calls setState in an effect, which the react-hooks lint rules reject under `--max-warnings 0`.
 - Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`. Components with a Tooltip need a `TooltipProvider` in tests. Radix Tabs activate on pointer down, so use `userEvent`, not `fireEvent.click`. Tests and scripts must not depend on the shell environment (`frontend/vitest.config.mts` blanks the API env vars).
 - Lightweight Charts: a chart-level `localization.priceFormatter` overrides every scale, including volume. Set `priceFormat` per series with `CHART_PRICE_FORMAT`, `CHART_DECIMAL_FORMAT` or `CHART_VOLUME_FORMAT` from `frontend/src/lib/format.ts`. Do not set `localization.locale`; it also translates the date axis.
 - The Next.js API proxy forwards only `GET` and `HEAD`; admin actions are disabled in the UI unless `NEXT_PUBLIC_ADMIN_ACTIONS` is set (see `API_CONTRACT.md`).
+- TypeScript is pinned to 5.x (`.github/dependabot.yml` ignores major updates) because `openapi-typescript@7.13.0` requires `typescript: ^5.x` as a peer dependency and `npm ci` fails with TypeScript 7.
 
 ### Backend and data conventions
 
@@ -176,12 +177,12 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ## 10) Formal Verification (FV)
 
-Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the sync lock and recovery model `fv/tla/sync/` (#38) reproduces the #53 race as an expected violation and passes for the designed fix. Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
+Status: in the repo and CI (`fv/`, CI job `fv`, which installs Bend, Java 21 and the pinned `tla2tools.jar`; the smoke model `fv/tla/smoke/` proves TLC works, see `fv/README.md`; Java is not on codenv); the sync lock and recovery model `fv/tla/sync/` (#38) passes cleanly on the fixed protocol (#53 fixed). Approved by Aditya (2026-12-07): Hypothesis, Schemathesis, CrossHair and icontract as dev dependencies; Bend 2 and TLA+/TLC in CI. Lean and installs on the codenv host still need approval (and Elymas).
 
 | Layer | Code | Method | State |
 |---|---|---|---|
 | 1. Quant logic | `backend/app/services/divergence_detector.py`, `backend/app/services/triangle_detector.py` | Hypothesis properties; Bend 2 proofs on a discrete model; CrossHair optional | Hypothesis in `backend/tests/`; Bend model in `fv/bend/`, run in CI |
-| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC (`fv/tla/sync/`, run by CI job `fv`) | done; the #53 race is an expected violation |
+| 2. Sync orchestration | `backend/app/sync/runner.py`, `backend/app/sync/market_time.py`, `backend/app/services/data_sync.py`, `backend/app/routers/sync.py` | TLA+ spec checked with TLC (`fv/tla/sync/`, run by CI job `fv`) | done; all invariants pass (`fixed.cfg`) |
 | 3. API and DB contracts | `backend/app/routers/`, `backend/app/models/`, `API_CONTRACT.md`, `DB_DESIGN.md` | Schemathesis against the OpenAPI schema; docs drift check; PostgreSQL invariant queries | docs check, OpenAPI snapshot and Schemathesis run done |
 
 Invariants to keep true (the specs the FV checks encode):
@@ -198,12 +199,10 @@ Run every model: `cd backend && uv run python ../scripts/check_fv_manifest.py --
 
 Known findings (milestone M1; fix only in the assigned issue, pin with strict xfail until then):
 
-- #51 `divergence_detector.py`: default `confirmed_right_max == pivot_left_window`, so `right_count == 5` never reaches `confirmed`; `_detect_emerging_divergence_events` uses a fixed right count of `5` for historical pivots.
 - #52 `triangle_detector.py`: at the default thresholds a slope of exactly `-0.02` counts as both flat and falling.
-- #53 `data_sync.py`: prices commit before indicators; `backend/app/sync/runner.py`: `recover_stale_jobs` can mark a job failed just after a new worker takes the lock.
 - #54 `routers/indexes.py`, `routers/sync.py`: no `max_length` matching the `String(n)` columns (long input gives a 500); `routers/sync.py` writes naive `datetime.now()`.
 
-These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_divergence_detector.py` (#51) and `test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
+These findings are pinned by `pytest.mark.xfail(strict=True, reason="#<issue>")` tests in `backend/tests/test_triangle_detector.py` (#52). When you fix one, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
 - A confirmed regular divergence uses `p1.low` as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This matches the API contract, so it is pinned as behaviour, not a bug; whether it is the intended rule is a product question.
 
 ## 11) Agent Knowledge Hygiene

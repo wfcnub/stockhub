@@ -13,12 +13,10 @@ tool = "bend"
 files = ["fv/bend/kernel.bend", "fv/bend/LAWS.bend", "fv/bend/PROOF.bend"]
 run = "cd fv/bend && BEND_NO_TELEMETRY=1 bend PROOF.bend"
 expect = "ALL PROOFS CHECK"
-# Laws default_shadows_conf_max and default_conf_max_unreached prove finding #51 on the
-# current defaults; lookahead_ge_pivot and lookahead_strict_future encode the confirming-bar
-# index (p2 + right_count) now used by _build_confirmed_event (#50 fixed).
-# Fixing #51 changes DivergenceConfig, which trips this manifest: rewrite those two laws to
-# state the fixed behaviour (Confirmed reachable at the defaults).
-findings = [51]
+# All 7 laws hold for the fixed divergence detector (#50 and #51 fixed): default_config_is_valid
+# and default_conf_max_reaches_confirmed prove Confirmed is reachable at the defaults;
+# lookahead_ge_pivot and lookahead_strict_future encode the confirming-bar index (p2 + right_count).
+findings = []
 
 [[model.covers]]
 path = "backend/app/services/divergence_detector.py"
@@ -38,7 +36,7 @@ sha256 = "e47a02a2931031aaae6bb9e8a732f875120cb175e55093eefbc157951476a0c9"
 [[model.covers]]
 path = "backend/app/services/divergence_detector.py"
 symbol = "DivergenceDetectorService._build_confirmed_event"
-sha256 = "0e0f490b1bcce407d5a55b56700cb6ecf6f55e716dbc23d4d231611497639abc"
+sha256 = "8e1108fe609ea51b4ce5a286a9fb78c7efe5b95a1bcdb8c2ede6404315614f55"
 
 # CI smoke model: proves Java, tla2tools.jar and TLC work in the fv job. It models no code, so it
 # covers nothing (`covers = []`). The sync lock and recovery model (#38) gets its own entry.
@@ -50,40 +48,35 @@ covers = []
 run = "cd fv/tla/smoke && java -cp \"$TLA2TOOLS_JAR\" tlc2.TLC -config Smoke.cfg Smoke.tla"
 expect = "No error has been found"
 
-# Sync lock and recovery protocol (#38, finding #53). `run.sh` runs four TLC configs: three model
-# the code as it is and must violate their law (the documented expected failures of #53), one
-# models the designed repair and must pass. It prints SYNC LOCK MODEL AS EXPECTED only when all
-# four outcomes are the expected ones. When #53 is fixed in the code the covered hashes change:
-# switch the model to the fixed protocol (see the header of run.sh), then refresh the hashes.
+# Sync lock and recovery protocol (#38, #53 fixed). `run.sh` runs `fixed.cfg` against SyncLock.tla
+# and requires all four invariants (MutualExclusion, RunningJobIsInProgress, NoSpuriousBusy,
+# TerminalStable) to pass with no error.
 [[model]]
 name = "sync-lock-recovery"
 tool = "tlc"
 files = [
   "fv/tla/sync/SyncLock.tla",
   "fv/tla/sync/run.sh",
-  "fv/tla/sync/current_running_failed.cfg",
-  "fv/tla/sync/current_spurious_busy.cfg",
-  "fv/tla/sync/current_terminal_overwritten.cfg",
   "fv/tla/sync/fixed.cfg",
 ]
 run = "fv/tla/sync/run.sh"
 expect = "SYNC LOCK MODEL AS EXPECTED"
-findings = [53]
+findings = []
 
 [[model.covers]]
 path = "backend/app/sync/runner.py"
 symbol = "IndexLock"
-sha256 = "8f9c75d2fdf3047ad66ad7c1b8943c411cedb0ba0d20d9142aa8d9298107dc74"
+sha256 = "3422cdb2053634093fe819f4360526e9d728859c1ddd03ebd7bfbad3a43bcabe"
 
 [[model.covers]]
 path = "backend/app/sync/runner.py"
 symbol = "recover_stale_jobs"
-sha256 = "ee2a2733f13bef328f00c63652b2491c071243aca7278e5a5cf5f625ba988ba4"
+sha256 = "b2dd6c1dd44b4eb680dd9ed27c5a2fd5496f1d5b48d4e950dd757c079b146044"
 
 [[model.covers]]
 path = "backend/app/sync/runner.py"
 symbol = "run_job"
-sha256 = "237a22f94e781b5e08b1508b66c013b790dc516c42f1e7aa507865c061ada29c"
+sha256 = "cf61b858cbd94c16fb31d0162e413f51cc63f9e64ffe85ab9a10665a202f3eea"
 
 [[model.covers]]
 path = "backend/app/sync/runner.py"
