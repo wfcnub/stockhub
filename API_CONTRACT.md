@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.6)
+# StockHub API Contract (v1.2.7)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -518,7 +518,7 @@ Returns divergence events for chart overlays for a single ticker.
   - `BULLISH_EMERGING`: relaxed p1 rule (allows one RSI bar in left window to be slightly lower), detects forming divergences earlier.
 - **Timestamps (no look-ahead):** `trough_timestamp` is the `p2` bar, while `confirmation_timestamp` and `signal_timestamp` are stamped at the confirming bar (`p2 + confirmation_degree`) so signals are never dated before the bars needed to confirm them.
 - All three strategy types (confirmed, aggressive, emerging) are invalidated when any later candle prints `low < invalidation_level`.
-- For confirmed events, the invalidation level is `p1.low`. For aggressive and emerging events, it is `p2.close`.
+- For confirmed events, the invalidation level is `p1.low` (the first low; product decision 2026-12-08, #72). For aggressive and emerging events, it is `p2.close`.
 - `/screener/divergences` and `/charts/{ticker_symbol}/divergences` exclude invalidated events by default; set `include_invalidated=true` for audit mode.
 
 **Response:**
@@ -1021,6 +1021,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.7 | 2026-12-08 | No shape or behaviour change. Product decision (#72): confirmed divergences stay invalidated on the first low (`p1.low`), not `p2.low`; this closes the open question noted in 1.2.2. |
 | 1.2.6 | 2026-12-08 | Documentation catch-up for #85 (shipped in PR #96): `GET /prices/{symbol}/latest` `data.open`, `data.high`, `data.low` and `data.volume` are nullable (the OpenAPI schema already says so); `close` stays required. |
 | 1.2.5 | 2026-12-08 | `GET /` `version` (and OpenAPI `info.version`) now follows the `APP_VERSION` build-time env var baked into release images (`X.Y.Z` on release tags, `sha-<short>` on `master` edge builds, `0.0.0.dev0` locally) instead of staying pinned at `1.1.0` (#58). No response shape change. |
 | 1.2.4 | 2026-12-08 | Divergence buckets fix (#51): default `confirmed_right_max` lowered from `5` to `4` (below `pivot_left_window=5`), added `confirmed_right_max < pivot_left_window` validation (400 on violation), and emerging events for historical pivots now report their real right count instead of a fixed `5`. |
