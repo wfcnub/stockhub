@@ -33,8 +33,9 @@ A manifest entry may have `covers = []` (a model of no code, such as the smoke m
 4. Commit code, model and `manifest.toml` in the same PR.
 
 Laws that pin known findings: `default_shadows_conf_max` and `default_conf_max_unreached` prove
-#51 at the current defaults, and `lookahead_strict_future` shows why stamping a signal at `p2`
-is look-ahead (#50). The fix for #51 must rewrite the first two to state the fixed behaviour.
+#51 at the current defaults; the fix for #51 must rewrite them to state the fixed behaviour.
+`lookahead_ge_pivot` and `lookahead_strict_future` prove the confirming-bar index (`p2 + right_count`)
+used by `_build_confirmed_event` (#50 fixed).
 
 ## Sync lock and recovery model (`tla/sync/`)
 
