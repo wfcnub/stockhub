@@ -57,6 +57,9 @@ COPY --chown=app:app app ./app
 COPY --chown=app:app indicators ./indicators
 COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app migrations ./migrations
+# Release builds pass APP_VERSION (X.Y.Z on tags, sha-<short> on master); kept late for layer caching.
+ARG APP_VERSION=0.0.0.dev0
+ENV APP_VERSION="${APP_VERSION}"
 USER 10001:10001
 # Needs a GET /health route on the backend (checks the database); see deploy/README.md
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

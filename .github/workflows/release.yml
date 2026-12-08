@@ -1,7 +1,8 @@
 name: Release images
 
-# master pushes publish sha-<short> and edge tags (not deployed). A v1.2.3 tag publishes 1.2.3, 1.2
-# and latest; the deploy timer on the homelab guest picks up the newest v* tag.
+# master pushes publish sha-<short> and edge tags (not deployed). A v1.2.3 tag publishes 1.2.3 and
+# 1.2; the deploy timer on the homelab guest picks up the newest v* tag. Both bake APP_VERSION
+# into the backend image and fail before pushing on a mismatch.
 on:
   push:
     branches: [master]
@@ -40,6 +41,21 @@ jobs:
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Resolve app version
+        id: version
+        if: steps.detect.outputs.build == 'true'
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+            if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} is not a vX.Y.Z release tag"
+              exit 1
+            fi
+          else
+            ver="sha-$(git rev-parse --short=7 HEAD)"
+          fi
+          echo "app_version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "Resolved APP_VERSION=${ver}"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.detect.outputs.build == 'true'
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -67,8 +83,45 @@ jobs:
           load: true
           push: false
           tags: scan/${{ matrix.name }}:ci
+          build-args: ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.version.outputs.app_version) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Verify backend version matches release ref
+        if: steps.detect.outputs.build == 'true' && matrix.name == 'backend'
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.app_version }}
+          META_VERSION: ${{ steps.meta.outputs.version }}
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$REF" == refs/tags/v* && "$META_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::Metadata version '${META_VERSION}' does not match release tag '${EXPECTED_VERSION}'"
+            exit 1
+          fi
+          actual="$(docker run --rm -i --network none \
+            -e DATABASE_URL=postgresql://unused:unused@127.0.0.1:5432/unused \
+            scan/backend:ci python - <<'PY'
+          import asyncio
+
+          from app import __version__
+          from app.main import app, root
+
+          body = asyncio.run(root())
+          openapi_version = app.openapi()["info"]["version"]
+          if not (__version__ == app.version == openapi_version == body["version"]):
+              raise SystemExit(
+                  f"inconsistent versions: pkg={__version__!r}, app={app.version!r}, "
+                  f"openapi={openapi_version!r}, root={body['version']!r}"
+              )
+          if body["message"] != "StockHub API":
+              raise SystemExit(f"unexpected root body: {body!r}")
+          print(body["version"])
+          PY
+          )"
+          echo "Backend image reports version: ${actual} (expected: ${EXPECTED_VERSION})"
+          if [[ "${actual}" != "${EXPECTED_VERSION}" ]]; then
+            echo "::error::Backend version mismatch: image reports '${actual}', expected '${EXPECTED_VERSION}'"
+            exit 1
+          fi
       # Release tags (the ones that get deployed) fail on HIGH or CRITICAL findings that have a fix;
       # master builds only report, so the known frontend findings don't block until the upgrade lands.
       - name: Trivy image scan
@@ -87,6 +140,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.version.outputs.app_version) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           provenance: mode=max
           sbom: true

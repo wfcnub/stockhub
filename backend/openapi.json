@@ -2435,7 +2435,7 @@
   "info": {
     "description": "API for stock data management and technical analysis",
     "title": "StockHub API",
-    "version": "1.1.0"
+    "version": "0.0.0.dev0"
   },
   "openapi": "3.1.0",
   "paths": {
