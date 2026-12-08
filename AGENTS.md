@@ -71,7 +71,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
    Read code from `origin/master` or your worktree, never from an old checkout. Branch names: `feat/`, `fix/`, `docs/`, `ci/`, `chore/`, `test/`, `refactor/`.
 4. **Implement** with the change checklist (section 7) in mind.
 5. **Gates.** Run the gate script of every area you touched (section 5) and the docs check. CI runs the same commands.
-6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest.
+6. **Pull request** against `master`, one issue per PR, body from `.github/pull_request_template.md` with `Closes #N`. Tick a "no change" box only when it is true; the docs check enforces the rest. Dependabot PRs skip the box rules (they have no template body) but still get a lead review.
 7. **Hand-off.** Send the PR number to the lead. Engineers never merge. Kanae cannot push yet: commit on the branch in the worktree and send the branch name; the lead pushes it.
 8. **Review and merge** (lead). Required checks are `ci-ok` (aggregates every CI job; add new CI jobs to its `needs`) plus the Security workflow's "Secret scan (gitleaks)" and "Vulnerability and misconfiguration scan (trivy)". Every check green, a formal GitHub review listing what was checked, merge commit (`gh pr merge --merge`), never a direct push or force-push to `master`.
 9. **Cleanup** (lead). Delete the head branch and remove its worktree right after the merge, unless an open PR is based on it (retarget stacked PRs first). Fast-forward the main checkout.
