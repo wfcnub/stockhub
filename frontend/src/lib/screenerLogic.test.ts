@@ -5,6 +5,7 @@ import {
   buildDivergenceQueryParams,
   buildScreenerSearchParams,
   buildTriangleQueryParams,
+  clampDivergenceWindows,
   filterDivergenceResults,
   filterTriangleResults,
   formatBreakoutDirection,
@@ -26,6 +27,7 @@ import {
   toSignalFilter,
   toStrategyFilter,
   triangleTickerHref,
+  updateDivergenceWindow,
 } from './screenerLogic';
 import type { ScreenerUrlState, TriangleFilters } from './screenerLogic';
 
@@ -295,6 +297,115 @@ describe('URL state', () => {
     expect(
       triangleTickerHref('BBCA', { ...triangle, direction: 'bullish', minConfidence: 50, indexCode: 'lq45' }),
     ).toBe('/tickers/BBCA?mode=triangle&tri_dir=bullish&tri_min_conf=50&tri_index=LQ45');
+  });
+
+  it('clamps old or conflicting divergence URLs to satisfy backend ordering rules', () => {
+    // Old default conf_max=5 with pivot_left=5 must drop to 4.
+    expect(fromQuery('pivot_left=5&conf_max=5').divergence).toMatchObject({
+      pivotLeft: 5,
+      confirmedMin: 2,
+      confirmedMax: 4,
+      aggressiveMin: 0,
+      aggressiveMax: 1,
+    });
+
+    // Lowering pivot_left to 3 with default conf_max=4 caps conf_max to 2.
+    expect(fromQuery('pivot_left=3').divergence).toMatchObject({
+      pivotLeft: 3,
+      confirmedMin: 2,
+      confirmedMax: 2,
+      aggressiveMin: 0,
+      aggressiveMax: 1,
+    });
+
+    // pivot_left=2 forces conf_min=conf_max=1 and agg_min=agg_max=0.
+    expect(fromQuery('pivot_left=2').divergence).toMatchObject({
+      pivotLeft: 2,
+      confirmedMin: 1,
+      confirmedMax: 1,
+      aggressiveMin: 0,
+      aggressiveMax: 0,
+    });
+
+    // pivot_left=1 is below the minimum valid pivotLeft (2), so parseBoundedInteger falls back to default 5.
+    expect(fromQuery('pivot_left=1').divergence.pivotLeft).toBe(5);
+
+    // Conflicting min/max ordering in URL is clamped cleanly.
+    expect(fromQuery('conf_min=0&conf_max=0&agg_max=0').divergence).toMatchObject({
+      pivotLeft: 5,
+      confirmedMin: 1,
+      confirmedMax: 1,
+      aggressiveMin: 0,
+      aggressiveMax: 0,
+    });
+  });
+});
+
+describe('divergence window clamping', () => {
+  it('auto-lowers confirmed and aggressive windows when pivot left decreases', () => {
+    const atThree = updateDivergenceWindow(defaults.divergence, 'pivotLeft', 3);
+    expect(atThree).toMatchObject({
+      pivotLeft: 3,
+      confirmedMin: 2,
+      confirmedMax: 2,
+      aggressiveMin: 0,
+      aggressiveMax: 1,
+    });
+
+    const atTwo = updateDivergenceWindow(atThree, 'pivotLeft', 2);
+    expect(atTwo).toMatchObject({
+      pivotLeft: 2,
+      confirmedMin: 1,
+      confirmedMax: 1,
+      aggressiveMin: 0,
+      aggressiveMax: 0,
+    });
+  });
+
+  it('keeps neighboring bounds ordered when raising lower fields or lowering upper fields', () => {
+    const raisedAggMax = updateDivergenceWindow(defaults.divergence, 'aggressiveMax', 3);
+    expect(raisedAggMax).toMatchObject({
+      pivotLeft: 5,
+      aggressiveMin: 0,
+      aggressiveMax: 3,
+      confirmedMin: 4,
+      confirmedMax: 4,
+    });
+
+    const raisedConfMin = updateDivergenceWindow(defaults.divergence, 'confirmedMin', 4);
+    expect(raisedConfMin).toMatchObject({ confirmedMin: 4, confirmedMax: 4 });
+
+    const cappedConfMax = updateDivergenceWindow(defaults.divergence, 'confirmedMax', 9);
+    expect(cappedConfMax.confirmedMax).toBe(4);
+  });
+
+  it('always satisfies all four backend ordering rules across arbitrary inputs', () => {
+    for (const pivotLeft of [-1, 0, 1, 2, 3, 4, 5, 12, 25]) {
+      for (const confirmedMax of [-1, 0, 1, 4, 5, 10, 15]) {
+        for (const confirmedMin of [0, 1, 2, 5, 10]) {
+          for (const aggressiveMax of [0, 1, 3, 10]) {
+            for (const aggressiveMin of [0, 2, 10]) {
+              const safe = clampDivergenceWindows({
+                pivotLeft,
+                confirmedMin,
+                confirmedMax,
+                aggressiveMin,
+                aggressiveMax,
+                includeInvalidated: false,
+              });
+              expect(safe.pivotLeft).toBeGreaterThanOrEqual(2);
+              expect(safe.pivotLeft).toBeLessThanOrEqual(20);
+              expect(safe.aggressiveMin).toBeGreaterThanOrEqual(0);
+              expect(safe.aggressiveMin).toBeLessThanOrEqual(safe.aggressiveMax);
+              expect(safe.aggressiveMax).toBeLessThan(safe.confirmedMin);
+              expect(safe.confirmedMin).toBeLessThanOrEqual(safe.confirmedMax);
+              expect(safe.confirmedMax).toBeLessThan(safe.pivotLeft);
+              expect(safe.confirmedMax).toBeLessThanOrEqual(10);
+            }
+          }
+        }
+      }
+    }
   });
 });
 
