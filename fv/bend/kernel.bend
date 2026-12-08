@@ -99,6 +99,7 @@ def default_config() -> Config:
 def fixed_config() -> Config:
   Config{5n, 0n, 1n, 2n, 4n}
 
-# Earliest bar index at which a pivot at p2 with right_count future bars is observable
+# Earliest bar index at which a pivot at p2 with right_count future bars is observable;
+# matches _build_confirmed_event (divergence_detector.py:167-208) confirming bar p2_index + confirmation_degree
 def confirm_idx(p2: Nat, right_count: Nat) -> Nat:
   Nat.add(p2, right_count)

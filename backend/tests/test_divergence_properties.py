@@ -139,8 +139,13 @@ def test_events_are_well_formed_and_consistent(points) -> None:
             assert c.aggressive_right_min <= degree <= c.aggressive_right_max
         elif event["strategy_type"] == CONFIRMED:
             assert c.confirmed_right_min <= degree <= c.pivot_left_window - 1
-        # the signal never precedes p2 and the output is sorted by stamp
-        assert event["signal_timestamp"] >= event["p2"]["timestamp"]
+        # no look-ahead: trough is at p2, confirmation & signal at p2 + confirmation_degree
+        confirm_pos = p2_pos + degree
+        assert confirm_pos < len(points)
+        confirm_ts = ts(points[confirm_pos].date)
+        assert event["trough_timestamp"] == event["p2"]["timestamp"]
+        assert event["confirmation_timestamp"] == confirm_ts
+        assert event["signal_timestamp"] == confirm_ts
         if last_stamp is not None:
             assert event["signal_timestamp"] >= last_stamp
         last_stamp = event["signal_timestamp"]

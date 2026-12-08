@@ -78,8 +78,8 @@ def test_confirmed_regular_divergence_golden() -> None:
         "p1": {"timestamp": day_ts(P1), "low": 90.0, "close": 91.0, "rsi_14": 25.0},
         "p2": {"timestamp": day_ts(P2), "low": 85.0, "close": 86.0, "rsi_14": 30.0},
         "trough_timestamp": day_ts(P2),
-        "confirmation_timestamp": day_ts(P2),
-        "signal_timestamp": day_ts(P2),  # see the #50 xfails below
+        "confirmation_timestamp": day_ts(P2 + 3),
+        "signal_timestamp": day_ts(P2 + 3),
         "invalidation_level": 90.0,  # confirmed: p1.low
         "action": "Confirmed divergence setup",
     }
@@ -95,6 +95,9 @@ def test_aggressive_divergence_golden() -> None:
         assert event["action"] == ACTION_HINT_AGGRESSIVE
         assert event["invalidation_level"] == 86.0  # aggressive: p2.close
         assert event["p1"]["timestamp"] == day_ts(P1) and event["p2"]["timestamp"] == day_ts(P2)
+        assert event["trough_timestamp"] == day_ts(P2)
+        assert event["confirmation_timestamp"] == day_ts(P2 + degree)
+        assert event["signal_timestamp"] == day_ts(P2 + degree)
 
 
 def test_hidden_bullish_divergence_golden() -> None:
@@ -123,6 +126,9 @@ def test_emerging_divergence_golden() -> None:
     assert [e["strategy_type"] for e in events] == [EMERGING]
     assert event["color_hex"] == EMERGING_COLOR_HEX and event["action"] == ACTION_HINT_EMERGING
     assert event["type"] == "regular" and event["confirmation_degree"] == 3
+    assert event["trough_timestamp"] == day_ts(P2)
+    assert event["confirmation_timestamp"] == day_ts(P2 + 3)
+    assert event["signal_timestamp"] == day_ts(P2 + 3)
     assert event["invalidation_level"] == 86.0  # p2.close
 
 
@@ -209,12 +215,17 @@ def test_invalidation_is_strictly_below_the_level_and_only_after_the_signal() ->
 
 def test_confirmed_regular_event_is_invalidated_by_bars_that_stay_below_p1_low() -> None:
     # Characterization of API_CONTRACT "confirmed: invalidation_level = p1.low". For a REGULAR
-    # divergence p2.low < p1.low, so the bars right after p2 (86, 87, 88 < 90) already
-    # invalidate it. Flagged to the lead as questionable semantics; pinned, not a known bug.
+    # divergence p2.low < p1.low, so any bar after the confirming bar that stays below p1.low
+    # invalidates it. Flagged to the lead (#72); pinned, not a known bug.
+    d = divergence_detector()
     points = regular_series(3)
-    event = only(divergence_detector().detect_for_ticker(0, points=points), CONFIRMED)
+    event = only(d.detect_for_ticker(0, points=points), CONFIRMED)
     assert event["invalidation_level"] == 90.0
-    assert divergence_detector()._is_event_invalidated(points, event)
+    # On the confirming bar itself there are no subsequent bars yet.
+    assert not d._is_event_invalidated(points, event)
+    # The next bar (low 89 < p1.low 90) invalidates it immediately.
+    next_bar = make_points([p.low for p in points] + [89.0], [p.rsi for p in points] + [40.0])
+    assert d._is_event_invalidated(next_bar, event)
 
 
 def test_events_sort_by_stamp_then_strategy_priority() -> None:
@@ -260,25 +271,16 @@ def test_custom_config_changes_the_buckets() -> None:
 # ------------------------------------------------------- known findings (strict xfail)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#50 look-ahead: signal is stamped at p2.date, but a confirmed signal needs "
-    "`confirmation_degree` more bars to exist",
-)
-def test_known_signal_is_not_stamped_before_its_confirming_bar() -> None:
+def test_signal_is_stamped_at_its_confirming_bar() -> None:
     points = regular_series(3)
     event = divergence_detector().detect_for_ticker(0, points=points)[0]
     confirming_bar = P2 + event["confirmation_degree"]
-    assert event["signal_timestamp"] >= ts(points[confirming_bar].date)
-    assert event["confirmation_timestamp"] >= ts(points[confirming_bar].date)
+    assert event["trough_timestamp"] == day_ts(P2)
+    assert event["signal_timestamp"] == ts(points[confirming_bar].date)
+    assert event["confirmation_timestamp"] == ts(points[confirming_bar].date)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#50 look-ahead: the confirmed signal does not exist yet on the data available at "
-    "its own signal_timestamp",
-)
-def test_known_confirmed_signal_reproduces_on_the_series_cut_at_its_stamp() -> None:
+def test_confirmed_signal_reproduces_on_the_series_cut_at_its_stamp() -> None:
     points = regular_series(3)
     d = divergence_detector()
     event = d.detect_for_ticker(0, points=points)[0]

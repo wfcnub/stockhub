@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.2)
+# StockHub API Contract (v1.2.3)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -513,6 +513,7 @@ Returns divergence events for chart overlays for a single ticker.
   - `BULLISH_CONFIRMED`: strict RSI swing lows for both p1 and p2, full right-window confirmation.
   - `BULLISH_AGGRESSIVE`: fresh pivots (0-1 right bars), both anchors are strict RSI swing lows.
   - `BULLISH_EMERGING`: relaxed p1 rule (allows one RSI bar in left window to be slightly lower), detects forming divergences earlier.
+- **Timestamps (no look-ahead):** `trough_timestamp` is the `p2` bar, while `confirmation_timestamp` and `signal_timestamp` are stamped at the confirming bar (`p2 + confirmation_degree`) so signals are never dated before the bars needed to confirm them.
 - All three strategy types (confirmed, aggressive, emerging) are invalidated when any later candle prints `low < invalidation_level`.
 - For confirmed events, the invalidation level is `p1.low`. For aggressive and emerging events, it is `p2.close`.
 - `/screener/divergences` and `/charts/{ticker_symbol}/divergences` exclude invalidated events by default; set `include_invalidated=true` for audit mode.
@@ -542,8 +543,8 @@ Returns divergence events for chart overlays for a single ticker.
         "rsi_14": 35.2
       },
       "trough_timestamp": 1775433600,
-      "confirmation_timestamp": 1775433600,
-      "signal_timestamp": 1775433600,
+      "confirmation_timestamp": 1775692800,
+      "signal_timestamp": 1775692800,
       "invalidation_level": null,
       "is_invalidated": false,
       "action": "Confirmed divergence setup"
@@ -567,8 +568,8 @@ Returns divergence events for chart overlays for a single ticker.
         "rsi_14": 35.2
       },
       "trough_timestamp": 1775433600,
-      "confirmation_timestamp": 1775433600,
-      "signal_timestamp": 1775433600,
+      "confirmation_timestamp": 1775520000,
+      "signal_timestamp": 1775520000,
       "invalidation_level": 8650,
       "is_invalidated": false,
       "action": "Emerging divergence - RSI anchor forming."
@@ -622,8 +623,8 @@ Returns recent divergence signals across market.
         "rsi_14": 35.2
       },
       "trough_timestamp": 1775433600,
-      "confirmation_timestamp": 1775433600,
-      "signal_timestamp": 1775433600,
+      "confirmation_timestamp": 1775520000,
+      "signal_timestamp": 1775520000,
       "invalidation_level": 8650,
       "action": "Potential Bottom - Monitor for Open Entry."
     }
@@ -1017,6 +1018,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.3 | 2026-12-08 | Divergence look-ahead fix (#50): `confirmation_timestamp` and `signal_timestamp` are now stamped at the confirming bar (`p2 + confirmation_degree`) while `trough_timestamp` stays at `p2.date`. No schema or field shape changes. |
 | 1.2.2 | 2026-12-07 | No shape or behaviour change. Documentation fix: divergence events are invalidated by a later candle with `low < invalidation_level` (strict), as the code and section 7 already say; the `low <= invalidation_level` wording in rows 1.0.4 and 1.1.0 is superseded. Whether `p1.low` is the right level for confirmed events is an open product question (#72). |
 | 1.2.1 | 2026-12-07 | No shape changes. The sync now fills ticker `name`/`sector`/`industry` and a daily `key_metrics` row from Yahoo Finance (units documented under `GET /tickers/{symbol}`). A ticker with no source data on a first or full sync now counts in `failed_tickers` (`NoPriceDataError`). |
 | 1.2.0 | 2026-11-15 | Sync runs in a separate worker process (`python -m app.sync`), never in the API. `POST /sync/start` now returns `409` when a sync for the index is active, `400` for a bad `start_date` and `500` if the worker can't start; `sync_id` gains a random suffix. `GET /sync/progress` adds `progress.failed_tickers`. Today's bar is stored only after the IDX close (configurable). |

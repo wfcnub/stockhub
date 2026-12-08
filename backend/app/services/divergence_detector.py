@@ -178,6 +178,10 @@ class DivergenceDetectorService:
         grade = "oversold" if (p1.rsi <= 30 or p2.rsi <= 30) else "neutral"
         color_hex = "#22C55E" if divergence_type == "regular" else "#14B8A6"
 
+        trough_timestamp = self._to_unix_seconds(p2.date)
+        confirm_index = min(p2_index + max(confirmation_degree, 0), len(points) - 1)
+        confirm_timestamp = self._to_unix_seconds(points[confirm_index].date)
+
         return {
             "strategy_type": STRATEGY_CONFIRMED,
             "type": divergence_type,
@@ -193,14 +197,14 @@ class DivergenceDetectorService:
                 "rsi_14": p1.rsi,
             },
             "p2": {
-                "timestamp": self._to_unix_seconds(p2.date),
+                "timestamp": trough_timestamp,
                 "low": p2.low,
                 "close": p2.close,
                 "rsi_14": p2.rsi,
             },
-            "trough_timestamp": self._to_unix_seconds(p2.date),
-            "confirmation_timestamp": self._to_unix_seconds(p2.date),
-            "signal_timestamp": self._to_unix_seconds(p2.date),
+            "trough_timestamp": trough_timestamp,
+            "confirmation_timestamp": confirm_timestamp,
+            "signal_timestamp": confirm_timestamp,
             "invalidation_level": p1.low,
             "action": "Confirmed divergence setup",
         }
@@ -215,7 +219,9 @@ class DivergenceDetectorService:
     ) -> Dict[str, object]:
         p1 = points[p1_index]
         p2 = points[p2_index]
-        signal_timestamp = self._to_unix_seconds(p2.date)
+        trough_timestamp = self._to_unix_seconds(p2.date)
+        confirm_index = min(p2_index + max(confirmation_degree, 0), len(points) - 1)
+        confirm_timestamp = self._to_unix_seconds(points[confirm_index].date)
         grade = "oversold" if p2.rsi <= 30 else "neutral"
         return {
             "strategy_type": STRATEGY_AGGRESSIVE,
@@ -232,14 +238,14 @@ class DivergenceDetectorService:
                 "rsi_14": p1.rsi,
             },
             "p2": {
-                "timestamp": signal_timestamp,
+                "timestamp": trough_timestamp,
                 "low": p2.low,
                 "close": p2.close,
                 "rsi_14": p2.rsi,
             },
-            "trough_timestamp": signal_timestamp,
-            "confirmation_timestamp": signal_timestamp,
-            "signal_timestamp": signal_timestamp,
+            "trough_timestamp": trough_timestamp,
+            "confirmation_timestamp": confirm_timestamp,
+            "signal_timestamp": confirm_timestamp,
             "invalidation_level": p2.close,
             "action": ACTION_HINT_AGGRESSIVE,
         }
@@ -254,7 +260,9 @@ class DivergenceDetectorService:
     ) -> Dict[str, object]:
         p1 = points[p1_index]
         p2 = points[p2_index]
-        signal_timestamp = self._to_unix_seconds(p2.date)
+        trough_timestamp = self._to_unix_seconds(p2.date)
+        confirm_index = min(p2_index + max(confirmation_degree, 0), len(points) - 1)
+        confirm_timestamp = self._to_unix_seconds(points[confirm_index].date)
         grade = "oversold" if p2.rsi <= 30 else "neutral"
         return {
             "strategy_type": STRATEGY_EMERGING,
@@ -271,14 +279,14 @@ class DivergenceDetectorService:
                 "rsi_14": p1.rsi,
             },
             "p2": {
-                "timestamp": signal_timestamp,
+                "timestamp": trough_timestamp,
                 "low": p2.low,
                 "close": p2.close,
                 "rsi_14": p2.rsi,
             },
-            "trough_timestamp": signal_timestamp,
-            "confirmation_timestamp": signal_timestamp,
-            "signal_timestamp": signal_timestamp,
+            "trough_timestamp": trough_timestamp,
+            "confirmation_timestamp": confirm_timestamp,
+            "signal_timestamp": confirm_timestamp,
             "invalidation_level": p2.close,
             "action": ACTION_HINT_EMERGING,
         }
