@@ -180,11 +180,11 @@ class PriceHistoryResponse(BaseModel):
 
 class LatestPriceBar(BaseModel):
     date: str
-    open: float
-    high: float
-    low: float
+    open: float | None
+    high: float | None
+    low: float | None
     close: float
-    volume: int
+    volume: int | None
     adj_close: float | None
 
 
