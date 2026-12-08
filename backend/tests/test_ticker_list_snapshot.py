@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.models import Index, Ticker
 from app.services.data_sync import DataSyncService
-from app.tools.ticker_list_fetchers.snapshot import load_snapshot_tickers
+from app.tools.ticker_list_fetchers.snapshot import (
+    load_snapshot_tickers,
+    load_suspended_tickers,
+)
 
 
 def test_jci_snapshot_loads() -> None:
@@ -64,3 +67,29 @@ def test_remote_failure_without_snapshot_still_raises(session: Session) -> None:
     session.commit()
     with pytest.raises(RuntimeError, match="403"):
         DataSyncService(session, fetch_ticker_list=_blocked).sync_index_ticker_list(index)
+
+
+def test_jci_suspended_list_is_disjoint_from_snapshot_and_deactivates_existing(
+    session: Session,
+) -> None:
+    snapshot = load_snapshot_tickers("JCI")
+    suspended = load_suspended_tickers("JCI")
+    assert snapshot is not None
+    assert len(suspended) == 27
+    assert set(snapshot).isdisjoint(suspended)
+    assert {"WSKT", "META", "SCPI"} <= set(suspended)
+
+    index = Index(code="JCI", name="Jakarta Composite Index", yfinance_suffix=".JK")
+    session.add(index)
+    session.flush()
+    session.add(Ticker(symbol="WSKT", index_id=index.id, is_active=True))
+    session.add(Ticker(symbol="ZZZZ", index_id=index.id, is_active=True))
+    session.commit()
+
+    result = DataSyncService(session, fetch_ticker_list=_blocked).sync_index_ticker_list(index)
+    assert result["source"] == "snapshot"
+    assert result["deactivated"] == 1
+    wskt = session.scalar(select(Ticker).where(Ticker.symbol == "WSKT"))
+    zzzz = session.scalar(select(Ticker).where(Ticker.symbol == "ZZZZ"))
+    assert wskt is not None and wskt.is_active is False
+    assert zzzz is not None and zzzz.is_active is True

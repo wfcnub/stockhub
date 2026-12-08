@@ -1,0 +1,33 @@
+# Long-suspended / delisting-watch JCI symbols dropped by Yahoo Finance (#55).
+# Excluded from the bundled snapshot and deactivated on sync so daily runs do not
+# report 27 known-dead failures (exit 2 should signal a genuinely new failure).
+# Source: 24 on IDX Dec 2025 potential-delisting list; META (suspended late 2023, go-private),
+# OCAP (suspended 2+ years, delisting watch), SCPI (suspended since 2013).
+# If a symbol resumes trading and returns Yahoo bars, remove it here and re-add to jci.txt.
+ARMY
+BTEL
+CBMF
+CPRI
+ETWA
+GAMA
+HKMU
+HOME
+HOTL
+IIKP
+JSKY
+KBRI
+MAGP
+META
+NUSA
+OCAP
+POOL
+POSA
+PURE
+RIMO
+SCPI
+SIMA
+SMRU
+TECH
+TRAM
+TRIO
+WSKT
