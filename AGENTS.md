@@ -149,6 +149,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 - Tests (vitest): jsdom lacks `matchMedia` and `ResizeObserver`; the stubs live in `frontend/vitest.setup.ts`. Components with a Tooltip need a `TooltipProvider` in tests. Radix Tabs activate on pointer down, so use `userEvent`, not `fireEvent.click`. Tests and scripts must not depend on the shell environment (`frontend/vitest.config.mts` blanks the API env vars).
 - Lightweight Charts: a chart-level `localization.priceFormatter` overrides every scale, including volume. Set `priceFormat` per series with `CHART_PRICE_FORMAT`, `CHART_DECIMAL_FORMAT` or `CHART_VOLUME_FORMAT` from `frontend/src/lib/format.ts`. Do not set `localization.locale`; it also translates the date axis.
 - The Next.js API proxy forwards only `GET` and `HEAD`; admin actions are disabled in the UI unless `NEXT_PUBLIC_ADMIN_ACTIONS` is set (see `API_CONTRACT.md`).
+- TypeScript is pinned to 5.x (`.github/dependabot.yml` ignores major updates) because `openapi-typescript@7.13.0` requires `typescript: ^5.x` as a peer dependency and `npm ci` fails with TypeScript 7.
 
 ### Backend and data conventions
 
