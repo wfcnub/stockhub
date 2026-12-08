@@ -459,3 +459,104 @@ def test_unchanged_incremental_run_skips_the_info_request(factory) -> None:
     runner.run_job(factory, index_code="JCI", service_factory=sf)
     runner.run_job(factory, index_code="JCI", service_factory=sf)  # nothing new
     assert provider.info_calls == ["AAAA"]
+
+
+def test_prices_and_indicators_commit_atomically_on_indicator_failure(
+    factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If indicator computation fails, prices roll back too so a retry repairs both (#53)."""
+    provider = FakeProvider({"AAAA": bars(TODAY)}, ["AAAA"])
+    sf = service_factory(provider, AFTER_CLOSE)
+
+    def boom(self, ticker_id, since=None):
+        raise RuntimeError("indicator crash")
+
+    monkeypatch.setattr(DataSyncService, "_calculate_and_upsert_indicators", boom)
+    out = runner.run_job(factory, index_code="JCI", service_factory=sf)
+    assert out.exit_code == runner.EXIT_FAILED
+    assert count(factory, DailyPrice) == 0
+    assert count(factory, TechnicalIndicator) == 0
+    assert statuses(factory)["AAAA"][0] == "error"
+
+    # Once the transient error is gone, an incremental retry writes both prices and indicators.
+    monkeypatch.undo()
+    out2 = runner.run_job(factory, index_code="JCI", service_factory=sf)
+    assert out2.exit_code == runner.EXIT_OK
+    assert count(factory, DailyPrice) == 60
+    assert count(factory, TechnicalIndicator) > 0
+    assert statuses(factory)["AAAA"] == ("completed", None)
+
+
+def test_index_lock_is_held_reads_pg_locks_without_acquiring(factory) -> None:
+    engine = factory.kw["bind"]
+    with factory() as s:
+        idx = s.scalar(select(Index).where(Index.code == "JCI"))
+        assert idx is not None
+        index_id = idx.id
+
+    assert not runner.IndexLock.is_held(engine, index_id)
+    lock = runner.IndexLock(engine, index_id)
+    assert lock.acquire()
+    try:
+        assert runner.IndexLock.is_held(engine, index_id)
+    finally:
+        lock.release()
+    assert not runner.IndexLock.is_held(engine, index_id)
+
+
+def test_recover_stale_jobs_does_not_overwrite_job_started_after_load(
+    factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compare-and-set UPDATE prevents recovery from failing a job that became active/done."""
+    with factory() as s:
+        idx = s.scalar(select(Index).where(Index.code == "JCI"))
+        assert idx is not None
+        stale = runner.create_job(s, idx)
+        stale_id = stale.sync_id
+
+    # Simulate a worker moving the job to in_progress right as recovery checks the lock.
+    orig_is_held = runner.IndexLock.is_held
+
+    def race_is_held(engine, index_id):
+        with factory() as other:
+            j = other.scalar(select(SyncJob).where(SyncJob.sync_id == stale_id))
+            assert j is not None
+            j.status = "in_progress"
+            other.commit()
+        return orig_is_held(engine, index_id)
+
+    monkeypatch.setattr(runner.IndexLock, "is_held", staticmethod(race_is_held))
+    recovered = runner.recover_stale_jobs(factory, pending_grace_seconds=0)
+    assert stale_id not in recovered
+    assert job(factory, stale_id).status == "in_progress"
+
+
+def test_run_job_aborts_if_recovery_failed_job_before_lock_acquired(
+    factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Worker re-reads job status after acquiring the lock and stops if no longer pending."""
+    provider = FakeProvider({"AAAA": bars(TODAY)}, ["AAAA"])
+    with factory() as s:
+        idx = s.scalar(select(Index).where(Index.code == "JCI"))
+        assert idx is not None
+        pending = runner.create_job(s, idx)
+        sync_id = pending.sync_id
+
+    orig_acquire = runner.IndexLock.acquire
+
+    def acquire_after_recovery(self):
+        with factory() as other:
+            j = other.scalar(select(SyncJob).where(SyncJob.sync_id == sync_id))
+            assert j is not None
+            j.status = "failed"
+            other.commit()
+        return orig_acquire(self)
+
+    monkeypatch.setattr(runner.IndexLock, "acquire", acquire_after_recovery)
+    out = runner.run_job(
+        factory, sync_id=sync_id, service_factory=service_factory(provider, AFTER_CLOSE)
+    )
+    assert out.exit_code == runner.EXIT_FAILED
+    assert out.status == "failed"
+    assert job(factory, sync_id).status == "failed"
+    assert count(factory, DailyPrice) == 0

@@ -11,6 +11,11 @@ updates:
     directory: /frontend
     schedule: {interval: weekly, day: monday, time: "03:00", timezone: Asia/Jakarta}
     open-pull-requests-limit: 5
+    ignore:
+      # openapi-typescript@7.13.0 declares peerDependencies.typescript = "^5.x", so TS 6/7 fails `npm ci`.
+      # Re-evaluate once openapi-typescript supports TypeScript 7.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
