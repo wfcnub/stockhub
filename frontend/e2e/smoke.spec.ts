@@ -222,3 +222,89 @@ test.describe('ticker chart', () => {
     expect(problems).toEqual([]);
   });
 });
+
+async function installClsObserver(page: import('@playwright/test').Page) {
+  await page.evaluate(() => {
+    const win = window as unknown as { __stockhubCls: number };
+    win.__stockhubCls = 0;
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as PerformanceEntry & { value?: number; hadRecentInput?: boolean };
+        if (!shift.hadRecentInput) {
+          win.__stockhubCls += shift.value ?? 0;
+        }
+      }
+    });
+    observer.observe({ type: 'layout-shift', buffered: false });
+  });
+}
+
+async function readCls(page: import('@playwright/test').Page) {
+  return page.evaluate(() => (window as unknown as { __stockhubCls: number }).__stockhubCls);
+}
+
+test.describe('layout stability & reduced motion', () => {
+  test('dashboard, tickers, and screener interactions cause zero layout shift (CLS = 0)', async ({
+    page,
+    problems,
+  }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+
+    // 1. Dashboard: open and close Settings dialog.
+    await page.goto('/');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await installClsObserver(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await readCls(page)).toBe(0);
+
+    // 2. Tickers: search and clear filter.
+    await page.goto('/tickers');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await installClsObserver(page);
+    const search = page.getByPlaceholder('Search by symbol or name');
+    await search.fill('BBCA');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await search.fill('');
+    await page.waitForLoadState('networkidle');
+    expect(await readCls(page)).toBe(0);
+
+    // 3. Screener: toggle invalidated signals and switch Divergence <-> Triangle modes.
+    await page.goto('/screener');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await installClsObserver(page);
+    await page.getByRole('switch', { name: 'Include invalidated signals' }).click();
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('tab', { name: 'Triangle' }).click();
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('tab', { name: 'Divergence' }).click();
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    expect(await readCls(page)).toBe(0);
+
+    expect(problems).toEqual([]);
+  });
+
+  test('prefers-reduced-motion clamps transition and animation durations', async ({ page, problems }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/screener');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+
+    const transitionMs = await page.evaluate(() => {
+      const el = document.querySelector('[data-slot="tabs-trigger"]');
+      if (!el) return -1;
+      const dur = getComputedStyle(el).transitionDuration;
+      return parseFloat(dur) * (dur.endsWith('ms') ? 1 : 1000);
+    });
+    expect(transitionMs).toBeGreaterThanOrEqual(0);
+    expect(transitionMs).toBeLessThanOrEqual(1);
+    expect(problems).toEqual([]);
+  });
+});
