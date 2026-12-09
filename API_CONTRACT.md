@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.3.0)
+# StockHub API Contract (v1.3.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -607,11 +607,13 @@ Returns recent divergence signals across market.
 {
   "lookback_days": 7,
   "include_invalidated": false,
+  "min_traded_value": null,
   "count": 1,
   "results": [
     {
       "symbol": "BBCA",
       "name": "Bank Central Asia Tbk",
+      "avg_traded_value_20d": 512000000000.0,
       "is_invalidated": false,
       "strategy_type": "BULLISH_AGGRESSIVE",
       "type": "regular",
@@ -729,11 +731,13 @@ Returns recent triangle signals across market.
 ```json
 {
   "lookback_days": 7,
+  "min_traded_value": null,
   "count": 2,
   "results": [
     {
       "symbol": "BBCA",
       "name": "Bank Central Asia Tbk",
+      "avg_traded_value_20d": 512000000000.0,
       "triangle_type": "symmetrical",
       "state": "breakout",
       "breakout_direction": "bullish",
@@ -1218,6 +1222,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |
 | 1.2.10 | 2026-12-09 | `GET /sync/progress` now returns `200 {"status": "idle"}` (no job fields) when `sync_id` is omitted and no sync job is active, instead of `404` (#126). Explicit unknown `sync_id` still returns `404`. |
 | 1.2.9 | 2026-12-09 | Added optional `min_traded_value` query parameter (20-day median `close * volume`) to `GET /screener/divergences` and `GET /screener/triangles` (#128). |

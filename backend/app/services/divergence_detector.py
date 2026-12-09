@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DailyPrice, TechnicalIndicator, Ticker
 from app.services._coerce import as_float, as_int
-from app.services.liquidity import filter_ticker_ids_by_liquidity
+from app.services.liquidity import fetch_ticker_median_traded_values
 
 # Default configuration values
 DEFAULT_PIVOT_LEFT_WINDOW = 5
@@ -638,15 +638,13 @@ class DivergenceDetectorService:
         tickers = (
             self.db.query(Ticker.id, Ticker.symbol, Ticker.name).filter(Ticker.is_active).all()
         )
+        medians: Dict[int, float] = {}
         if min_traded_value is not None:
-            liquid_ids = filter_ticker_ids_by_liquidity(
-                self.db,
-                [t.id for t in tickers],
-                min_traded_value=min_traded_value,
-            )
-            tickers = [t for t in tickers if t.id in liquid_ids]
+            medians = fetch_ticker_median_traded_values(self.db, [t.id for t in tickers])
+            tickers = [t for t in tickers if t.id in medians and medians[t.id] >= min_traded_value]
 
         results: List[Dict[str, object]] = []
+        result_ticker_ids: List[int] = []
 
         for ticker in tickers:
             points = self._fetch_joined_price_rsi(
@@ -680,6 +678,13 @@ class DivergenceDetectorService:
                         **event,
                     }
                 )
+                result_ticker_ids.append(ticker.id)
+
+        if results and min_traded_value is None:
+            medians = fetch_ticker_median_traded_values(self.db, list(set(result_ticker_ids)))
+
+        for row, tid in zip(results, result_ticker_ids):
+            row["avg_traded_value_20d"] = medians.get(tid)
 
         results.sort(
             key=lambda event: (
