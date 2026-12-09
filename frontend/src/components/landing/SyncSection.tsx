@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Index, SyncProgress } from '@/types';
+import type { Index, SyncIdleStatus, SyncProgress, SyncProgressResult } from '@/types';
 import { ADMIN_ACTIONS_ENABLED, startSync, getSyncProgress, stopSync } from '@/lib/api';
 import { indexesQuery } from '@/lib/queries';
 import { AdminActionsNotice } from '@/components/layout/AdminActionsNotice';
@@ -21,6 +21,10 @@ const ACTIVE_SYNC_STORAGE_KEY = 'stockhub.active-sync-id';
 
 // Stable reference for the "no data yet" list.
 const EMPTY_INDEXES: Index[] = [];
+
+const isIdleStatus = (progress: SyncProgressResult): progress is SyncIdleStatus => {
+  return progress.status === 'idle';
+};
 
 const isTerminalStatus = (status: SyncProgress['status']) => {
   return status === 'completed' || status === 'failed' || status === 'cancelled';
@@ -49,6 +53,14 @@ export function SyncSection() {
   const pollProgress = useCallback(async (currentSyncId: string) => {
     try {
       const progress = await getSyncProgress(currentSyncId);
+      if (isIdleStatus(progress)) {
+        setSyncProgress(null);
+        setIsSyncing(false);
+        setSyncId(null);
+        localStorage.removeItem(ACTIVE_SYNC_STORAGE_KEY);
+        return false;
+      }
+
       setSyncProgress(progress);
 
       if (isTerminalStatus(progress.status)) {
@@ -86,7 +98,7 @@ export function SyncSection() {
     try {
       const activeProgress = await getSyncProgress();
 
-      if (isTerminalStatus(activeProgress.status)) {
+      if (isIdleStatus(activeProgress) || isTerminalStatus(activeProgress.status)) {
         return false;
       }
 
@@ -147,6 +159,14 @@ export function SyncSection() {
 
       // Immediately fetch progress after starting
       const progress = await getSyncProgress(response.sync_id);
+      if (isIdleStatus(progress)) {
+        setSyncProgress(null);
+        setIsSyncing(false);
+        setSyncId(null);
+        localStorage.removeItem(ACTIVE_SYNC_STORAGE_KEY);
+        return;
+      }
+
       setSyncProgress(progress);
 
       if (isTerminalStatus(progress.status)) {
@@ -176,7 +196,9 @@ export function SyncSection() {
 
       try {
         const progress = await getSyncProgress(response.sync_id);
-        setSyncProgress(progress);
+        if (!isIdleStatus(progress)) {
+          setSyncProgress(progress);
+        }
       } catch {
         setSyncProgress((prev) => {
           if (!prev) return null;

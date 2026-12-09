@@ -35,6 +35,8 @@ export type SyncStatus = Schemas['SyncProgressResponse']['status'];
 export type SyncStartResponse = Schemas['SyncStartResponse'];
 export type SyncStopResponse = Schemas['SyncStopResponse'];
 export type SyncProgress = Schemas['SyncProgressResponse'];
+export type SyncIdleStatus = { status: 'idle' };
+export type SyncProgressResult = SyncProgress | SyncIdleStatus;
 
 // ============ Ticker Discovery ============
 
