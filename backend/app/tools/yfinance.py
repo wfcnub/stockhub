@@ -2,12 +2,16 @@
 Yahoo Finance tools for downloading stock data
 """
 
+import atexit
 import logging
 import os
+import shutil
+import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Optional, TypeVar
 
 import pandas as pd
 import yfinance as yf
@@ -17,34 +21,121 @@ logger = logging.getLogger(__name__)
 
 # yfinance keeps small SQLite caches (timezone, cookie, ISIN). Its default location is under the
 # user's cache dir, which is read-only in the runtime image (USER 10001, /app/.cache), so point
-# it at a writable path. /tmp is writable for any user in the image.
+# it at a writable per-process path under /tmp/yfinance (or $YFINANCE_CACHE_DIR). Per-process
+# isolation prevents inter-process SQLite lock contention, while eager cache initialization under
+# _cache_lock + retry on SQLite "database is locked" handles intra-process thread contention (#183).
 YFINANCE_CACHE_DIR_ENV = "YFINANCE_CACHE_DIR"
 DEFAULT_YFINANCE_CACHE_DIR = "/tmp/yfinance"
 
+SQLITE_LOCK_BACKOFF_SECONDS: tuple[float, ...] = (0.2, 0.5, 1.0)
+
+_T = TypeVar("_T")
+
 _cache_lock = threading.Lock()
 _cache_dir: Optional[str] = None
+_cleanup_dirs: set[str] = set()
+
+
+def _cleanup_process_caches() -> None:
+    """Best-effort removal of per-process yfinance SQLite cache dirs at exit."""
+    for cache_path in list(_cleanup_dirs):
+        shutil.rmtree(cache_path, ignore_errors=True)
+        _cleanup_dirs.discard(cache_path)
+
+
+atexit.register(_cleanup_process_caches)
+
+
+def _preinit_yfinance_caches() -> None:
+    """Initialize yfinance's SQLite tz/cookie caches once under _cache_lock.
+
+    yfinance's _TzCache.initialise() and _CookieCache.initialise() open Peewee SqliteDatabase
+    connections and run WAL pragma + CREATE TABLE without a lock, so concurrent sync threads can
+    race on SQLite write locks at startup (#183). Best-effort: ignored if internals change.
+    """
+    try:
+        from yfinance import cache as yf_cache
+
+        for getter_name in ("get_tz_cache", "get_cookie_cache"):
+            getter = getattr(yf_cache, getter_name, None)
+            if callable(getter):
+                cache_obj = getter()
+                init_fn = getattr(cache_obj, "initialise", None)
+                if callable(init_fn):
+                    init_fn()
+    except Exception as exc:
+        logger.debug("yfinance cache pre-init skipped: %s", exc)
 
 
 def configure_cache(cache_dir: Optional[str] = None) -> str:
-    """Point yfinance's caches at a writable directory (once per process; idempotent).
+    """Point yfinance's caches at a writable per-process directory (once per process; idempotent).
 
-    The directory comes from the argument, else $YFINANCE_CACHE_DIR, else /tmp/yfinance. It is
-    created with mode 0700. Must run before the first yfinance request; the download functions
-    here call it themselves.
+    When ``cache_dir`` is passed explicitly, that directory is used as-is. Otherwise the base comes
+    from ``$YFINANCE_CACHE_DIR`` or ``/tmp/yfinance`` and a ``pid-<pid>`` subdirectory is used so
+    concurrent processes never share the same SQLite files. Created with mode 0700.
     """
     global _cache_dir
     with _cache_lock:
         if _cache_dir is not None and cache_dir is None:
             return _cache_dir
-        path = cache_dir or os.environ.get(YFINANCE_CACHE_DIR_ENV) or DEFAULT_YFINANCE_CACHE_DIR
+        if cache_dir is not None:
+            path = cache_dir
+            owned_pid_dir = False
+        else:
+            base = os.environ.get(YFINANCE_CACHE_DIR_ENV) or DEFAULT_YFINANCE_CACHE_DIR
+            path = os.path.join(base, f"pid-{os.getpid()}")
+            owned_pid_dir = True
         try:
             os.makedirs(path, mode=0o700, exist_ok=True)
+            os.chmod(path, 0o700)
+            if owned_pid_dir:
+                _cleanup_dirs.add(path)
         except OSError as exc:
             # yfinance falls back to a no-op cache when it cannot write; downloads still work.
             logger.warning("yfinance cache dir %s is not usable: %s", path, exc)
         yf.set_tz_cache_location(path)  # public API; sets the tz, cookie and ISIN caches
+        _preinit_yfinance_caches()
         _cache_dir = path
         return path
+
+
+def _is_sqlite_locked_error(exc: BaseException) -> bool:
+    """Return True for sqlite3 or peewee SQLite 'database is locked' OperationalErrors."""
+    is_sqlite_op = isinstance(exc, sqlite3.OperationalError) or (
+        type(exc).__name__ == "OperationalError"
+        and type(exc).__module__.startswith(("sqlite3", "peewee"))
+    )
+    if not is_sqlite_op:
+        return False
+    msg = str(exc).lower()
+    return "database is locked" in msg or "database table is locked" in msg
+
+
+def _call_with_sqlite_lock_retry(
+    fn: Callable[[], _T],
+    *,
+    symbol: str,
+    operation: str,
+) -> _T:
+    """Run ``fn``, retrying with backoff on transient yfinance SQLite cache lock errors (#183)."""
+    delays = SQLITE_LOCK_BACKOFF_SECONDS
+    for attempt in range(len(delays) + 1):
+        try:
+            return fn()
+        except Exception as exc:
+            if not _is_sqlite_locked_error(exc) or attempt >= len(delays):
+                raise
+            delay = delays[attempt]
+            logger.warning(
+                "yfinance SQLite cache locked during %s for %s (attempt %d/%d); retrying in %.2fs",
+                operation,
+                symbol,
+                attempt + 1,
+                len(delays) + 1,
+                delay,
+            )
+            time.sleep(delay)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 # yfinance keeps ONE process-wide HTTP session, cookie and crumb (its YfData singleton). Passing
@@ -111,11 +202,16 @@ def download_stock_data(
                       symbol (yfinance then logs "possibly delisted" instead of raising).
     """
     configure_cache()
-    ticker = yf.Ticker(_full_symbol(symbol, suffix), session=get_session())
+    full_symbol = _full_symbol(symbol, suffix)
+    ticker = yf.Ticker(full_symbol, session=get_session())
 
     start = _parse_history_datetime(start_date, datetime.strptime("2021-01-01", "%Y-%m-%d"))
     end = _parse_history_datetime(end_date, datetime.now())
-    data = ticker.history(start=start, end=end)
+    data = _call_with_sqlite_lock_retry(
+        lambda: ticker.history(start=start, end=end),
+        symbol=full_symbol,
+        operation="history",
+    )
 
     columns_to_drop = [
         col for col in ("Dividends", "Stock Splits", "Capital Gains") if col in data.columns
@@ -164,7 +260,11 @@ def fetch_company_info(symbol: str, suffix: str = "") -> dict[str, Any]:
     session = get_session()
 
     def request() -> dict[str, Any]:
-        return dict(yf.Ticker(full_symbol, session=session).info or {})
+        return _call_with_sqlite_lock_retry(
+            lambda: dict(yf.Ticker(full_symbol, session=session).info or {}),
+            symbol=full_symbol,
+            operation="info",
+        )
 
     info = request()
     if _has_name(info):

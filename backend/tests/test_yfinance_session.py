@@ -94,7 +94,9 @@ def fake_yfinance(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[float]]:
     monkeypatch.setattr(yft, "configure_cache", lambda *a, **k: "/nonexistent")
     # the retry pause is recorded, not slept (the fakes use time.sleep for their own timing)
     real_sleep = time.sleep
-    monkeypatch.setattr(yft.time, "sleep", lambda s: sleeps.append(s) if s >= 1 else real_sleep(s))
+    monkeypatch.setattr(
+        yft.time, "sleep", lambda s: sleeps.append(s) if s >= 0.1 else real_sleep(s)
+    )
     yield sleeps
     yft._reset_session()
     yft._reset_info_memory()
@@ -179,3 +181,96 @@ def test_symbols_are_joined_with_the_exchange_suffix() -> None:
     yft.fetch_company_info("BBCA", ".JK")
     yft.fetch_company_info("AAPL")
     assert FakeYfData.info_calls == ["BBCA.JK", "AAPL"]
+
+
+def test_download_retries_on_sqlite_database_is_locked(
+    fake_yfinance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    import peewee
+
+    attempts = 0
+    orig_history = FakeTicker.history
+
+    def flaky_history(self, start=None, end=None) -> pd.DataFrame:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise peewee.OperationalError("database is locked")
+        if attempts == 2:
+            raise sqlite3.OperationalError("database is locked")
+        return orig_history(self, start=start, end=end)
+
+    monkeypatch.setattr(FakeTicker, "history", flaky_history)
+
+    df = yft.download_stock_data("AADI", "2026-11-01", "2026-12-09", ".JK")
+    assert len(df) == 1
+    assert attempts == 3
+    assert fake_yfinance == list(yft.SQLITE_LOCK_BACKOFF_SECONDS[:2])
+
+
+def test_fetch_company_info_retries_on_sqlite_database_is_locked(
+    fake_yfinance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import peewee
+
+    attempts = 0
+
+    class FlakyInfoTicker(FakeTicker):
+        @property
+        def info(self) -> dict:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise peewee.OperationalError("database is locked")
+            return {"longName": "PT Adaro Andalan Indonesia Tbk"}
+
+    monkeypatch.setattr(yft.yf, "Ticker", FlakyInfoTicker)
+
+    info = yft.fetch_company_info("AADI", ".JK")
+    assert info["longName"] == "PT Adaro Andalan Indonesia Tbk"
+    assert attempts == 2
+    assert fake_yfinance == [yft.SQLITE_LOCK_BACKOFF_SECONDS[0]]
+
+
+def test_sqlite_lock_retry_exhaustion_raises(
+    fake_yfinance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    attempts = 0
+
+    def always_locked(self, start=None, end=None) -> pd.DataFrame:
+        nonlocal attempts
+        attempts += 1
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(FakeTicker, "history", always_locked)
+
+    with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+        yft.download_stock_data("AADI", "2026-11-01", "2026-12-09", ".JK")
+    assert attempts == len(yft.SQLITE_LOCK_BACKOFF_SECONDS) + 1
+    assert fake_yfinance == list(yft.SQLITE_LOCK_BACKOFF_SECONDS)
+
+
+def test_non_lock_errors_are_not_retried_by_sqlite_retry(
+    fake_yfinance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    class OtherOperationalError(Exception):
+        pass
+
+    OtherOperationalError.__name__ = "OperationalError"
+
+    assert not yft._is_sqlite_locked_error(OtherOperationalError("database is locked"))
+    assert not yft._is_sqlite_locked_error(sqlite3.OperationalError("no such table: tkr_tz"))
+
+    def raise_other(self, start=None, end=None) -> pd.DataFrame:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(FakeTicker, "history", raise_other)
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        yft.download_stock_data("AADI", "2026-11-01", "2026-12-09", ".JK")
+    assert fake_yfinance == []

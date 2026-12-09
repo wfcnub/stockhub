@@ -64,33 +64,38 @@ def test_negative_market_cap_is_dropped() -> None:
 @pytest.fixture
 def fresh_cache_state(monkeypatch):
     monkeypatch.setattr(yft, "_cache_dir", None)
+    monkeypatch.setattr(yft, "_preinit_yfinance_caches", lambda: None)
     calls: list[str] = []
     monkeypatch.setattr(yft.yf, "set_tz_cache_location", calls.append)
     return calls
 
 
 def test_cache_dir_from_env_is_created_private(tmp_path, monkeypatch, fresh_cache_state) -> None:
-    target = tmp_path / "yf"
-    monkeypatch.setenv(yft.YFINANCE_CACHE_DIR_ENV, str(target))
-    assert yft.configure_cache() == str(target)
-    assert fresh_cache_state == [str(target)]
-    assert stat.S_IMODE(os.stat(target).st_mode) & 0o077 == 0
+    base = tmp_path / "yf"
+    expected = base / f"pid-{os.getpid()}"
+    monkeypatch.setenv(yft.YFINANCE_CACHE_DIR_ENV, str(base))
+    assert yft.configure_cache() == str(expected)
+    assert fresh_cache_state == [str(expected)]
+    assert stat.S_IMODE(os.stat(expected).st_mode) & 0o077 == 0
     # idempotent: no second set_cache_location call
-    assert yft.configure_cache() == str(target)
-    assert fresh_cache_state == [str(target)]
+    assert yft.configure_cache() == str(expected)
+    assert fresh_cache_state == [str(expected)]
 
 
 def test_cache_dir_defaults_to_tmp(monkeypatch, fresh_cache_state) -> None:
+    expected = f"/tmp/yfinance/pid-{os.getpid()}"
     monkeypatch.delenv(yft.YFINANCE_CACHE_DIR_ENV, raising=False)
     monkeypatch.setattr(yft.os, "makedirs", lambda *a, **k: None)
-    assert yft.configure_cache() == "/tmp/yfinance"
-    assert fresh_cache_state == ["/tmp/yfinance"]
+    monkeypatch.setattr(yft.os, "chmod", lambda *a, **k: None)
+    assert yft.configure_cache() == expected
+    assert fresh_cache_state == [expected]
 
 
 def test_unwritable_cache_dir_only_warns(tmp_path, monkeypatch, fresh_cache_state, caplog) -> None:
     blocker = tmp_path / "file"
     blocker.write_text("x")
+    expected = blocker / "sub" / f"pid-{os.getpid()}"
     monkeypatch.setenv(yft.YFINANCE_CACHE_DIR_ENV, str(blocker / "sub"))
     yft.configure_cache()
     assert "not usable" in caplog.text
-    assert fresh_cache_state == [str(blocker / "sub")]
+    assert fresh_cache_state == [str(expected)]
