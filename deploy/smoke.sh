@@ -102,4 +102,20 @@ code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$FRONTEND_URL/api/v1/sy
 echo "POST /api/v1/sync/start -> $code"
 [[ "$code" =~ ^(403|404|405)$ ]]
 
+step "backup.sh (custom format -Fc) and restore-test.sh (.dump)"
+STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" bash "$ROOT/deploy/backup.sh"
+dump_file="$(find "$WORK/backups" -maxdepth 1 -type f -name 'daily-*.dump' | head -n1 || true)"
+[[ -n "$dump_file" && -s "$dump_file" ]] || { echo "missing custom dump in $WORK/backups" >&2; exit 1; }
+BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh"
+cat "$WORK/state/last-restore-test"
+grep -qE 'result=OK tables=([89]|[1-9][0-9]+) ' "$WORK/state/last-restore-test"
+
+step "restore-test.sh legacy .sql.gz compatibility"
+compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --clean --if-exists' \
+  | gzip -1 > "$WORK/backups/legacy-smoke.sql.gz"
+BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh" "$WORK/backups/legacy-smoke.sql.gz"
+cat "$WORK/state/last-restore-test"
+grep -q 'file=legacy-smoke.sql.gz' "$WORK/state/last-restore-test"
+grep -q 'result=OK' "$WORK/state/last-restore-test"
+
 echo; echo "smoke test passed"

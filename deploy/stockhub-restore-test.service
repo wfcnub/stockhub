@@ -9,4 +9,4 @@ User=stockhub
 Group=stockhub
 SupplementaryGroups=docker
 ExecStart=/opt/stockhub/bin/restore-test.sh
-TimeoutStartSec=30min
+TimeoutStartSec=60min
