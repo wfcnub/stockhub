@@ -7,6 +7,7 @@ import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/
 import {
   ApplyButtons,
   FilterField,
+  LiquidityField,
   LookbackSelect,
   NumberField,
   PageSizeSelect,
@@ -51,6 +52,8 @@ export interface TriangleScreenerProps {
   onMinConfidenceChange: (value: number) => void;
   lookbackDays: number;
   onLookbackDaysChange: (value: number) => void;
+  minTradedValue: number | null;
+  onMinTradedValueChange: (value: number | null) => void;
   itemsPerPage: number;
   onItemsPerPageChange: (value: number) => void;
   includePotential: boolean;
@@ -103,6 +106,8 @@ export function TriangleScreener({
   onMinConfidenceChange,
   lookbackDays,
   onLookbackDaysChange,
+  minTradedValue,
+  onMinTradedValueChange,
   itemsPerPage,
   onItemsPerPageChange,
   includePotential,
@@ -295,7 +300,7 @@ export function TriangleScreener({
           <p className="text-xs text-muted-foreground">
             Narrow windows find more triangles; wide windows are stricter.
           </p>
-          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
             <NumberField
               id="triangleLookback"
               label="Lookback bars"
@@ -329,6 +334,7 @@ export function TriangleScreener({
                 className="uppercase"
               />
             </FilterField>
+            <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
             <ApplyButtons onReset={onReset} onApply={onApply} isRefreshing={isRefreshing} />
           </div>
         </fieldset>

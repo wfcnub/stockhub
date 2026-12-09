@@ -206,6 +206,25 @@ export function normalizeIndexCode(value: string): string {
   return value.trim().toUpperCase();
 }
 
+/** Parses a positive numeric minimum traded value from URL or input; empty, invalid, or <= 0 becomes null. */
+export function parseMinTradedValue(value: string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (trimmed === '') {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return null;
+  }
+
+  return parsed;
+}
+
 export function resolveTriangleState(
   includePotential: boolean,
   includeBreakouts: boolean,
@@ -433,6 +452,8 @@ export interface ScreenerUrlState {
   /** Zero-based; the URL carries it one-based. */
   page: number;
   lookbackDays: number;
+  /** Optional minimum 20-day median daily traded value (close * volume). */
+  minTradedValue: number | null;
   divergence: DivergenceSettings;
   triangle: TriangleFilters;
 }
@@ -452,6 +473,7 @@ export function parseScreenerUrlState(get: (key: string) => string | null): Scre
     lookbackDays: LOOKBACK_DAYS_OPTIONS.some((option) => option === lookbackDaysValue)
       ? lookbackDaysValue
       : DEFAULT_LOOKBACK_DAYS,
+    minTradedValue: parseMinTradedValue(get('min_traded_value')),
     divergence: clampDivergenceWindows({
       pivotLeft: parseBoundedInteger(
         get('pivot_left'),
@@ -510,6 +532,9 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
   if (state.itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(state.itemsPerPage));
   if (state.page > 0) params.set('page', String(state.page + 1));
   if (state.lookbackDays !== DEFAULT_LOOKBACK_DAYS) params.set('days', String(state.lookbackDays));
+  if (state.minTradedValue !== null && state.minTradedValue > 0) {
+    params.set('min_traded_value', String(state.minTradedValue));
+  }
 
   if (state.mode === 'divergence') {
     const { divergence } = state;
@@ -544,6 +569,7 @@ export function triangleTickerHref(symbol: string, triangle: TriangleFilters): s
 export function buildTriangleQueryParams(
   triangle: TriangleFilters,
   effectiveState: TriangleStateFilter | null,
+  minTradedValue?: number | null,
 ): TriangleConfigParams {
   return {
     lookback_bars: triangle.lookbackBars,
@@ -555,12 +581,18 @@ export function buildTriangleQueryParams(
     min_confidence: triangle.minConfidence,
     state: effectiveState === null || effectiveState === 'all' ? undefined : effectiveState,
     index_code: normalizeIndexCode(triangle.indexCode) || undefined,
+    ...(minTradedValue !== null && minTradedValue !== undefined && minTradedValue > 0
+      ? { min_traded_value: minTradedValue }
+      : {}),
     limit: 500,
   };
 }
 
 /** The API parameters for the divergence screener, clamped to satisfy backend ordering rules. */
-export function buildDivergenceQueryParams(settings: DivergenceSettings): DivergenceConfigParams {
+export function buildDivergenceQueryParams(
+  settings: DivergenceSettings,
+  minTradedValue?: number | null,
+): DivergenceConfigParams {
   const safe = clampDivergenceWindows(settings);
   return {
     pivot_left_window: safe.pivotLeft,
@@ -569,6 +601,9 @@ export function buildDivergenceQueryParams(settings: DivergenceSettings): Diverg
     aggressive_right_min: safe.aggressiveMin,
     aggressive_right_max: safe.aggressiveMax,
     include_invalidated: safe.includeInvalidated,
+    ...(minTradedValue !== null && minTradedValue !== undefined && minTradedValue > 0
+      ? { min_traded_value: minTradedValue }
+      : {}),
   };
 }
 

@@ -118,4 +118,23 @@ describe('screener URL defaults', () => {
       include_invalidated: false,
     });
   });
+
+  it('forwards min_traded_value from the URL to both screeners and clears it on reset', async () => {
+    renderScreener('?min_traded_value=1000000000');
+
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
+    expect(api.getDivergenceScreener.mock.calls[0][1].min_traded_value).toBe(1000000000);
+    expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue(1000000000);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Triangle' }));
+
+    await waitFor(() => expect(api.getTriangleScreener).toHaveBeenCalled());
+    expect(api.getTriangleScreener.mock.calls[0][1].min_traded_value).toBe(1000000000);
+    await waitFor(() => expect(lastReplacedUrl()).toContain('min_traded_value=1000000000'));
+
+    await user.click(screen.getByRole('button', { name: /Reset/i }));
+    await waitFor(() => expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue(null));
+    await waitFor(() => expect(lastReplacedUrl()).not.toContain('min_traded_value'));
+  });
 });
