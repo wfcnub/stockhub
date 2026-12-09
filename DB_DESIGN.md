@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.3.1)
+# StockHub Database Design (v1.4.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -233,6 +233,84 @@ Tracks batch operations for the landing page progress UI.
 
 ---
 
+### 8. signal_events
+Immutable historical signals emitted by registered detector plugins (`app/detectors/`).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| ticker_id | INTEGER | NOT NULL, FK -> tickers.id ON DELETE CASCADE |
+| detector_id | VARCHAR(64) | NOT NULL |
+| detector_version | VARCHAR(32) | NOT NULL |
+| params_hash | VARCHAR(32) | NOT NULL |
+| dedup_key | VARCHAR(160) | NOT NULL |
+| signal_date | DATE | NOT NULL |
+| direction | VARCHAR(16) | NOT NULL, CHECK IN ('bullish', 'bearish') |
+| sub_type | VARCHAR(64) | NOT NULL |
+| entry_price | DOUBLE PRECISION | NOT NULL |
+| invalidation_level | DOUBLE PRECISION | NULL |
+| target_level | DOUBLE PRECISION | NULL |
+| geometry | JSONB | NOT NULL, DEFAULT '{}' |
+| context | JSONB | NOT NULL, DEFAULT '{}' |
+| bucket | JSONB | NOT NULL, DEFAULT '{}' |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+Unique natural key: `uq_signal_events_natural_key (ticker_id, detector_id, detector_version, params_hash, dedup_key)`.
+Indexes: `ix_signal_events_ticker_detector_date (ticker_id, detector_id, signal_date)` and `ix_signal_events_detector_date (detector_id, signal_date)`.
+
+### 9. signal_outcomes
+Forward outcome grades per `(event_id, horizon_bars)` over trading-bar horizons `5, 10, 20, 60`. Only `pending` rows are updated; resolved rows (`hit`, `miss`, `invalidated`) are final.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| event_id | BIGINT | PK, FK -> signal_events.id ON DELETE CASCADE |
+| horizon_bars | INTEGER | PK |
+| status | VARCHAR(16) | NOT NULL, CHECK IN ('pending', 'hit', 'miss', 'invalidated') |
+| raw_return_pct | DOUBLE PRECISION | NULL |
+| net_return_pct | DOUBLE PRECISION | NULL (bar-H net return research field) |
+| exit_return_pct | DOUBLE PRECISION | NULL (bar-H net return for hit/miss; invalidation-bar close net return for invalidated) |
+| exit_bar | INTEGER | NULL |
+| fee_bps | DOUBLE PRECISION | NOT NULL |
+| mfe_pct | DOUBLE PRECISION | NULL |
+| mae_pct | DOUBLE PRECISION | NULL |
+| bars_to_invalidation | INTEGER | NULL |
+| target_hit | BOOLEAN | NULL |
+| bars_to_target | INTEGER | NULL |
+| resolved_at | TIMESTAMPTZ | NULL |
+
+Index: `ix_signal_outcomes_status_horizon (status, horizon_bars)`.
+
+### 10. signal_bucket_stats
+Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_version, bucket_hash, horizon_bars, scope)`, rebuilt after each grading run.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| detector_id | VARCHAR(64) | PK |
+| detector_version | VARCHAR(32) | PK |
+| bucket_hash | VARCHAR(32) | PK |
+| horizon_bars | INTEGER | PK |
+| scope | VARCHAR(32) | PK |
+| bucket | JSONB | NOT NULL, DEFAULT '{}' |
+| n | INTEGER | NOT NULL, DEFAULT 0 |
+| hits | INTEGER | NOT NULL, DEFAULT 0 |
+| misses | INTEGER | NOT NULL, DEFAULT 0 |
+| invalidated | INTEGER | NOT NULL, DEFAULT 0 |
+| pending | INTEGER | NOT NULL, DEFAULT 0 |
+| win_rate | DOUBLE PRECISION | NULL |
+| expectancy_pct | DOUBLE PRECISION | NULL |
+| ci_low | DOUBLE PRECISION | NULL |
+| ci_high | DOUBLE PRECISION | NULL |
+| win_rate_ci_low | DOUBLE PRECISION | NULL |
+| win_rate_ci_high | DOUBLE PRECISION | NULL |
+| avg_mfe_pct | DOUBLE PRECISION | NULL |
+| avg_mae_pct | DOUBLE PRECISION | NULL |
+| invalidation_rate | DOUBLE PRECISION | NULL |
+| baseline_excess_pct | DOUBLE PRECISION | NULL |
+| low_sample | BOOLEAN | NOT NULL, DEFAULT true |
+| computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+---
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -373,6 +451,76 @@ CREATE TABLE technical_indicators (
     CONSTRAINT fk_technical_indicators_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE,
     CONSTRAINT uq_technical_indicators_natural_key UNIQUE NULLS NOT DISTINCT (ticker_id, indicator_type, window_period, date)
 );
+
+CREATE TABLE signal_events (
+    id BIGSERIAL NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    detector_id VARCHAR(64) NOT NULL,
+    detector_version VARCHAR(32) NOT NULL,
+    params_hash VARCHAR(32) NOT NULL,
+    dedup_key VARCHAR(160) NOT NULL,
+    signal_date DATE NOT NULL,
+    direction VARCHAR(16) NOT NULL,
+    sub_type VARCHAR(64) NOT NULL,
+    entry_price DOUBLE PRECISION NOT NULL,
+    invalidation_level DOUBLE PRECISION,
+    target_level DOUBLE PRECISION,
+    geometry JSONB DEFAULT '{}'::jsonb NOT NULL,
+    context JSONB DEFAULT '{}'::jsonb NOT NULL,
+    bucket JSONB DEFAULT '{}'::jsonb NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_signal_events PRIMARY KEY (id),
+    CONSTRAINT ck_signal_events_direction_valid CHECK (direction IN ('bullish', 'bearish')),
+    CONSTRAINT fk_signal_events_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE,
+    CONSTRAINT uq_signal_events_natural_key UNIQUE (ticker_id, detector_id, detector_version, params_hash, dedup_key)
+);
+
+CREATE TABLE signal_outcomes (
+    event_id BIGINT NOT NULL,
+    horizon_bars INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    raw_return_pct DOUBLE PRECISION,
+    net_return_pct DOUBLE PRECISION,
+    exit_return_pct DOUBLE PRECISION,
+    exit_bar INTEGER,
+    fee_bps DOUBLE PRECISION NOT NULL,
+    mfe_pct DOUBLE PRECISION,
+    mae_pct DOUBLE PRECISION,
+    bars_to_invalidation INTEGER,
+    target_hit BOOLEAN,
+    bars_to_target INTEGER,
+    resolved_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT pk_signal_outcomes PRIMARY KEY (event_id, horizon_bars),
+    CONSTRAINT ck_signal_outcomes_status_valid CHECK (status IN ('pending', 'hit', 'miss', 'invalidated')),
+    CONSTRAINT fk_signal_outcomes_event_id_signal_events FOREIGN KEY(event_id) REFERENCES signal_events (id) ON DELETE CASCADE
+);
+
+CREATE TABLE signal_bucket_stats (
+    detector_id VARCHAR(64) NOT NULL,
+    detector_version VARCHAR(32) NOT NULL,
+    bucket_hash VARCHAR(32) NOT NULL,
+    horizon_bars INTEGER NOT NULL,
+    scope VARCHAR(32) NOT NULL,
+    bucket JSONB DEFAULT '{}'::jsonb NOT NULL,
+    n INTEGER DEFAULT 0 NOT NULL,
+    hits INTEGER DEFAULT 0 NOT NULL,
+    misses INTEGER DEFAULT 0 NOT NULL,
+    invalidated INTEGER DEFAULT 0 NOT NULL,
+    pending INTEGER DEFAULT 0 NOT NULL,
+    win_rate DOUBLE PRECISION,
+    expectancy_pct DOUBLE PRECISION,
+    ci_low DOUBLE PRECISION,
+    ci_high DOUBLE PRECISION,
+    win_rate_ci_low DOUBLE PRECISION,
+    win_rate_ci_high DOUBLE PRECISION,
+    avg_mfe_pct DOUBLE PRECISION,
+    avg_mae_pct DOUBLE PRECISION,
+    invalidation_rate DOUBLE PRECISION,
+    baseline_excess_pct DOUBLE PRECISION,
+    low_sample BOOLEAN DEFAULT true NOT NULL,
+    computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_signal_bucket_stats PRIMARY KEY (detector_id, detector_version, bucket_hash, horizon_bars, scope)
+);
 ```
 
 ---
@@ -381,6 +529,7 @@ CREATE TABLE technical_indicators (
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.4.0 | 2026-12-09 | Revision `0003`: added `signal_events`, `signal_outcomes`, and `signal_bucket_stats` tables for persisted historical signal detection, outcome grading, and market-wide bucket statistics (#132). |
 | 1.3.1 | 2026-12-07 | No schema change. `key_metrics` and `tickers.name`/`sector`/`industry` are now filled by the sync worker (see the `key_metrics` section). `sync_status.status = 'error'` with `error_message` `NoPriceDataError: ...` marks a ticker the source has no data for on a first or full sync. |
 | 1.3.0 | 2026-11-15 | Revision `0002`: `sync_jobs.failed_tickers INTEGER NOT NULL DEFAULT 0`. Sync upserts use `ON CONFLICT` on `uq_prices_ticker_id_date` and `uq_technical_indicators_natural_key` and skip unchanged rows. |
 | 1.2.0 | 2026-11-15 | PostgreSQL 18 only, and the schema is managed by Alembic (`0001_baseline`), replacing `init_db.py` and SQLite support. Natural key `uq_technical_indicators_natural_key UNIQUE NULLS NOT DISTINCT (ticker_id, indicator_type, window_period, date)` replaces `ix_ticker_indicator_date`. `prices.id` and `technical_indicators.id` are BIGSERIAL. `ON DELETE CASCADE` on all ticker and index foreign keys (index hard delete now cascades as the API documents). NOT NULL with server defaults on flags, counters, statuses and creation timestamps. CHECK constraints on `sync_status.status` and `sync_jobs.status`. All timestamps are TIMESTAMPTZ. Constraint names follow the `pk_/uq_/fk_/ck_/ix_` convention. Redundant indexes are dropped and `ix_prices_date` is added. No upgrade path from older databases (fresh start). |
