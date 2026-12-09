@@ -132,6 +132,24 @@ test.describe('ticker chart', () => {
     expect(problems).toEqual([]);
   });
 
+  test('?mode=divergence opens with Bullish RSI divergence overlay and RSI pane active', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA?mode=divergence');
+    await expect(page.locator('canvas').first()).toBeVisible();
+
+    await page.getByRole('button', { name: /Overlays/i }).click();
+    await expect(page.getByRole('switch', { name: 'Bullish RSI divergence' })).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'Triangle patterns' })).not.toBeChecked();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: /Indicators/i }).click();
+    await expect(page.getByRole('switch', { name: 'RSI 14 pane' })).toBeChecked();
+    await page.keyboard.press('Escape');
+
+    await page.waitForLoadState('networkidle');
+    expect(problems).toEqual([]);
+  });
+
   test('toggling range, indicators, overlays, and audit panel causes zero layout shift (CLS = 0)', async ({
     page,
     problems,

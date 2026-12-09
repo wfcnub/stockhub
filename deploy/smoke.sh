@@ -56,6 +56,20 @@ fi
 step "database up"
 compose up -d --wait db
 
+step "database tuning parameters"
+pg_settings="$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At -f -' <<'SQL'
+SELECT current_setting('shared_buffers'),
+       current_setting('effective_cache_size'),
+       current_setting('work_mem'),
+       current_setting('maintenance_work_mem'),
+       current_setting('max_wal_size'),
+       current_setting('checkpoint_completion_target'),
+       current_setting('max_connections');
+SQL
+)"
+echo "pg settings: $pg_settings"
+[[ "$pg_settings" == "1GB|2GB|16MB|256MB|2GB|0.9|50" ]] || { echo "unexpected postgres settings: $pg_settings" >&2; exit 1; }
+
 step "alembic upgrade head (twice: the second run must be a no-op)"
 compose run --rm --no-deps -T backend alembic upgrade head
 compose run --rm --no-deps -T backend alembic upgrade head

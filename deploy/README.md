@@ -36,6 +36,12 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 - Daily sync: `sync.sh` creates the index row if missing, then runs `python -m app.sync run --index JCI` in a one-shot backend container (Mon-Fri 17:30 WIB, after the 17:00 WIB final-bar cutoff). `POST /api/v1/sync/start` still works for manual runs from inside the backend. Exit codes are in the table below.
 - The API has **no authentication**. Access (edge) is the only gate, and Next must forward only GET/HEAD to `/api` until the admin token exists. The backend and database publish no ports.
 
+## Container resources and Postgres tuning
+Sized for the production guest at 4 vCPU, 4 GiB RAM + 2 GiB swap, and 100 GB disk (`docker-compose.prod.yml`):
+- **`db`:** `2g` memory limit, `512mb` `/dev/shm`, `shared_buffers=1GB`, `effective_cache_size=2GB`, `work_mem=16MB`, `maintenance_work_mem=256MB`, `max_wal_size=2GB`, `checkpoint_completion_target=0.9`, `max_connections=50`.
+- **`backend`:** `1g` memory limit; **`frontend`:** `512m` memory limit.
+- Keep heavy one-shot jobs (`sync.sh`, future signal backfill, `backup.sh`, `restore-test.sh`) sequential so transient container memory stays within the 4 GiB guest budget.
+
 ## Sync exit codes (`sync.sh`, `stockhub-sync.service`)
 | Worker exit | Meaning | `sync.sh` does | Unit result |
 |---|---|---|---|
