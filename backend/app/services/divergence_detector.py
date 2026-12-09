@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DailyPrice, TechnicalIndicator, Ticker
 from app.services._coerce import as_float, as_int
+from app.services.liquidity import filter_ticker_ids_by_liquidity
 
 # Default configuration values
 DEFAULT_PIVOT_LEFT_WINDOW = 5
@@ -631,11 +632,19 @@ class DivergenceDetectorService:
         self,
         days: int = 7,
         include_invalidated: bool = False,
+        min_traded_value: Optional[float] = None,
     ) -> List[Dict[str, object]]:
         cutoff_timestamp = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
         tickers = (
             self.db.query(Ticker.id, Ticker.symbol, Ticker.name).filter(Ticker.is_active).all()
         )
+        if min_traded_value is not None:
+            liquid_ids = filter_ticker_ids_by_liquidity(
+                self.db,
+                [t.id for t in tickers],
+                min_traded_value=min_traded_value,
+            )
+            tickers = [t for t in tickers if t.id in liquid_ids]
 
         results: List[Dict[str, object]] = []
 
