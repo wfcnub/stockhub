@@ -854,7 +854,10 @@ export function TickerChart({
       </Card>
 
       {auditOpen && isXlViewport ? (
-        <Card className="w-80 shrink-0 p-4" data-testid="signal-audit-dock">
+        <Card
+          className="w-80 shrink-0 p-4 animate-in fade-in-0 slide-in-from-right-2 duration-200 ease-out"
+          data-testid="signal-audit-dock"
+        >
           <SignalAuditPanel {...auditPanelProps} onClose={() => setAuditOpen(false)} />
         </Card>
       ) : null}

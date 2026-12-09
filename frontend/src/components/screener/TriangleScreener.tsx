@@ -218,7 +218,7 @@ export function TriangleScreener({
         ]}
       />
 
-      <Card className="gap-6 px-5 py-5">
+      <Card className="min-h-[16.5rem] gap-6 px-5 py-5 animate-in fade-in-0 duration-150 ease-out">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <FilterField label="Triangle type" htmlFor="triangleTypeFilter">
             <Select value={typeFilter} onValueChange={(value) => onTypeFilterChange(toTriangleTypeFilter(value))}>
