@@ -11,7 +11,7 @@ import type {
   ScreenerQueryParams,
   ScreenerResponse,
   Stats,
-  SyncProgress,
+  SyncProgressResult,
   SyncStartResponse,
   SyncStopResponse,
   TickerDetails,
@@ -224,9 +224,11 @@ export async function startSync(indexCode: string, startDate?: string): Promise<
   );
 }
 
-/** Without `syncId` the server returns the latest active job (404 when none exists). */
-export function getSyncProgress(syncId?: string, options: RequestOptions = {}): Promise<SyncProgress> {
-  return request(client.get<SyncProgress>('/sync/progress', withSignal({ params: { sync_id: syncId } }, options)));
+/** Without `syncId` the server returns the latest active job, or `{ status: 'idle' }` when none is running. */
+export function getSyncProgress(syncId?: string, options: RequestOptions = {}): Promise<SyncProgressResult> {
+  return request(
+    client.get<SyncProgressResult>('/sync/progress', withSignal({ params: { sync_id: syncId } }, options)),
+  );
 }
 
 export async function stopSync(syncId?: string): Promise<SyncStopResponse> {
