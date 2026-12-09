@@ -60,8 +60,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `frontend/src/lib/chartTheme.ts`: chart colours read from the hex tokens.
   - Pure UI logic lives in `frontend/src/lib/` with unit tests, not in components: `chartOverlays.ts` (signal colours, overlay geometry, which divergences show), `chartCursor.ts` (crosshair readout), `screenerLogic.ts` (URL state, filters, request parameters, paging, counts), `format.ts` (number and date formats). New logic of that kind goes there first.
 - `deploy/`: systemd units and scripts for the homelab guest (see `deploy/README.md`; `deploy/POSTGRES_UPGRADE.md` holds the major PostgreSQL upgrade runbook, and major `postgres` bumps are ignored in `.github/dependabot.yml` until scheduled); `deploy/smoke.sh` runs the prod compose stack with a throwaway `.env` (CI job `deploy-smoke`).
-- `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags).
-- `scripts/check_docs.py`: docs drift check (section 0).
+- `.github/workflows/`: `ci.yml` (lint, tests, builds), `security.yml` (scans), `release.yml` (GHCR images on `master` and tags), `scale-benchmark.yml` (nightly/manual scale benchmark outside `ci-ok`).
+- `scripts/check_docs.py`: docs drift check (section 0). `scripts/scale_benchmark.py`: synthetic scale benchmark script.
 - Root: `start.sh` / `stop.sh` (one-command local stack), `docker-compose.yml` (dev), `docker-compose.prod.yml` (guest).
 
 ## 4) Workflow (every change)
@@ -111,6 +111,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 - Docs: `cd backend && uv run python ../scripts/check_docs.py`.
 - Shell scripts: `shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh` (CI job `shellcheck`; not installed on codenv).
 - Deploy smoke (needs Docker, so it runs in CI on the runner; also usable on any Docker host): `deploy/smoke.sh`. It builds both images and checks migrations, `deploy/sync.sh` (tiny run via `SYNC_EXTRA_ARGS=--skip-ticker-list`), `/health`, `GET /` version, the frontend, the `/api` proxy, `deploy/backup.sh` (`-Fc`), and `deploy/restore-test.sh` (`.dump` and legacy `.sql.gz`).
+- Scale benchmark (nightly and manual workflow `.github/workflows/scale-benchmark.yml`, outside `ci-ok`): `cd backend && uv run python ../scripts/scale_benchmark.py` (pass `--skip-db` for an in-memory detector scan check without PostgreSQL).
 - Required checks: branch protection lists only `ci-ok` (job in `.github/workflows/ci.yml`, passes when every job in its `needs` list succeeded) plus the Security workflow jobs. A new required CI job must be added to `ci-ok`'s `needs` in the same PR.
 
 ## 6) API and DB Alignment Rules
