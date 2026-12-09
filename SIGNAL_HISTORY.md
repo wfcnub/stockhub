@@ -1,4 +1,4 @@
-# Signal History Design (v0.1, planned)
+# Signal History Design (v0.2, planned)
 
 > **Status: approved design, not yet implemented** (milestone M2; issues #131, #132, #133, #135, #136, #138).
 > When an endpoint or table ships, its PR moves that part into `API_CONTRACT.md` / `DB_DESIGN.md` (those files describe only what exists) and marks it shipped here.
@@ -52,7 +52,8 @@ Approved by Aditya on 2026-12-09 (Revised Joint Plan v2). Quant rules signed off
 | `miss` | Not invalidated through bar H and `net_return_pct <= 0` at bar H |
 | MFE / MAE | From intraday highs and lows over bars 1..H, signed by direction |
 | Win rate | `hits / (hits + misses + invalidated)`; resolved signals only, pending excluded |
-| Expectancy | Mean `net_return_pct` of resolved signals. Invalidated signals count at their return at bar H; the stop exit is shown separately as `invalidation_rate` |
+| Exit return | `exit_return_pct`: for `hit`/`miss`, the net return at bar H; for `invalidated`, the net return at the **close of the invalidation bar** (stop discipline; daily bars can gap through the level, so not the level itself). `net_return_pct` at bar H is kept as a research field |
+| Expectancy | Mean `exit_return_pct` of resolved signals (headline). `invalidation_rate` is reported separately |
 | Baseline | Ticker-matched random-date baseline (as `app/evaluation`); report excess return |
 | Confidence | Cluster-bootstrap 95% CI on win rate and expectancy |
 | Low sample | `low_sample = true` when `n < 30`; the UI then shows raw counts and suppresses colouring |
@@ -72,7 +73,7 @@ Signals are persisted, not computed per request. A full-history scan costs about
 | Table | Key | Content |
 |---|---|---|
 | `signal_events` | PK `id` BIGSERIAL; UNIQUE `(ticker_id, detector_id, detector_version, params_hash, dedup_key)` | `signal_date`, `direction`, `sub_type`, `entry_price`, `invalidation_level`, `target_level`, `geometry` JSONB, `context` JSONB, `bucket` JSONB, `created_at`. Immutable once written |
-| `signal_outcomes` | PK `(event_id, horizon_bars)` | `status`, `raw_return_pct`, `net_return_pct`, `fee_bps`, `mfe_pct`, `mae_pct`, `bars_to_invalidation`, `target_hit`, `bars_to_target`, `resolved_at`. Only `pending` rows are updated; a resolved row is final |
+| `signal_outcomes` | PK `(event_id, horizon_bars)` | `status`, `raw_return_pct`, `net_return_pct` (bar H), `exit_return_pct`, `exit_bar`, `fee_bps`, `mfe_pct`, `mae_pct`, `bars_to_invalidation`, `target_hit`, `bars_to_target`, `resolved_at`. Only `pending` rows are updated; a resolved row is final |
 | `signal_bucket_stats` | PK `(detector_id, detector_version, bucket_hash, horizon_bars, scope)` | `bucket` JSONB, `n`, `hits`, `misses`, `invalidated`, `win_rate`, `expectancy_pct`, CI bounds, `avg_mfe_pct`, `avg_mae_pct`, `baseline_excess_pct`, `low_sample`, `computed_at`. Rebuilt after each grading run |
 
 Further notes:
@@ -104,7 +105,7 @@ Query: `detector_id` (csv, default all), `start_date`, `end_date` (the view rang
     "bucket": { "direction": "bullish", "confidence_tier": "high", "volume_tier": "high" },
     "geometry": {}, "context": {},
     "outcomes": { "5": { "status": "hit", "raw_return_pct": 2.1, "net_return_pct": 1.7,
-      "mfe_pct": 3.0, "mae_pct": -0.8, "bars_to_invalidation": null } } } ],
+      "exit_return_pct": 1.7, "mfe_pct": 3.0, "mae_pct": -0.8, "bars_to_invalidation": null } } } ],
   "ticker_summary": { "triangle": "<AuditStats>" },
   "view_summary": { "triangle": "<AuditStats>" },
   "similar_summary": { "triangle": "<AuditStats + matched_keys>" } }
@@ -137,4 +138,5 @@ Errors follow `API_CONTRACT.md` section 11: `404` for an unknown ticker, event o
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 0.2 | 2026-12-09 | Mirabel: headline expectancy books invalidated signals at the close of the invalidation bar (`exit_return_pct`, `exit_bar`); bar-H `net_return_pct` stays as a research field. |
 | 0.1 | 2026-12-09 | Approved design (#130): detector plugin interface, grading rules from Mirabel's sign-off, persisted tables, read-only endpoints, chart UX. |
