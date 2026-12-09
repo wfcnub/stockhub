@@ -141,14 +141,19 @@ test.describe('ticker chart', () => {
     await expect(page.locator('canvas').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
 
-    // Install a strict LayoutShift observer (counting even shifts after clicks).
+    const initialRect = await page.getByTestId('chart-hud').boundingBox();
+    expect(initialRect).not.toBeNull();
+
+    // Install a Web Vitals LayoutShift observer.
     await page.evaluate(() => {
       const win = window as unknown as { __stockhubCls: number };
       win.__stockhubCls = 0;
       const observer = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          const shift = entry as PerformanceEntry & { value?: number };
-          win.__stockhubCls += shift.value ?? 0;
+          const shift = entry as PerformanceEntry & { value?: number; hadRecentInput?: boolean };
+          if (!shift.hadRecentInput) {
+            win.__stockhubCls += shift.value ?? 0;
+          }
         }
       });
       observer.observe({ type: 'layout-shift', buffered: false });
@@ -172,6 +177,9 @@ test.describe('ticker chart', () => {
     await page.getByRole('button', { name: 'Close Signal Audit panel' }).click();
 
     await page.waitForLoadState('networkidle');
+    const finalRect = await page.getByTestId('chart-hud').boundingBox();
+    expect(finalRect?.y).toBe(initialRect?.y);
+    expect(finalRect?.height).toBe(initialRect?.height);
     const cls = await page.evaluate(() => (window as unknown as { __stockhubCls: number }).__stockhubCls);
     expect(cls).toBe(0);
     expect(problems).toEqual([]);

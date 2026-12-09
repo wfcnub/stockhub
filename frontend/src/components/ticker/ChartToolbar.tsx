@@ -88,11 +88,12 @@ export function ChartToolbar({
             <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs font-semibold">
               <SlidersHorizontal className="size-3.5" aria-hidden="true" />
               Indicators
-              {activeIndicatorCount > 0 ? (
-                <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1 text-[10px] tabular-nums">
-                  {activeIndicatorCount}
-                </Badge>
-              ) : null}
+              <Badge
+                variant={activeIndicatorCount > 0 ? 'secondary' : 'outline'}
+                className="h-4.5 min-w-5 justify-center px-1 text-[10px] tabular-nums"
+              >
+                {activeIndicatorCount}
+              </Badge>
             </Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 space-y-4">
@@ -191,11 +192,12 @@ export function ChartToolbar({
             <Button variant="outline" size="sm" className="h-8 gap-1.5 px-2.5 text-xs font-semibold">
               <Layers className="size-3.5" aria-hidden="true" />
               Overlays
-              {overlays.length > 0 ? (
-                <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1 text-[10px] tabular-nums">
-                  {overlays.length}
-                </Badge>
-              ) : null}
+              <Badge
+                variant={overlays.length > 0 ? 'secondary' : 'outline'}
+                className="h-4.5 min-w-5 justify-center px-1 text-[10px] tabular-nums"
+              >
+                {overlays.length}
+              </Badge>
             </Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 space-y-4">
@@ -282,11 +284,12 @@ export function ChartToolbar({
         >
           <History className="size-3.5" aria-hidden="true" />
           Audit
-          {histLayers.length > 0 ? (
-            <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1 text-[10px] tabular-nums">
-              {histLayers.length}
-            </Badge>
-          ) : null}
+          <Badge
+            variant={histLayers.length > 0 ? 'secondary' : 'outline'}
+            className="h-4.5 min-w-5 justify-center px-1 text-[10px] tabular-nums"
+          >
+            {histLayers.length}
+          </Badge>
         </Button>
       </div>
     </div>

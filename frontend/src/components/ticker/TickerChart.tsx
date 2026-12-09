@@ -777,10 +777,10 @@ export function TickerChart({
         {/* Fixed-height HUD bar so hover readout never shifts layout */}
         <div
           data-testid="chart-hud"
-          className="flex h-10 items-center overflow-x-auto whitespace-nowrap rounded-lg border bg-muted/30 px-3 text-xs tabular-nums"
+          className="flex h-10 items-center overflow-hidden whitespace-nowrap rounded-lg border bg-muted/30 px-3 text-xs tabular-nums"
         >
           {cursorReadout ? (
-            <div className="flex items-center gap-3 text-muted-foreground">
+            <div className="flex min-w-0 items-center gap-3 truncate text-muted-foreground">
               <span className="font-semibold text-foreground">{formatDateLabel(cursorReadout.date)}</span>
               <span>O {formatPrice(cursorReadout.open)}</span>
               <span>H {formatPrice(cursorReadout.high)}</span>
@@ -805,7 +805,7 @@ export function TickerChart({
               ))}
             </div>
           ) : (
-            <span className="text-muted-foreground">
+            <span className="truncate text-muted-foreground">
               {showRsi
                 ? 'Hover the chart to inspect OHLC, volume, RSI 14 and moving averages.'
                 : 'Hover the chart to inspect OHLC, volume and moving averages.'}
@@ -829,6 +829,7 @@ export function TickerChart({
 
         {/* Fixed single-line legend strip to prevent vertical CLS when toggling overlays */}
         <ul
+          tabIndex={0}
           className="flex h-6 items-center gap-x-4 overflow-x-auto whitespace-nowrap text-xs text-muted-foreground"
           aria-label="Chart legend"
         >
