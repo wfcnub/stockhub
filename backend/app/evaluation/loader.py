@@ -16,6 +16,43 @@ from app.models import DailyPrice, Index, TechnicalIndicator, Ticker
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
 
 
+def _normalize_requested_symbols(
+    db: Session,
+    symbols: Sequence[str],
+    *,
+    index_code: str | None = None,
+) -> list[str]:
+    """Normalize `--symbols` values to match bare DB symbols (stripping exchange suffixes)."""
+    suffix_query = db.query(Index.yfinance_suffix).filter(
+        Index.yfinance_suffix.isnot(None), Index.yfinance_suffix != ""
+    )
+    if index_code is not None:
+        suffix_query = suffix_query.filter(Index.code == index_code.upper())
+
+    suffixes = sorted(
+        {s.strip().upper() for (s,) in suffix_query.distinct().all() if s and s.strip()} | {".JK"},
+        key=len,
+        reverse=True,
+    )
+
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for raw in symbols:
+        sym = raw.strip().upper()
+        if not sym:
+            continue
+        stripped = sym
+        for suffix in suffixes:
+            if stripped.endswith(suffix) and len(stripped) > len(suffix):
+                stripped = stripped[: -len(suffix)]
+                break
+        for item in (stripped, sym):
+            if item not in seen:
+                seen.add(item)
+                candidates.append(item)
+    return candidates
+
+
 def load_bars_from_db(
     db: Session,
     *,
@@ -36,7 +73,7 @@ def load_bars_from_db(
             Index.code == index_code.upper()
         )
     if symbols:
-        normalized = [s.strip().upper() for s in symbols if s.strip()]
+        normalized = _normalize_requested_symbols(db, symbols, index_code=index_code)
         ticker_query = ticker_query.filter(Ticker.symbol.in_(normalized))
 
     tickers = ticker_query.order_by(Ticker.symbol.asc()).all()

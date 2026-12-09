@@ -273,7 +273,7 @@ def test_load_bars_from_db_is_read_only(migrated_url: str) -> None:
             db_session.add(idx)
             db_session.flush()
 
-            ticker = Ticker(symbol="EVAL.JK", name="Eval Corp", index_id=idx.id, is_active=True)
+            ticker = Ticker(symbol="EVAL", name="Eval Corp", index_id=idx.id, is_active=True)
             db_session.add(ticker)
             db_session.flush()
 
@@ -303,8 +303,8 @@ def test_load_bars_from_db_is_read_only(migrated_url: str) -> None:
 
         with Session(engine) as read_session:
             bars_by_symbol = load_bars_from_db(read_session, index_code="EVALTEST")
-            assert list(bars_by_symbol.keys()) == ["EVAL.JK"]
-            bars = bars_by_symbol["EVAL.JK"]
+            assert list(bars_by_symbol.keys()) == ["EVAL"]
+            bars = bars_by_symbol["EVAL"]
             assert len(bars) == 5
             assert bars[0].close == pytest.approx(101.0)
             assert bars[0].rsi == pytest.approx(40.0)
@@ -315,5 +315,37 @@ def test_load_bars_from_db_is_read_only(migrated_url: str) -> None:
                     text("INSERT INTO indexes (code, name) VALUES ('BAD', 'Should Fail')")
                 )
             read_session.rollback()
+
+        # Trailing .JK (or index yfinance_suffix) is stripped to match bare DB symbols (#119)
+        with Session(engine) as read_session:
+            matched_bare = load_bars_from_db(read_session, symbols=["EVAL"])
+            assert list(matched_bare.keys()) == ["EVAL"]
+            read_session.rollback()
+
+        with Session(engine) as read_session:
+            matched_suffixed = load_bars_from_db(read_session, symbols=["eval.jk"])
+            assert list(matched_suffixed.keys()) == ["EVAL"]
+            read_session.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_cli_exits_nonzero_when_symbols_match_nothing(
+    migrated_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CLI exits non-zero with a clear stderr message when --symbols matches no tickers (#119)."""
+    from sqlalchemy.orm import sessionmaker
+
+    import app.db.database as db_module
+
+    engine = create_engine(migrated_url)
+    try:
+        monkeypatch.setattr(db_module, "SessionLocal", sessionmaker(bind=engine))
+        rc = cli_main(["--symbols", "MISSING.JK"])
+        assert rc == 2
+        captured = capsys.readouterr()
+        assert "no tickers with price data matched --symbols" in captured.err
     finally:
         engine.dispose()
