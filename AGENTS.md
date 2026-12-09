@@ -65,7 +65,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 
 ## 4) Workflow (every change)
 
-1. **Issue first.** Work starts from a GitHub issue that names its owner and milestone (the lead's token cannot set issue labels or milestones, so the first line of the body says `Owner: <name>. Milestone: <M0 or M1>.` and the lead's assignment message repeats it). The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
+1. **Issue first.** Work starts from a GitHub issue with an `owner:<name>` label and a milestone (M0 or M1); the lead sets both and the assignment message repeats them. The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
 2. **Milestone order.** Milestones run in order (M0 SDLC guardrails before M1 bugs and improvements). Do not fix a known bug inside an unrelated PR: pin it with a strict xfail test linked to its issue (section 9).
 3. **Fresh worktree.** Never edit the main checkout at `/srv/stockhub`. Start every branch from fresh `origin/master`:
    `git -C /srv/stockhub fetch && git -C /srv/stockhub worktree add /srv/stockhub/.worktrees/<branch> -b <branch> origin/master`.
@@ -169,7 +169,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 - No Docker, shellcheck, jq, Java or Chrome on codenv; actionlint, hadolint, gitleaks, uv and Node.js are installed. Anything that needs the missing tools runs in CI on GitHub runners (they have Docker, shellcheck and jq); shellcheck can also be fetched to `/tmp` for a local run. Installing tools on codenv or CT 202 goes through Elymas.
 - Compose: `COMPOSE_PROJECT_NAME` overrides the `name:` in a compose file (`deploy/smoke.sh` uses this to stay apart from the real stack).
-- The agents' GitHub tokens cannot read Dependabot alerts, set labels or milestones on issues, or change repository settings; Aditya does those in the GitHub UI.
+- The lead's GitHub token can create, edit, label, close and set milestones on issues (since 2026-12-09). The agents' tokens cannot read Dependabot alerts or change repository settings; Aditya does those in the GitHub UI.
 - The Bash tool's working directory resets after each call: use absolute paths or `git -C`.
 
 ## 9) Testing Strategy
