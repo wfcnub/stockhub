@@ -1,7 +1,7 @@
 import logging
 import subprocess
 import sys
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -106,7 +106,7 @@ def start_sync(
     except OSError as exc:
         sync_job.status = "failed"
         sync_job.error_message = f"Could not start sync worker: {exc}"[:500]
-        sync_job.completed_at = datetime.now()
+        sync_job.completed_at = datetime.now(UTC)
         db.commit()
         raise HTTPException(status_code=500, detail="Could not start sync worker")
 
@@ -188,7 +188,7 @@ def stop_sync(
     sync_job.status = "cancelled"
     sync_job.error_message = "Sync stopped by user"
     sync_job.current_ticker = None
-    sync_job.completed_at = datetime.now()
+    sync_job.completed_at = datetime.now(UTC)
     db.commit()
 
     return {
@@ -238,10 +238,15 @@ def migrate_macd_data(
 
 @router.post("/init-index", response_model=InitIndexResponse, responses=errors(400))
 def init_index(
-    code: str = Query(..., pattern=NO_NUL_PATTERN, description="Index code (e.g., JCI)"),
-    name: str = Query(..., pattern=NO_NUL_PATTERN, description="Index name"),
+    code: str = Query(
+        ..., max_length=20, pattern=NO_NUL_PATTERN, description="Index code (e.g., JCI)"
+    ),
+    name: str = Query(..., max_length=255, pattern=NO_NUL_PATTERN, description="Index name"),
     yfinance_suffix: str = Query(
-        "", pattern=NO_NUL_PATTERN, description="Yahoo Finance suffix (e.g., .JK for IDX)"
+        "",
+        max_length=10,
+        pattern=NO_NUL_PATTERN,
+        description="Yahoo Finance suffix (e.g., .JK for IDX)",
     ),
     db: Session = Depends(get_db),
 ):
