@@ -21,7 +21,7 @@ import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
+import { parseBooleanParam, parseBoundedInteger, parseChartViewMode } from '@/lib/urlParams';
 
 // Stable empty references so memoised values do not change identity on every render.
 const EMPTY_CHART_DATA: ChartDataPoint[] = [];
@@ -48,8 +48,10 @@ export default function TickerDetailPage() {
   const [selectedMA, setSelectedMA] = useState<number[]>(DEFAULT_MA_PERIODS);
   const [selectedMacdType, setSelectedMacdType] = useState<MACDMovingAverageType>('sma');
 
+  const initialViewMode = parseChartViewMode(searchParams.get('mode'));
+
   const triangleQueryParams = useMemo<TriangleConfigParams | undefined>(() => {
-    if (searchParams.get('mode') !== 'triangle') {
+    if (initialViewMode !== 'triangle_patterns') {
       return undefined;
     }
 
@@ -94,7 +96,7 @@ export default function TickerDetailPage() {
       min_confidence: minConfidence,
       index_code: indexCode || undefined,
     };
-  }, [searchParams]);
+  }, [initialViewMode, searchParams]);
 
   const tickerResult = useQuery(tickerQuery(symbol));
   const chartResult = useQuery({
@@ -194,12 +196,14 @@ export default function TickerDetailPage() {
       )}
 
       <TickerChart
+        key={`${symbol}:${initialViewMode}`}
         symbol={symbol}
         data={rawChartData}
         divergences={divergences}
         triangles={triangles}
         isLoading={chartLoading}
         error={chartError}
+        initialViewMode={initialViewMode}
         selectedRange={selectedRange}
         selectedMA={selectedMA}
         onRangeChange={setSelectedRange}
