@@ -1088,7 +1088,6 @@ export interface components {
         SyncIdleResponse: {
             /**
              * Status
-             * @default idle
              * @constant
              */
             status: "idle";
@@ -1959,6 +1958,8 @@ export interface operations {
                 aggressive_right_min?: number;
                 /** @description Maximum right bars for an aggressive pivot */
                 aggressive_right_max?: number;
+                /** @description Minimum 20-day median daily traded value (close * volume) */
+                min_traded_value?: number | null;
             };
             header?: never;
             path?: never;
@@ -2020,6 +2021,8 @@ export interface operations {
                 pivot_right_window?: number;
                 /** @description If true, uses a lower breakout buffer to increase breakout sensitivity */
                 breakout_relaxed?: boolean;
+                /** @description Minimum 20-day median daily traded value (close * volume) */
+                min_traded_value?: number | null;
             };
             header?: never;
             path?: never;

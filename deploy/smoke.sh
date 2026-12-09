@@ -56,6 +56,20 @@ fi
 step "database up"
 compose up -d --wait db
 
+step "database tuning parameters"
+pg_settings="$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At -f -' <<'SQL'
+SELECT current_setting('shared_buffers'),
+       current_setting('effective_cache_size'),
+       current_setting('work_mem'),
+       current_setting('maintenance_work_mem'),
+       current_setting('max_wal_size'),
+       current_setting('checkpoint_completion_target'),
+       current_setting('max_connections');
+SQL
+)"
+echo "pg settings: $pg_settings"
+[[ "$pg_settings" == "1GB|2GB|16MB|256MB|2GB|0.9|50" ]] || { echo "unexpected postgres settings: $pg_settings" >&2; exit 1; }
+
 step "alembic upgrade head (twice: the second run must be a no-op)"
 compose run --rm --no-deps -T backend alembic upgrade head
 compose run --rm --no-deps -T backend alembic upgrade head
@@ -87,5 +101,21 @@ step "frontend /api must stay read-only (POST is refused)"
 code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$FRONTEND_URL/api/v1/sync/start")"
 echo "POST /api/v1/sync/start -> $code"
 [[ "$code" =~ ^(403|404|405)$ ]]
+
+step "backup.sh (custom format -Fc) and restore-test.sh (.dump)"
+STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" bash "$ROOT/deploy/backup.sh"
+dump_file="$(find "$WORK/backups" -maxdepth 1 -type f -name 'daily-*.dump' | head -n1 || true)"
+[[ -n "$dump_file" && -s "$dump_file" ]] || { echo "missing custom dump in $WORK/backups" >&2; exit 1; }
+BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh"
+cat "$WORK/state/last-restore-test"
+grep -qE 'result=OK tables=([89]|[1-9][0-9]+) ' "$WORK/state/last-restore-test"
+
+step "restore-test.sh legacy .sql.gz compatibility"
+compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --clean --if-exists' \
+  | gzip -1 > "$WORK/backups/legacy-smoke.sql.gz"
+BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh" "$WORK/backups/legacy-smoke.sql.gz"
+cat "$WORK/state/last-restore-test"
+grep -q 'file=legacy-smoke.sql.gz' "$WORK/state/last-restore-test"
+grep -q 'result=OK' "$WORK/state/last-restore-test"
 
 echo; echo "smoke test passed"

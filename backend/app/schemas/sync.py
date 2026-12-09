@@ -31,7 +31,7 @@ class SyncProgressResponse(BaseModel):
 
 
 class SyncIdleResponse(BaseModel):
-    status: Literal["idle"] = "idle"
+    status: Literal["idle"]
 
 
 class SyncStopResponse(BaseModel):

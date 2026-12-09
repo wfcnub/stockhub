@@ -3,7 +3,7 @@
  *
  * Deterministic synthetic data (15 IDX tickers, 420 daily bars, a few divergences and triangles), NOT real
  * market data. It answers the read endpoints the pages use, under /api/v1, with the response shapes of
- * API_CONTRACT.md. `GET /sync/progress` answers 404 like the real API does when no sync is running.
+ * API_CONTRACT.md. `GET /sync/progress` without `sync_id` answers 200 `{ status: 'idle' }` when no sync runs.
  *
  * Run: `PORT=4010 node e2e/mock-api/server.mjs` (scripts/serve.mjs starts it together with the app).
  */
@@ -224,7 +224,10 @@ function handle(url) {
       total: indexes.length,
       data: q.get('active_only') === 'true' ? indexes.filter((x) => x.is_active) : indexes,
     };
-  if (p === '/sync/progress') return [404, { detail: 'No active sync' }];
+  if (p === '/sync/progress') {
+    if (url.searchParams.get('sync_id')) return [404, { detail: 'Sync job not found' }];
+    return [200, { status: 'idle' }];
+  }
   if (p === '/tickers') {
     let list = TICKERS;
     const s = (q.get('search') || '').toLowerCase();

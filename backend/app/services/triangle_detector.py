@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DailyPrice, Ticker
 from app.services._coerce import as_int
+from app.services.liquidity import filter_ticker_ids_by_liquidity
 
 DEFAULT_LOOKBACK_BARS = 60
 DEFAULT_PIVOT_LEFT_WINDOW = 3
@@ -873,6 +874,7 @@ class TriangleDetectorService:
         self,
         days: int = 7,
         index_id: Optional[int] = None,
+        min_traded_value: Optional[float] = None,
     ) -> List[Dict[str, object]]:
         cutoff_timestamp = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
 
@@ -883,6 +885,13 @@ class TriangleDetectorService:
             tickers_query = tickers_query.filter(Ticker.index_id == index_id)
 
         tickers = tickers_query.all()
+        if min_traded_value is not None:
+            liquid_ids = filter_ticker_ids_by_liquidity(
+                self.db,
+                [t.id for t in tickers],
+                min_traded_value=min_traded_value,
+            )
+            tickers = [t for t in tickers if t.id in liquid_ids]
         results: List[Dict[str, object]] = []
 
         for ticker in tickers:

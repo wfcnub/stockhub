@@ -107,4 +107,22 @@ test.describe('ticker chart', () => {
     await page.waitForLoadState('networkidle');
     expect(problems).toEqual([]);
   });
+
+  test('?mode=triangle opens the chart on Triangle patterns', async ({ page, problems }) => {
+    await page.goto('/tickers/BBCA?mode=triangle');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Triangle patterns' })).toBeChecked();
+    await expect(page.getByRole('heading', { name: 'Triangle patterns' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(problems).toEqual([]);
+  });
+
+  test('?mode=divergence opens the chart on Bullish divergence', async ({ page, problems }) => {
+    await page.goto('/tickers/BBCA?mode=divergence');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Bullish divergence' })).toBeChecked();
+    await expect(page.getByRole('heading', { name: 'Price and RSI divergences' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(problems).toEqual([]);
+  });
 });

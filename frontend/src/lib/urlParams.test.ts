@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBooleanParam, parseBoundedInteger } from './urlParams';
+import { parseBooleanParam, parseBoundedInteger, parseChartViewMode } from './urlParams';
 
 describe('parseBoundedInteger', () => {
   it('returns the fallback for a missing or empty value instead of 0', () => {
@@ -48,5 +48,22 @@ describe('parseBooleanParam', () => {
     for (const value of ['0', 'false', 'no', 'off', 'banana']) {
       expect(parseBooleanParam(value, true)).toBe(false);
     }
+  });
+});
+
+describe('parseChartViewMode', () => {
+  it('maps triangle and divergence (case-insensitive) to their chart view modes', () => {
+    expect(parseChartViewMode('triangle')).toBe('triangle_patterns');
+    expect(parseChartViewMode(' TRIANGLE ')).toBe('triangle_patterns');
+    expect(parseChartViewMode('divergence')).toBe('bullish_divergence');
+    expect(parseChartViewMode('Divergence')).toBe('bullish_divergence');
+  });
+
+  it('defaults to price view for missing, empty, or unknown values', () => {
+    expect(parseChartViewMode(null)).toBe('default');
+    expect(parseChartViewMode(undefined)).toBe('default');
+    expect(parseChartViewMode('')).toBe('default');
+    expect(parseChartViewMode('price')).toBe('default');
+    expect(parseChartViewMode('unknown')).toBe('default');
   });
 });
