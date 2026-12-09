@@ -1,0 +1,114 @@
+name: Scale benchmark
+
+# Nightly and manual synthetic scale test (DB size, streaming detector scan, pg_dump/pg_restore).
+# Kept separate from ci.yml so PR gates stay fast on small fixtures.
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Synthetic tickers to seed"
+        required: false
+        default: "50"
+        type: string
+      bars:
+        description: "Daily bars per ticker"
+        required: false
+        default: "1000"
+        type: string
+      indicators_per_bar:
+        description: "Indicator rows per bar (0-18)"
+        required: false
+        default: "18"
+        type: string
+  schedule:
+    # 03:00 WIB (20:00 UTC)
+    - cron: "0 20 * * *"
+
+concurrency:
+  group: scale-benchmark
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  benchmark:
+    name: Synthetic scale benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-throwaway
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install backend dependencies and migrate
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
+        run: |
+          uv sync --frozen --no-dev
+          uv run alembic upgrade head
+      - name: Run synthetic ingest and detector benchmark
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
+          BENCH_TICKERS: ${{ inputs.tickers || '50' }}
+          BENCH_BARS: ${{ inputs.bars || '1000' }}
+          BENCH_INDICATORS: ${{ inputs.indicators_per_bar || '18' }}
+        run: |
+          uv run python ../scripts/scale_benchmark.py \
+            --tickers "$BENCH_TICKERS" \
+            --bars "$BENCH_BARS" \
+            --indicators-per-bar "$BENCH_INDICATORS" \
+            --json-out ../scale-benchmark.json \
+            --markdown-out ../scale-benchmark.md
+      - name: Measure custom-format backup and parallel restore
+        run: |
+          docker run --rm --network host \
+            -e PGPASSWORD=ci-only-throwaway \
+            -v "$PWD:/work" \
+            postgres:18-alpine sh -ec '
+              t0=$(date +%s)
+              pg_dump -h 127.0.0.1 -U postgres -d postgres --format=custom --compress=zstd:3 --no-owner -f /work/bench.dump
+              t1=$(date +%s)
+              createdb -h 127.0.0.1 -U postgres bench_restore
+              pg_restore -h 127.0.0.1 -U postgres -d bench_restore --no-owner --exit-on-error -j 2 /work/bench.dump
+              t2=$(date +%s)
+              dropdb -h 127.0.0.1 -U postgres bench_restore
+              size_mb=$(du -m /work/bench.dump | cut -f1)
+              rm -f /work/bench.dump
+              {
+                echo "| Custom dump size (MB) | ${size_mb} |"
+                echo "| pg_dump -Fc zstd:3 (s) | $((t1 - t0)) |"
+                echo "| pg_restore -j 2 (s) | $((t2 - t1)) |"
+              } >> /work/scale-benchmark.md
+            '
+          cat scale-benchmark.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale-benchmark
+          path: |
+            scale-benchmark.json
+            scale-benchmark.md
+          retention-days: 7

@@ -26,9 +26,15 @@ day="$(date +%F)"
 tmp_name=".daily-$day.dump.tmp"
 tmp="$OUT/$tmp_name"
 target="$OUT/daily-$day.dump"
-cleanup() { rm -f "$tmp"; }
+pg_env="$(mktemp)"
+chmod 600 "$pg_env"
+cleanup() { rm -f "$tmp" "$pg_env"; }
 trap cleanup EXIT
 : > "$tmp"
+
+# Pass only Postgres settings into the one-shot client container (never unrelated keys from .env).
+grep -E '^(POSTGRES_USER|POSTGRES_DB|POSTGRES_PASSWORD)=' "$DIR/.env" > "$pg_env" || true
+grep -q '^POSTGRES_PASSWORD=' "$pg_env" || { echo "ERROR: POSTGRES_PASSWORD missing in $DIR/.env" >&2; exit 1; }
 
 # Run pg_dump in a bounded one-shot client container so it writes a seekable file with TOC offsets.
 docker run --rm \
@@ -39,7 +45,7 @@ docker run --rm \
   --cap-add DAC_OVERRIDE \
   --cap-add FOWNER \
   --security-opt no-new-privileges:true \
-  --env-file "$DIR/.env" \
+  --env-file "$pg_env" \
   -e "TMP_NAME=$tmp_name" \
   -e "BACKUP_COMPRESS=${BACKUP_COMPRESS:-}" \
   -e "TARGET_UID=$(id -u)" \
@@ -66,6 +72,7 @@ docker run --rm \
 
 [[ -s "$tmp" ]] || { echo "empty dump" >&2; exit 1; }
 mv -f "$tmp" "$target"
+rm -f "$pg_env"
 trap - EXIT
 
 # Sunday copy kept for 4 weeks
