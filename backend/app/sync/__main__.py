@@ -40,6 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--workers", type=int, default=None, help="parallel ticker downloads")
     run.add_argument("--skip-ticker-list", action="store_true", help="don't refresh constituents")
     run.add_argument("--full", action="store_true", help="rewrite all indicator rows")
+    run.add_argument(
+        "--skip-signals",
+        action="store_true",
+        help="skip incremental signal detection and grading after sync",
+    )
 
     sub.add_parser("recover", help="mark sync jobs without a live worker as failed")
     return parser
@@ -74,7 +79,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"{outcome.total} failed={outcome.failed}"
         + (f" message={outcome.message}" if outcome.message else "")
     )
+    if outcome.status == "completed" and not args.skip_signals:
+        _run_post_sync_signals(SessionLocal, index_code=args.index_code, sync_id=outcome.sync_id)
     return outcome.exit_code
+
+
+def _run_post_sync_signals(
+    session_factory,
+    *,
+    index_code: Optional[str],
+    sync_id: Optional[str],
+) -> None:
+    """Run incremental signal scan + pending outcome grading after a completed sync."""
+    logger = logging.getLogger(__name__)
+    try:
+        resolved_index = index_code
+        if resolved_index is None and sync_id is not None:
+            from sqlalchemy import select
+
+            from app.models.index import Index
+            from app.models.sync_job import SyncJob
+
+            with session_factory() as db:
+                resolved_index = db.execute(
+                    select(Index.code)
+                    .join(SyncJob, SyncJob.index_id == Index.id)
+                    .where(SyncJob.sync_id == sync_id)
+                ).scalar_one_or_none()
+
+        from app.signals.pipeline import run_incremental_signal_update
+
+        summary = run_incremental_signal_update(session_factory, index_code=resolved_index)
+        logger.info(
+            "Post-sync signals (%s): tickers=%d events_inserted=%d "
+            "outcomes_resolved=%d bucket_rows=%d elapsed=%.2fs",
+            resolved_index or "ALL",
+            summary.tickers_processed,
+            summary.events_inserted,
+            summary.outcomes_resolved,
+            summary.bucket_rows_rebuilt,
+            summary.elapsed_seconds,
+        )
+    except Exception:
+        logger.exception("Post-sync signal update failed (sync job itself succeeded)")
 
 
 if __name__ == "__main__":

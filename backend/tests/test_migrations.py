@@ -24,6 +24,9 @@ APP_TABLES = {
     "technical_indicators",
     "sync_status",
     "sync_jobs",
+    "signal_events",
+    "signal_outcomes",
+    "signal_bucket_stats",
 }
 
 

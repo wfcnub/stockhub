@@ -3,6 +3,7 @@ from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
+from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
 from app.models.sync_job import SyncJob
 from app.models.ticker import Ticker
 
@@ -18,4 +19,7 @@ __all__ = [
     "KeyMetric",
     "SyncJob",
     "TechnicalIndicator",
+    "SignalEvent",
+    "SignalOutcome",
+    "SignalBucketStats",
 ]

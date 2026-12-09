@@ -66,7 +66,7 @@ Approved by Aditya on 2026-12-09 (Revised Joint Plan v2). Quant rules signed off
 | Triangle | `direction` (`bullish`, `bearish`), `confidence_tier` (`high` >= 75, `mid` 50-74, `low` < 50), `volume_tier` (`high` >= 1.2x, `normal` 0.7-1.2x, `low` < 0.7x) |
 | Future detectors | Up to 3 registered keys (`bucket_key_1..3`) |
 
-## 3. Storage (#132)
+## 3. Storage (#132 — shipped in `DB_DESIGN.md` v1.4.0, migration `0003`)
 
 Signals are persisted, not computed per request. A full-history scan costs about 3-6 s per ticker for two detectors on 2 vCPU (Shinobu's measurement, 2026-12-09). That is too slow for chart switching, and market-wide buckets need every ticker.
 
