@@ -22,6 +22,7 @@ if "--synthetic" in sys.argv:
 
 from app.evaluation.evaluator import (
     DEFAULT_BOOTSTRAP_SAMPLES,
+    DEFAULT_COST_BPS,
     DEFAULT_HORIZONS,
     DEFAULT_SEED,
     evaluate_signals,
@@ -103,6 +104,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Number of bootstrap resamples for 95%% CIs (default: {DEFAULT_BOOTSTRAP_SAMPLES}).",
     )
     parser.add_argument(
+        "--cost-bps",
+        type=float,
+        default=DEFAULT_COST_BPS,
+        help=(
+            "Optional round-trip transaction cost in basis points applied to both signal and "
+            f"baseline returns (e.g. 45 for 0.45%%; default: {DEFAULT_COST_BPS:g})."
+        ),
+    )
+    parser.add_argument(
         "--format",
         choices=("markdown", "json"),
         default="markdown",
@@ -121,6 +131,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    active_symbols: set[str] | None = None
+    inactive_without_bars = 0
+
     if args.synthetic:
         bars_by_symbol = generate_synthetic_dataset(
             num_tickers=args.synthetic_tickers,
@@ -131,14 +144,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         # Lazy DB imports so --synthetic never requires a live PostgreSQL connection
         from app.db.database import SessionLocal  # noqa: PLC0415
-        from app.evaluation.loader import load_bars_from_db  # noqa: PLC0415
+        from app.evaluation.loader import load_bars_with_metadata  # noqa: PLC0415
 
         symbols = (
             [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
         )
         db = SessionLocal()
         try:
-            bars_by_symbol = load_bars_from_db(
+            loaded = load_bars_with_metadata(
                 db,
                 index_code=args.index_code,
                 symbols=symbols,
@@ -146,6 +159,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         finally:
             db.close()
+
+        bars_by_symbol = loaded.bars_by_symbol
+        if args.include_inactive:
+            active_symbols = loaded.active_symbols
+            inactive_without_bars = loaded.inactive_without_bars
 
         if symbols and not bars_by_symbol:
             sys.stderr.write(
@@ -158,6 +176,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         scope = f"index={args.index_code.upper()}" if args.index_code else "all indexes"
         if symbols:
             scope = f"symbols={','.join(symbols)}"
+        if args.include_inactive:
+            scope = f"{scope}, include-inactive"
         data_source = f"PostgreSQL (read-only, {scope})"
         is_synthetic = False
 
@@ -166,8 +186,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         horizons=args.horizons,
         seed=args.seed,
         bootstrap_samples=args.bootstrap,
+        cost_bps=args.cost_bps,
         data_source=data_source,
         is_synthetic=is_synthetic,
+        active_symbols=active_symbols,
+        inactive_without_bars=inactive_without_bars,
     )
 
     rendered = (

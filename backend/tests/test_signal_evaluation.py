@@ -16,11 +16,12 @@ from app.evaluation.evaluator import (
     EvalBar,
     SignalRecord,
     _measure_outcome,
+    deduplicate_within_horizon,
     evaluate_signals,
     extract_divergence_signals,
     extract_triangle_breakouts,
 )
-from app.evaluation.loader import load_bars_from_db
+from app.evaluation.loader import load_bars_from_db, load_bars_with_metadata
 from app.evaluation.report import format_json_report, format_markdown_report
 from app.evaluation.synthetic import generate_synthetic_dataset
 from app.models import DailyPrice, Index, TechnicalIndicator, Ticker
@@ -201,6 +202,114 @@ def test_evaluate_signals_validates_inputs() -> None:
         evaluate_signals({}, horizons=(0, 5))
     with pytest.raises(ValueError, match="bootstrap_samples"):
         evaluate_signals({}, bootstrap_samples=5)
+    with pytest.raises(ValueError, match="cost_bps"):
+        evaluate_signals({}, cost_bps=-1.0)
+
+
+def test_deduplicate_within_horizon_drops_overlapping_same_ticker_signals() -> None:
+    def _sig(symbol: str, idx: int) -> SignalRecord:
+        d = D0 + timedelta(days=idx)
+        return SignalRecord(
+            symbol=symbol,
+            family="divergence",
+            category="BULLISH_CONFIRMED",
+            sub_type="regular",
+            direction="bullish",
+            signal_index=idx,
+            signal_date=d,
+            signal_timestamp=idx,
+            entry_close=100.0,
+            invalidation_level=95.0,
+        )
+
+    sigs = [_sig("AAA", 10), _sig("AAA", 14), _sig("AAA", 19), _sig("AAA", 20), _sig("BBB", 12)]
+    kept_10 = deduplicate_within_horizon(sigs, horizon=10)
+    assert [(s.symbol, s.signal_index) for s in kept_10] == [
+        ("AAA", 10),
+        ("AAA", 20),
+        ("BBB", 12),
+    ]
+
+
+def test_cost_bps_and_cluster_cis_and_dedup_in_report() -> None:
+    dataset = generate_synthetic_dataset(num_tickers=8, seed=42)
+    r0 = evaluate_signals(
+        dataset,
+        horizons=(5, 20),
+        seed=42,
+        bootstrap_samples=100,
+        cost_bps=0.0,
+        data_source="synthetic",
+        is_synthetic=True,
+    )
+    r45 = evaluate_signals(
+        dataset,
+        horizons=(5, 20),
+        seed=42,
+        bootstrap_samples=100,
+        cost_bps=45.0,
+        data_source="synthetic",
+        is_synthetic=True,
+    )
+    g0 = {g.group: g for g in r0.groups}["divergence:ALL"].horizons[0]
+    g45 = {g.group: g for g in r45.groups}["divergence:ALL"].horizons[0]
+    assert g0.mean_return is not None and g45.mean_return is not None
+    assert g0.baseline_mean_return is not None and g45.baseline_mean_return is not None
+    assert g45.mean_return == pytest.approx(g0.mean_return - 0.0045)
+    assert g45.baseline_mean_return == pytest.approx(g0.baseline_mean_return - 0.0045)
+    assert g45.hit_rate is not None and g0.hit_rate is not None
+    assert g45.hit_rate <= g0.hit_rate
+
+    # Both ticker-cluster and week-cluster CIs are populated and ordered
+    assert g0.n_ticker_clusters >= 2
+    assert g0.n_week_clusters >= 2
+    assert g0.excess_mean_return_ci_ticker is not None
+    assert g0.excess_mean_return_ci_week is not None
+    assert g0.excess_mean_return_ci_ticker[0] <= g0.excess_mean_return_ci_ticker[1]
+    assert g0.excess_mean_return_ci_week[0] <= g0.excess_mean_return_ci_week[1]
+
+    # Dedup groups have <= N compared to raw groups at each horizon
+    raw_all = {g.group: g for g in r0.groups}["divergence:ALL"]
+    dedup_all = {g.group: g for g in r0.dedup_groups}["divergence:ALL"]
+    for raw_h, dedup_h in zip(raw_all.horizons, dedup_all.horizons):
+        assert dedup_h.n <= raw_h.n
+
+
+def test_survivorship_summary_with_and_without_inactive_bars() -> None:
+    dataset = generate_synthetic_dataset(num_tickers=4, seed=42)
+    symbols = sorted(dataset.keys())
+
+    # Case 1: all loaded tickers are active; 27 inactive tickers have no price bars
+    r_no_bars = evaluate_signals(
+        dataset,
+        horizons=(5,),
+        seed=42,
+        bootstrap_samples=50,
+        active_symbols=set(symbols),
+        inactive_without_bars=27,
+    )
+    assert r_no_bars.survivorship is not None
+    assert r_no_bars.survivorship.inactive_tickers_with_bars == 0
+    assert r_no_bars.survivorship.inactive_tickers_without_bars == 27
+    assert r_no_bars.survivorship.deltas == ()
+    assert "identical" in r_no_bars.survivorship.note
+    md_no_bars = format_markdown_report(r_no_bars)
+    assert "Survivorship Check (`--include-inactive`)" in md_no_bars
+
+    # Case 2: one loaded ticker is inactive -> deltas table is populated
+    r_with_bars = evaluate_signals(
+        dataset,
+        horizons=(5,),
+        seed=42,
+        bootstrap_samples=50,
+        active_symbols=set(symbols[:-1]),
+        inactive_without_bars=3,
+    )
+    assert r_with_bars.survivorship is not None
+    assert r_with_bars.survivorship.inactive_tickers_with_bars == 1
+    assert len(r_with_bars.survivorship.deltas) > 0
+    md_with_bars = format_markdown_report(r_with_bars)
+    assert "Signal Delta" in md_with_bars
 
 
 def test_report_formatters_and_cli_synthetic(
@@ -218,7 +327,8 @@ def test_report_formatters_and_cli_synthetic(
     md = format_markdown_report(report)
     assert "# StockHub Signal Evaluation Report" in md
     assert "SYNTHETIC DATA" in md
-    assert "## 2) Invalidation Impact (Diagnostic)" in md
+    assert "## 2) Per-Ticker Deduplicated Within Horizon" in md
+    assert "## 3) Invalidation Impact (Diagnostic)" in md
 
     parsed = json.loads(format_json_report(report))
     assert parsed["is_synthetic"] is True
@@ -325,6 +435,13 @@ def test_load_bars_from_db_is_read_only(migrated_url: str) -> None:
         with Session(engine) as read_session:
             matched_suffixed = load_bars_from_db(read_session, symbols=["eval.jk"])
             assert list(matched_suffixed.keys()) == ["EVAL"]
+            read_session.rollback()
+
+        with Session(engine) as read_session:
+            meta = load_bars_with_metadata(read_session, index_code="EVALTEST", active_only=False)
+            assert meta.active_symbols == {"EVAL"}
+            assert meta.inactive_with_bars == 0
+            assert meta.inactive_without_bars == 0
             read_session.rollback()
     finally:
         engine.dispose()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from app.evaluation.evaluator import EvaluationReport, HorizonStats
+from app.evaluation.evaluator import EvaluationReport, GroupReport, HorizonStats, SurvivorshipDelta
 
 
 def _fmt_pct(value: float | None, *, signed: bool = True) -> str:
@@ -28,13 +28,30 @@ def _fmt_ci(ci: tuple[float, float] | None, *, signed: bool = True) -> str:
 def _format_return_row(group: str, stats: HorizonStats) -> str:
     return (
         f"| `{group}` | {stats.horizon}d | {stats.n} | "
-        f"{_fmt_pct(stats.mean_return)} {_fmt_ci(stats.mean_return_ci)} | "
+        f"{stats.n_ticker_clusters}/{stats.n_week_clusters} | "
+        f"{_fmt_pct(stats.mean_return)} | "
         f"{_fmt_pct(stats.baseline_mean_return)} | "
-        f"{_fmt_pct(stats.excess_mean_return)} {_fmt_ci(stats.excess_mean_return_ci)} | "
-        f"{_fmt_pct(stats.hit_rate, signed=False)} {_fmt_ci(stats.hit_rate_ci, signed=False)} | "
+        f"{_fmt_pct(stats.excess_mean_return)} | "
+        f"{_fmt_ci(stats.excess_mean_return_ci_ticker)} | "
+        f"{_fmt_ci(stats.excess_mean_return_ci_week)} | "
+        f"{_fmt_pct(stats.hit_rate, signed=False)} | "
         f"{_fmt_pct(stats.baseline_hit_rate, signed=False)} | "
         f"{_fmt_pct(stats.mean_mfe)} / {_fmt_pct(stats.mean_mae)} |"
     )
+
+
+def _format_return_table(groups: tuple[GroupReport, ...]) -> list[str]:
+    lines = [
+        (
+            "| Group | Horizon | N | Clusters (T/W) | Mean Ret | Baseline | Excess Ret | "
+            "Excess 95% CI (Ticker) | Excess 95% CI (Week) | Hit Rate | Base Hit | MFE / MAE |"
+        ),
+        "|---|---:|---:|---:|---:|---:|---:|---|---|---:|---:|---|",
+    ]
+    for grp in groups:
+        for h_stat in grp.horizons:
+            lines.append(_format_return_row(grp.group, h_stat))
+    return lines
 
 
 def _format_invalidation_row(group: str, stats: HorizonStats) -> str:
@@ -45,6 +62,16 @@ def _format_invalidation_row(group: str, stats: HorizonStats) -> str:
         f"{_fmt_pct(stats.surviving_hit_rate, signed=False)} | "
         f"{stats.invalidated_n} | {_fmt_pct(stats.invalidated_mean_return)} | "
         f"{_fmt_pct(stats.invalidated_hit_rate, signed=False)} |"
+    )
+
+
+def _format_survivorship_row(delta: SurvivorshipDelta) -> str:
+    return (
+        f"| `{delta.group}` | {delta.horizon}d | {delta.active_n} | {delta.all_n} | "
+        f"{_fmt_pct(delta.active_mean_return)} | {_fmt_pct(delta.all_mean_return)} | "
+        f"{_fmt_pct(delta.signal_return_delta)} | "
+        f"{_fmt_pct(delta.active_baseline_return)} | {_fmt_pct(delta.all_baseline_return)} | "
+        f"{_fmt_pct(delta.baseline_return_delta)} |"
     )
 
 
@@ -73,24 +100,29 @@ def format_markdown_report(report: EvaluationReport) -> str:
         f"- **Signals evaluated:** {report.total_signals:,}",
         f"- **Horizons:** {horizons_str}",
         f"- **Seed / bootstrap:** seed={report.seed}, resamples={report.bootstrap_samples}",
-        "",
-        "## 1) Forward Returns & Hit Rates vs Ticker-Matched Random Baseline",
-        "",
         (
-            "| Group | Horizon | N | Mean Return (95% CI) | Baseline | "
-            "Excess Return (95% CI) | Hit Rate (95% CI) | Baseline Hit | MFE / MAE |"
+            f"- **Round-trip cost:** {report.cost_bps:.1f} bps "
+            f"({report.cost_bps / 100.0:.2f}% per trade)"
         ),
-        "|---|---:|---:|---|---:|---|---|---:|---|",
+        "",
+        "## 1) Forward Returns & Hit Rates vs Ticker-Matched Random Baseline (All Signals)",
+        "",
     ]
-
-    for grp in report.groups:
-        for h_stat in grp.horizons:
-            lines.append(_format_return_row(grp.group, h_stat))
+    lines.extend(_format_return_table(report.groups))
 
     lines.extend(
         [
             "",
-            "## 2) Invalidation Impact (Diagnostic)",
+            "## 2) Per-Ticker Deduplicated Within Horizon (Non-Overlapping First Signal)",
+            "",
+        ]
+    )
+    lines.extend(_format_return_table(report.dedup_groups))
+
+    lines.extend(
+        [
+            "",
+            "## 3) Invalidation Impact (Diagnostic)",
             "",
             (
                 "| Group | Horizon | N | Inv. Rate | Surviving N | Surviving Mean | "
@@ -106,7 +138,36 @@ def format_markdown_report(report: EvaluationReport) -> str:
                 continue
             lines.append(_format_invalidation_row(grp.group, h_stat))
 
-    lines.extend(["", "## 3) Methodological Notes", ""])
+    section_num = 4
+    if report.survivorship is not None:
+        surv = report.survivorship
+        lines.extend(
+            [
+                "",
+                f"## {section_num}) Survivorship Check (`--include-inactive`)",
+                "",
+                f"- **Active tickers with bars:** {surv.active_tickers_with_bars}",
+                f"- **Inactive tickers with bars:** {surv.inactive_tickers_with_bars}",
+                f"- **Inactive tickers without bars:** {surv.inactive_tickers_without_bars}",
+                f"- **Summary:** {surv.note}",
+            ]
+        )
+        if surv.deltas:
+            lines.extend(
+                [
+                    "",
+                    (
+                        "| Group | Horizon | Active N | All N | Active Mean | All Mean | "
+                        "Signal Delta | Active Base | All Base | Base Delta |"
+                    ),
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for delta in surv.deltas:
+                lines.append(_format_survivorship_row(delta))
+        section_num += 1
+
+    lines.extend(["", f"## {section_num}) Methodological Notes", ""])
     for note in report.notes:
         lines.append(f"- {note}")
     lines.append("")
