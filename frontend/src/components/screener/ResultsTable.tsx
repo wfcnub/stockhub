@@ -1,10 +1,20 @@
 'use client';
 
-import { flexRender, tableFeatures, useTable, type ColumnDef, type RowData } from '@tanstack/react-table';
+import { Fragment, type ReactNode } from 'react';
+import {
+  flexRender,
+  rowExpandingFeature,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+  type RowData,
+} from '@tanstack/react-table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-const resultsTableFeatures = tableFeatures({});
+const resultsTableFeatures = tableFeatures({
+  rowExpandingFeature,
+});
 
 export type ResultsTableColumnDef<T extends RowData> = ColumnDef<typeof resultsTableFeatures, T>;
 
@@ -16,6 +26,8 @@ interface ResultsTableProps<T extends RowData> {
   isLoading: boolean;
   emptyMessage: string;
   loadingLabel: string;
+  /** Optional expandable sub-row renderer powered by TanStack Table v9 `rowExpandingFeature`. */
+  renderExpandedRow?: (row: T) => ReactNode;
 }
 
 const SKELETON_ROWS = 6;
@@ -28,12 +40,14 @@ export function ResultsTable<T extends RowData>({
   isLoading,
   emptyMessage,
   loadingLabel,
+  renderExpandedRow,
 }: ResultsTableProps<T>) {
   const table = useTable({
     features: resultsTableFeatures,
     data: rows,
     columns,
     getRowId: (row) => getRowId(row),
+    getRowCanExpand: renderExpandedRow ? () => true : undefined,
   });
 
   return (
@@ -71,13 +85,22 @@ export function ResultsTable<T extends RowData>({
           </TableRow>
         ) : (
           table.getRowModel().rows.map((row) => (
-            <TableRow key={row.id} className="h-14">
-              {row.getAllCells().map((cell) => (
-                <TableCell key={cell.id} className="whitespace-nowrap first:pl-5 last:pr-5">
-                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                </TableCell>
-              ))}
-            </TableRow>
+            <Fragment key={row.id}>
+              <TableRow className="h-14">
+                {row.getAllCells().map((cell) => (
+                  <TableCell key={cell.id} className="whitespace-nowrap first:pl-5 last:pr-5">
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </TableCell>
+                ))}
+              </TableRow>
+              {renderExpandedRow && row.getIsExpanded() ? (
+                <TableRow className="bg-muted/25 hover:bg-muted/25">
+                  <TableCell colSpan={columns.length} className="whitespace-normal px-5 py-4">
+                    {renderExpandedRow(row.original)}
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </Fragment>
           ))
         )}
       </TableBody>

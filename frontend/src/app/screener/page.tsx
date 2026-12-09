@@ -9,7 +9,8 @@ import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
+import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
+import { hydrateDetectorRegistry } from '@/lib/chartPageState';
 import {
   DEFAULT_AGGRESSIVE_RIGHT_MAX,
   DEFAULT_AGGRESSIVE_RIGHT_MIN,
@@ -360,6 +361,12 @@ function ScreenerContent() {
     setPage(0);
   };
 
+  const detectorsResult = useQuery(detectorsQuery());
+  const detectors = useMemo(
+    () => hydrateDetectorRegistry(detectorsResult.data?.detectors),
+    [detectorsResult.data?.detectors],
+  );
+
   const divergenceCounts = summarizeDivergences(divergenceResults);
   const triangleCounts = summarizeTriangles(triangleResults);
   const { totalPages, visibleStart, visibleEnd } = getVisibleRange(activeFilteredCount, page, itemsPerPage);
@@ -388,6 +395,7 @@ function ScreenerContent() {
 
       {mode === 'divergence' ? (
         <DivergenceScreener
+          detectors={detectors}
           counts={divergenceCounts}
           rows={paginatedDivergenceResults}
           isLoading={isLoading}
@@ -426,6 +434,7 @@ function ScreenerContent() {
         />
       ) : (
         <TriangleScreener
+          detectors={detectors}
           counts={triangleCounts}
           rows={paginatedTriangleResults}
           isLoading={isLoading}

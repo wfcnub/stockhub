@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ResultsTable, type ResultsTableColumnDef } from './ResultsTable';
 
@@ -58,5 +59,39 @@ describe('ResultsTable', () => {
     );
 
     expect(screen.getByText('No signals match.')).toBeInTheDocument();
+  });
+
+  it('expands and collapses sub-rows via TanStack Table v9 rowExpandingFeature', async () => {
+    const user = userEvent.setup();
+    const expandableCols: ResultsTableColumnDef<SampleRow>[] = [
+      ...columns,
+      {
+        id: 'expand',
+        header: 'Audit',
+        cell: ({ row }) => (
+          <button type="button" onClick={row.getToggleExpandedHandler()}>
+            Toggle {row.original.symbol}
+          </button>
+        ),
+      },
+    ];
+
+    render(
+      <ResultsTable
+        columns={expandableCols}
+        rows={[{ id: '1', symbol: 'BBCA', score: 92 }]}
+        getRowId={(row) => row.id}
+        isLoading={false}
+        emptyMessage="Empty"
+        loadingLabel="Loading..."
+        renderExpandedRow={(row) => <div>Expanded detail for {row.symbol}</div>}
+      />,
+    );
+
+    expect(screen.queryByText('Expanded detail for BBCA')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Toggle BBCA' }));
+    expect(screen.getByText('Expanded detail for BBCA')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Toggle BBCA' }));
+    expect(screen.queryByText('Expanded detail for BBCA')).not.toBeInTheDocument();
   });
 });

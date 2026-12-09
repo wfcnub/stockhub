@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo } from 'react';
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import { useCallback, useMemo } from 'react';
+import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/ResultsTable';
+import { ScreenerRowAuditPanel } from '@/components/screener/ScreenerRowAuditPanel';
 import {
   ApplyButtons,
   FilterField,
@@ -16,11 +17,20 @@ import {
 } from '@/components/screener/ScreenerControls';
 import { SignalBadge } from '@/components/screener/SignalBadge';
 import { StatStrip } from '@/components/screener/StatStrip';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { formatDecimal, formatNumber } from '@/lib/format';
+import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
+import { formatCompact, formatDecimal, formatNumber } from '@/lib/format';
+import {
+  formatCompactEdgeCell,
+  getTriangleConfidenceTier,
+  getTriangleVolumeTier,
+  resolveStrategyMaturity,
+  resolveStrategyTrackRecord,
+} from '@/lib/signalAudit';
 import {
   formatBreakoutDirection,
   formatTimestamp,
@@ -37,6 +47,7 @@ import {
 import type { BreakoutDirection, TriangleScreenerItem } from '@/types';
 
 export interface TriangleScreenerProps {
+  detectors?: readonly DetectorRegistryEntry[];
   counts: TriangleSummary;
   rows: TriangleScreenerItem[];
   isLoading: boolean;
@@ -91,6 +102,7 @@ function DirectionCell({ direction }: { direction: BreakoutDirection | null }) {
 }
 
 export function TriangleScreener({
+  detectors = CHART_DETECTOR_REGISTRY,
   counts,
   rows,
   isLoading,
@@ -197,12 +209,87 @@ export function TriangleScreener({
         ),
       },
       {
+        id: 'avg_traded_value_20d',
+        header: '20d avg value',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{formatCompact(row.original.avg_traded_value_20d)}</span>
+        ),
+      },
+      {
+        id: 'edge',
+        header: 'Edge (+20d)',
+        cell: ({ row }) => {
+          const strategyId = row.original.breakout_direction === 'bearish' ? 'BREAKOUT_BEARISH' : 'BREAKOUT_BULLISH';
+          const stats = resolveStrategyTrackRecord(detectors, 'triangle', strategyId, 20);
+          const edge = formatCompactEdgeCell(stats);
+          const expanded = row.getIsExpanded();
+          return (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-left font-normal"
+              aria-expanded={expanded}
+              aria-label={`Inspect historical edge for ${row.original.symbol}`}
+              onClick={row.getToggleExpandedHandler()}
+            >
+              {expanded ? (
+                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+              <span className="flex flex-col leading-tight tabular-nums">
+                <span
+                  className={
+                    edge.verdict === 'negative'
+                      ? 'text-xs font-medium text-negative'
+                      : edge.verdict === 'positive'
+                        ? 'text-xs font-medium text-positive'
+                        : 'text-xs font-medium text-foreground'
+                  }
+                >
+                  {edge.primary}
+                </span>
+                <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
+              </span>
+            </Button>
+          );
+        },
+      },
+      {
         id: 'action',
         header: 'Action',
         cell: ({ row }) => <span className="whitespace-normal text-muted-foreground">{row.original.action}</span>,
       },
     ],
-    [getTickerHref],
+    [detectors, getTickerHref],
+  );
+
+  const renderExpandedRow = useCallback(
+    (item: TriangleScreenerItem) => {
+      const strategyId = item.breakout_direction === 'bearish' ? 'BREAKOUT_BEARISH' : 'BREAKOUT_BULLISH';
+      const maturity = resolveStrategyMaturity(detectors, 'triangle', strategyId);
+      const trackRecord = resolveStrategyTrackRecord(detectors, 'triangle', strategyId, 20);
+      const baseHref = getTickerHref(item.symbol);
+      const sep = baseHref.includes('?') ? '&' : '?';
+      return (
+        <ScreenerRowAuditPanel
+          symbol={item.symbol}
+          detectorId="triangle"
+          strategyLabel={`${formatTriangleType(item.triangle_type)} ${item.state}`}
+          maturity={maturity}
+          strategyTrackRecord={trackRecord}
+          summaryParams={{
+            detector_id: 'triangle',
+            direction: item.breakout_direction ?? undefined,
+            confidence_tier: getTriangleConfidenceTier(item.confidence_score),
+            volume_tier: getTriangleVolumeTier(item.volume_ratio),
+          }}
+          auditHref={`${baseHref}${sep}hist=triangle&horizon=20`}
+        />
+      );
+    },
+    [detectors, getTickerHref],
   );
 
   return (
@@ -352,6 +439,7 @@ export function TriangleScreener({
           isLoading={isLoading}
           loadingLabel="Loading triangle signals..."
           emptyMessage="No triangle signals match this filter."
+          renderExpandedRow={renderExpandedRow}
         />
       </Card>
     </>
