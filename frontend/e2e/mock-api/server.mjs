@@ -219,8 +219,8 @@ function filterByMinTradedValue(items, q) {
   const raw = q.get('min_traded_value');
   if (raw === null || raw === '') return { error: null, results: items };
   const minVal = Number(raw);
-  if (!Number.isFinite(minVal) || minVal < 0) {
-    return { error: 'min_traded_value must be greater than or equal to 0', results: [] };
+  if (!Number.isFinite(minVal) || minVal < 0 || minVal > 1e18) {
+    return { error: 'min_traded_value must be between 0 and 1e18', results: [] };
   }
   const results = items.filter((item) => {
     const idx = TICKERS.findIndex((tk) => tk.symbol === item.symbol);
