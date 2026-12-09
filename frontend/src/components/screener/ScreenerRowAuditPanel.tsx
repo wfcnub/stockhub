@@ -1,0 +1,192 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { ExternalLink } from 'lucide-react';
+import type { AuditStats, DetectorMaturity, SignalSummaryParams } from '@/types';
+import { SIGNAL_AUDIT_HORIZONS, type SignalAuditHorizon } from '@/lib/chartPageState';
+import { signalSummaryQuery } from '@/lib/queries';
+import { describeTrackRecordEdge, formatRatePct, formatSignedPct, formatWinRateDisplay } from '@/lib/signalAudit';
+import { MaturityBadge } from '@/components/common/MaturityBadge';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { cn } from '@/lib/utils';
+
+export interface ScreenerRowAuditPanelProps {
+  symbol: string;
+  detectorId: string;
+  strategyLabel: string;
+  maturity: DetectorMaturity;
+  strategyTrackRecord: AuditStats | null;
+  summaryParams: Omit<SignalSummaryParams, 'horizon'>;
+  auditHref: string;
+}
+
+function verdictClass(verdict: ReturnType<typeof describeTrackRecordEdge>['verdict']): string {
+  switch (verdict) {
+    case 'positive':
+      return 'text-positive';
+    case 'negative':
+      return 'text-negative';
+    default:
+      return 'text-muted-foreground';
+  }
+}
+
+export function ScreenerRowAuditPanel({
+  symbol,
+  strategyLabel,
+  maturity,
+  strategyTrackRecord,
+  summaryParams,
+  auditHref,
+}: ScreenerRowAuditPanelProps) {
+  const [horizon, setHorizon] = useState<SignalAuditHorizon>(20);
+
+  const summaryResult = useQuery(signalSummaryQuery({ ...summaryParams, horizon }));
+  const bucketStats = summaryResult.data?.stats;
+  const bucketKeys = summaryResult.data?.bucket ?? {};
+  const bucketEdge = describeTrackRecordEdge(bucketStats);
+  const strategyEdge = describeTrackRecordEdge(strategyTrackRecord);
+
+  return (
+    <div
+      className="space-y-3 rounded-lg border bg-card p-4 text-xs animate-in fade-in-0 duration-150 ease-out"
+      data-testid={`screener-audit-row-${symbol}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-foreground">Similar setups · {strategyLabel}</span>
+          <MaturityBadge maturity={maturity} />
+          {Object.entries(bucketKeys).map(([k, v]) => (
+            <Badge key={k} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
+              {k}: {v}
+            </Badge>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <ToggleGroup
+            type="single"
+            spacing={1}
+            value={String(horizon)}
+            onValueChange={(value) => {
+              if (!value) return;
+              const parsed = Number(value) as SignalAuditHorizon;
+              if (SIGNAL_AUDIT_HORIZONS.includes(parsed)) {
+                setHorizon(parsed);
+              }
+            }}
+            aria-label="Audit horizon"
+          >
+            {SIGNAL_AUDIT_HORIZONS.map((days) => (
+              <ToggleGroupItem
+                key={days}
+                value={String(days)}
+                className="h-7 px-2 text-[11px] font-semibold tabular-nums"
+              >
+                +{days}d
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+
+          <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2.5 text-[11px]">
+            <Link href={auditHref}>
+              Chart audit
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      {summaryResult.isPending ? (
+        <div className="grid gap-3 sm:grid-cols-4" aria-busy="true">
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      ) : summaryResult.error ? (
+        <p className="text-destructive">Could not load similar-setup stats: {summaryResult.error.message}</p>
+      ) : !bucketStats || (bucketStats.n === 0 && bucketStats.pending === 0) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-muted/20 p-3 text-muted-foreground">
+          <span>
+            No resolved historical signals in this similarity bucket at +{horizon}d yet. Stats populate after backfill.
+          </span>
+          <Badge variant="outline" className="text-[10px]">
+            Low sample
+          </Badge>
+        </div>
+      ) : (
+        (() => {
+          const win = formatWinRateDisplay(bucketStats);
+          return (
+            <div className="grid gap-3 sm:grid-cols-4 tabular-nums">
+              <div className="rounded-md bg-muted/40 p-2.5">
+                <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
+                  <span>{win.lowSample ? 'Resolved hits' : 'Win rate'}</span>
+                  {win.lowSample ? (
+                    <Badge variant="secondary" className="h-4 px-1 text-[9px]">
+                      Low sample
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="mt-0.5 text-sm font-semibold text-foreground">{win.primary}</div>
+                <div className="text-[10px] text-muted-foreground">{win.secondary}</div>
+              </div>
+
+              <div className="rounded-md bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Net expectancy (+{horizon}d)</div>
+                <div
+                  className={cn(
+                    'mt-0.5 text-sm font-semibold',
+                    bucketStats.expectancy_pct !== null && bucketStats.expectancy_pct > 0
+                      ? 'text-positive'
+                      : bucketStats.expectancy_pct !== null && bucketStats.expectancy_pct < 0
+                        ? 'text-negative'
+                        : 'text-foreground',
+                  )}
+                >
+                  {formatSignedPct(bucketStats.expectancy_pct)}
+                </div>
+                <div className="text-[10px] text-muted-foreground">
+                  Inv {formatRatePct(bucketStats.invalidation_rate)}
+                  {bucketStats.pending > 0 ? ` · ${bucketStats.pending} pend` : ''}
+                </div>
+              </div>
+
+              <div className="rounded-md bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Avg MFE / MAE</div>
+                <div className="mt-0.5 text-sm font-semibold text-foreground">
+                  {formatSignedPct(bucketStats.avg_mfe_pct, 1)} / {formatSignedPct(bucketStats.avg_mae_pct, 1)}
+                </div>
+                <div className="text-[10px] text-muted-foreground">Intraday range (net of fees)</div>
+              </div>
+
+              <div className="rounded-md bg-muted/40 p-2.5">
+                <div className="text-[10px] text-muted-foreground">Bucket excess vs random</div>
+                <div className={cn('mt-0.5 text-xs font-semibold', verdictClass(bucketEdge.verdict))}>
+                  {bucketEdge.label}
+                </div>
+                {bucketEdge.detail ? (
+                  <div className="text-[10px] text-muted-foreground">{bucketEdge.detail}</div>
+                ) : null}
+              </div>
+            </div>
+          );
+        })()
+      )}
+
+      {strategyEdge.verdict !== 'empty' ? (
+        <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-[11px] tabular-nums">
+          <span className="font-medium text-foreground">Strategy track record (+20d):</span>
+          <span className={cn('font-medium', verdictClass(strategyEdge.verdict))}>{strategyEdge.label}</span>
+          {strategyEdge.detail ? <span className="text-muted-foreground">· {strategyEdge.detail}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

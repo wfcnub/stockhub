@@ -171,6 +171,7 @@ const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   name: tk.name,
   grade: i % 4 === 0 ? 'oversold' : 'neutral',
   signal_timestamp: at(last - (i % 6)).t,
+  avg_traded_value_20d: (TICKERS.length - i) * 500_000_000,
 }));
 const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   ...triangle(
@@ -183,6 +184,7 @@ const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   ),
   symbol: tk.symbol,
   name: tk.name,
+  avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
 }));
 
 const stats = {
@@ -759,12 +761,24 @@ function handle(url) {
     if (err) return [400, { detail: err }];
     const filtered = filterByMinTradedValue(screenerDiv, q);
     if (filtered.error) return [422, { detail: filtered.error }];
-    return { lookback_days: Number(q.get('days') || 7), count: filtered.results.length, results: filtered.results };
+    const minVal = q.get('min_traded_value');
+    return {
+      lookback_days: Number(q.get('days') || 7),
+      min_traded_value: minVal !== null && minVal !== '' ? Number(minVal) : null,
+      count: filtered.results.length,
+      results: filtered.results,
+    };
   }
   if (p === '/screener/triangles') {
     const filtered = filterByMinTradedValue(screenerTri, q);
     if (filtered.error) return [422, { detail: filtered.error }];
-    return { lookback_days: Number(q.get('days') || 7), count: filtered.results.length, results: filtered.results };
+    const minVal = q.get('min_traded_value');
+    return {
+      lookback_days: Number(q.get('days') || 7),
+      min_traded_value: minVal !== null && minVal !== '' ? Number(minVal) : null,
+      count: filtered.results.length,
+      results: filtered.results,
+    };
   }
   return [404, { detail: 'Not found' }];
 }
