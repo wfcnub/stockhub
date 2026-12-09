@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   getDivergenceScreener: vi.fn(),
   getTriangleScreener: vi.fn(),
   getIndexes: vi.fn(),
+  getDetectors: vi.fn(),
+  getSignalSummary: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
@@ -41,6 +43,104 @@ beforeEach(() => {
   api.getDivergenceScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getTriangleScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getIndexes.mockReset().mockResolvedValue([]);
+  api.getDetectors.mockReset().mockResolvedValue({
+    detectors: [
+      {
+        id: 'divergence',
+        name: 'Bullish RSI divergence',
+        version: '1.0.0',
+        description: 'Divergence detector',
+        maturity: 'stable',
+        directions: ['bullish'],
+        sub_types: ['regular', 'hidden'],
+        horizons: [5, 10, 20, 60],
+        default_horizon: 20,
+        bucket_keys: ['sub_type', 'grade'],
+        overlay_kind: 'lines',
+        default_params: {},
+        track_record: null,
+        strategies: [
+          { id: 'BULLISH_CONFIRMED', maturity: 'stable', track_record: null },
+          {
+            id: 'BULLISH_AGGRESSIVE',
+            maturity: 'experimental',
+            track_record: {
+              source: 'signal_bucket_stats',
+              detector_version: '1.0.0',
+              evaluated_at: '2026-12-09T10:00:00+00:00',
+              horizons: {
+                '20': {
+                  horizon: 20,
+                  n: 210,
+                  hits: 88,
+                  misses: 92,
+                  invalidated: 30,
+                  pending: 2,
+                  win_rate: 0.419,
+                  win_rate_ci_low: 0.354,
+                  win_rate_ci_high: 0.487,
+                  expectancy_pct: -1.1,
+                  baseline_excess_pct: -1.35,
+                  ci_low: -2.1,
+                  ci_high: -0.6,
+                  invalidation_rate: 0.143,
+                  avg_mfe_pct: 3.1,
+                  avg_mae_pct: -4.2,
+                  low_sample: false,
+                },
+              },
+            },
+          },
+          { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null },
+        ],
+      },
+      {
+        id: 'triangle',
+        name: 'Triangle patterns',
+        version: '1.0.0',
+        description: 'Triangle detector',
+        maturity: 'stable',
+        directions: ['bullish', 'bearish'],
+        sub_types: ['ascending', 'descending', 'symmetrical'],
+        horizons: [5, 10, 20, 60],
+        default_horizon: 20,
+        bucket_keys: ['direction', 'confidence_tier', 'volume_tier'],
+        overlay_kind: 'lines',
+        default_params: {},
+        track_record: null,
+        strategies: [
+          { id: 'BREAKOUT_BULLISH', maturity: 'stable', track_record: null },
+          { id: 'BREAKOUT_BEARISH', maturity: 'stable', track_record: null },
+        ],
+      },
+    ],
+  });
+  api.getSignalSummary.mockReset().mockResolvedValue({
+    detector_id: 'divergence',
+    detector_version: '1.0.0',
+    scope: 'ALL',
+    bucket: { sub_type: 'regular', grade: 'neutral' },
+    computed_at: '2026-12-09T10:00:00+00:00',
+    stats: {
+      horizon: 20,
+      n: 45,
+      hits: 22,
+      misses: 17,
+      invalidated: 6,
+      pending: 1,
+      win_rate: 0.489,
+      win_rate_ci_low: 0.35,
+      win_rate_ci_high: 0.63,
+      expectancy_pct: 0.1,
+      baseline_excess_pct: -0.05,
+      ci_low: -0.92,
+      ci_high: 0.82,
+      invalidation_rate: 0.133,
+      avg_mfe_pct: 3.8,
+      avg_mae_pct: -2.9,
+      low_sample: false,
+    },
+  });
 });
 
 describe('screener URL defaults', () => {
@@ -217,5 +317,51 @@ describe('screener URL defaults', () => {
     renderScreener('?audit=1');
     const auditedLink = await screen.findByRole('link', { name: 'BBCA' });
     expect(auditedLink).toHaveAttribute('href', '/tickers/BBCA?mode=divergence&audit=1');
+  });
+
+  it('shows registry-driven Experimental badges, 20d avg value, compact Edge cell, and expandable similar-setup audit row', async () => {
+    api.getDivergenceScreener.mockResolvedValue({
+      lookback_days: 7,
+      count: 1,
+      results: [
+        {
+          symbol: 'BBRI',
+          name: 'Bank Rakyat Indonesia',
+          type: 'regular',
+          strategy_type: 'BULLISH_AGGRESSIVE',
+          grade: 'neutral',
+          line_style: 'dotted',
+          color_hex: '#f472b6',
+          p1: { timestamp: 1700000000, low: 4800, rsi_14: 34 },
+          p2: { timestamp: 1700500000, low: 4750, rsi_14: 39 },
+          signal_timestamp: 1700600000,
+          confirmation_timestamp: 1700600000,
+          invalidation_level: 4650,
+          is_invalidated: false,
+          avg_traded_value_20d: 1_500_000_000,
+          action: 'Potential bottom',
+        },
+      ],
+    });
+
+    const user = userEvent.setup();
+    renderScreener();
+
+    // Row renders 20d avg value and strategy-driven Experimental badge + worse-than-random edge cell
+    await screen.findByRole('link', { name: 'BBRI' });
+    expect(screen.getByText('1,50 B')).toBeInTheDocument();
+    expect(screen.getAllByText('Experimental').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('42% / -1.4% (n=210)')).toBeInTheDocument();
+    expect(screen.getByText('Worse than random days')).toBeInTheDocument();
+
+    // Expand the row to inspect similar setups from GET /signals/summary
+    await user.click(screen.getByRole('button', { name: /Inspect historical edge for BBRI/i }));
+    const auditPanel = await screen.findByTestId('screener-audit-row-BBRI');
+    expect(auditPanel).toHaveTextContent('No measurable edge');
+    expect(auditPanel).toHaveTextContent('48.9%');
+    expect(api.getSignalSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ detector_id: 'divergence', horizon: 20, sub_type: 'regular', grade: 'neutral' }),
+      expect.anything(),
+    );
   });
 });

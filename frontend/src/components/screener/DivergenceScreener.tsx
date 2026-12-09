@@ -1,8 +1,11 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { MaturityBadge } from '@/components/common/MaturityBadge';
 import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/ResultsTable';
+import { ScreenerRowAuditPanel } from '@/components/screener/ScreenerRowAuditPanel';
 import {
   ApplyButtons,
   FilterField,
@@ -17,10 +20,13 @@ import {
 import { SignalBadge } from '@/components/screener/SignalBadge';
 import { StatStrip } from '@/components/screener/StatStrip';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { formatDecimal, formatPrice } from '@/lib/format';
+import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
+import { formatCompact, formatDecimal, formatPrice } from '@/lib/format';
+import { formatCompactEdgeCell, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
   MAX_RIGHT_WINDOW,
@@ -39,6 +45,7 @@ import {
 import type { DivergenceScreenerItem } from '@/types';
 
 export interface DivergenceScreenerProps {
+  detectors?: readonly DetectorRegistryEntry[];
   counts: DivergenceSummary;
   rows: DivergenceScreenerItem[];
   isLoading: boolean;
@@ -74,6 +81,7 @@ export interface DivergenceScreenerProps {
 }
 
 export function DivergenceScreener({
+  detectors = CHART_DETECTOR_REGISTRY,
   counts,
   rows,
   isLoading,
@@ -128,6 +136,7 @@ export function DivergenceScreener({
         header: 'Strategy',
         cell: ({ row }) => {
           const strategy = row.original.strategy_type;
+          const maturity = resolveStrategyMaturity(detectors, 'divergence', strategy);
           return (
             <div className="flex items-center gap-1.5">
               <SignalBadge color={STRATEGY_COLORS[strategy] ?? STRATEGY_COLORS.BULLISH_CONFIRMED}>
@@ -137,6 +146,7 @@ export function DivergenceScreener({
                     ? 'Emerging'
                     : 'Confirmed'}
               </SignalBadge>
+              <MaturityBadge maturity={maturity} />
               {row.original.is_invalidated ? (
                 <Badge variant="outline" className="border-destructive/40 text-destructive">
                   Invalidated
@@ -186,9 +196,95 @@ export function DivergenceScreener({
           </span>
         ),
       },
+      {
+        id: 'avg_traded_value_20d',
+        header: '20d avg value',
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">{formatCompact(row.original.avg_traded_value_20d)}</span>
+        ),
+      },
+      {
+        id: 'edge',
+        header: 'Edge (+20d)',
+        cell: ({ row }) => {
+          const stats = resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20);
+          const edge = formatCompactEdgeCell(stats);
+          const expanded = row.getIsExpanded();
+          return (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-left font-normal"
+              aria-expanded={expanded}
+              aria-label={`Inspect historical edge for ${row.original.symbol}`}
+              onClick={row.getToggleExpandedHandler()}
+            >
+              {expanded ? (
+                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+              <span className="flex flex-col leading-tight tabular-nums">
+                <span
+                  className={
+                    edge.verdict === 'negative'
+                      ? 'text-xs font-medium text-negative'
+                      : edge.verdict === 'positive'
+                        ? 'text-xs font-medium text-positive'
+                        : 'text-xs font-medium text-foreground'
+                  }
+                >
+                  {edge.primary}
+                </span>
+                <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
+              </span>
+            </Button>
+          );
+        },
+      },
     ],
-    [getTickerHref],
+    [detectors, getTickerHref],
   );
+
+  const renderExpandedRow = useCallback(
+    (item: DivergenceScreenerItem) => {
+      const grade = normalizeGrade(item.grade) ?? 'neutral';
+      const maturity = resolveStrategyMaturity(detectors, 'divergence', item.strategy_type);
+      const trackRecord = resolveStrategyTrackRecord(detectors, 'divergence', item.strategy_type, 20);
+      const strategyLabel =
+        item.strategy_type === 'BULLISH_AGGRESSIVE'
+          ? 'Bullish aggressive'
+          : item.strategy_type === 'BULLISH_EMERGING'
+            ? 'Bullish emerging'
+            : 'Bullish confirmed';
+      const baseHref = getTickerHref(item.symbol);
+      const sep = baseHref.includes('?') ? '&' : '?';
+      return (
+        <ScreenerRowAuditPanel
+          symbol={item.symbol}
+          detectorId="divergence"
+          strategyLabel={strategyLabel}
+          maturity={maturity}
+          strategyTrackRecord={trackRecord}
+          summaryParams={{
+            detector_id: 'divergence',
+            sub_type: item.type,
+            grade,
+          }}
+          auditHref={`${baseHref}${sep}hist=divergence&horizon=20`}
+        />
+      );
+    },
+    [detectors, getTickerHref],
+  );
+
+  const strategyQuickTabs: { value: StrategyFilter; label: string; strategyId?: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'BULLISH_CONFIRMED', label: 'Confirmed', strategyId: 'BULLISH_CONFIRMED' },
+    { value: 'BULLISH_AGGRESSIVE', label: 'Aggressive', strategyId: 'BULLISH_AGGRESSIVE' },
+    { value: 'BULLISH_EMERGING', label: 'Emerging', strategyId: 'BULLISH_EMERGING' },
+  ];
 
   return (
     <>
@@ -210,6 +306,29 @@ export function DivergenceScreener({
       />
 
       <Card className="min-h-[16.5rem] gap-6 px-5 py-5 animate-in fade-in-0 duration-150 ease-out">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick strategy filter">
+          {strategyQuickTabs.map((tab) => {
+            const active = strategyFilter === tab.value;
+            const maturity = tab.strategyId
+              ? resolveStrategyMaturity(detectors, 'divergence', tab.strategyId)
+              : 'stable';
+            return (
+              <Button
+                key={tab.value}
+                type="button"
+                variant={active ? 'secondary' : 'outline'}
+                size="sm"
+                aria-pressed={active}
+                className="h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => onStrategyFilterChange(tab.value)}
+              >
+                <span>{tab.label}</span>
+                <MaturityBadge maturity={maturity} interactive={false} />
+              </Button>
+            );
+          })}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <FilterField label="Strategy" htmlFor="strategyFilter">
             <Select value={strategyFilter} onValueChange={(value) => onStrategyFilterChange(toStrategyFilter(value))}>
@@ -325,6 +444,7 @@ export function DivergenceScreener({
           isLoading={isLoading}
           loadingLabel="Loading divergence signals..."
           emptyMessage="No divergence signals match this filter."
+          renderExpandedRow={renderExpandedRow}
         />
       </Card>
     </>

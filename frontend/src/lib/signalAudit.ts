@@ -129,6 +129,65 @@ export function resolveStrategyMaturity(
   return detector.maturity;
 }
 
+/**
+ * Resolves measured track-record stats for a strategy (falling back to the detector rollup).
+ */
+export function resolveStrategyTrackRecord(
+  registry: readonly DetectorRegistryEntry[],
+  detectorId: string,
+  strategyId?: string | null,
+  horizon: SignalAuditHorizon = 20,
+): AuditStats | null {
+  const detector = registry.find((item) => item.id === detectorId);
+  if (!detector) return null;
+  if (strategyId) {
+    const strategy = detector.strategies.find((item) => item.id === strategyId);
+    const stratStats = strategy?.track_record?.horizons[String(horizon)];
+    if (stratStats) return stratStats;
+  }
+  return detector.trackRecord?.horizons[String(horizon)] ?? null;
+}
+
+export interface CompactEdgeCell {
+  primary: string;
+  secondary: string;
+  verdict: TrackRecordVerdict;
+}
+
+export function formatCompactEdgeCell(stats: AuditStats | null | undefined): CompactEdgeCell {
+  if (!stats || stats.n === 0) {
+    return { primary: 'Low n', secondary: 'No sample yet', verdict: 'empty' };
+  }
+  const edge = describeTrackRecordEdge(stats);
+  if (isLowSample(stats)) {
+    return {
+      primary: `Low n (${stats.n})`,
+      secondary: edge.label,
+      verdict: edge.verdict,
+    };
+  }
+  const winPct = stats.win_rate !== null ? `${Math.round(stats.win_rate * 100)}%` : '—';
+  const excess = formatSignedPct(stats.baseline_excess_pct, 1);
+  return {
+    primary: `${winPct} / ${excess} (n=${stats.n})`,
+    secondary: edge.label,
+    verdict: edge.verdict,
+  };
+}
+
+export function getTriangleConfidenceTier(score: number): 'high' | 'medium' | 'low' {
+  if (score >= 75) return 'high';
+  if (score >= 50) return 'medium';
+  return 'low';
+}
+
+export function getTriangleVolumeTier(ratio: number | null | undefined): 'high' | 'normal' | 'low' | undefined {
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return undefined;
+  if (ratio >= 1.2) return 'high';
+  if (ratio >= 0.7) return 'normal';
+  return 'low';
+}
+
 export function formatStrategyLabel(strategyId: string): string {
   return strategyId
     .toLowerCase()

@@ -92,6 +92,9 @@ test.describe('screener', () => {
     await expect(page).toHaveURL(/conf_max=2/);
     await expect(page.getByText('Failed to load signals')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await expect(page.getByText('Experimental').first()).toBeVisible();
+    await page.getByRole('button', { name: /Inspect historical edge for BBCA/i }).click();
+    await expect(page.getByTestId('screener-audit-row-BBCA')).toBeVisible();
     expect(problems).toEqual([]);
   });
 
