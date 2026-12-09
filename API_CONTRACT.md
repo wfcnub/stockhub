@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.8)
+# StockHub API Contract (v1.2.9)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -820,14 +820,14 @@ Notes:
 
 ### GET /sync/progress
 
-Returns progress for one sync job.
+Returns progress for one sync job, or an idle status when no `sync_id` is given and no sync job is active.
 
 **Query Parameters:**
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| sync_id | string | No | If omitted, latest active job is used |
+| sync_id | string | No | If omitted, latest active job is used (returns `200 {"status": "idle"}` if none is active; `404` if an explicit `sync_id` is not found) |
 
-**Response:**
+**Response (active or explicit job):**
 ```json
 {
   "sync_id": "sync_20260410_103000",
@@ -843,7 +843,15 @@ Returns progress for one sync job.
 }
 ```
 
+**Response (idle, no `sync_id` and no active job):**
+```json
+{
+  "status": "idle"
+}
+```
+
 Status values:
+- Idle: `idle` (no job fields)
 - Active: `pending`, `in_progress`
 - Terminal: `completed`, `failed`, `cancelled`
 - Legacy DB state `running` is normalized to `in_progress` in API responses.
@@ -1021,6 +1029,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.9 | 2026-12-09 | `GET /sync/progress` now returns `200 {"status": "idle"}` (no job fields) when `sync_id` is omitted and no sync job is active, instead of `404` (#126). Explicit unknown `sync_id` still returns `404`. |
 | 1.2.8 | 2026-12-09 | Input length validation (#54): `POST /indexes`, `PATCH /indexes/{index_id}`, and `POST /sync/init-index` now enforce `max_length` matching the DB columns (`code` <= 20, `name` <= 255, `yfinance_suffix` <= 10) and return `422` instead of `500` on over-length strings; `routers/sync.py` writes aware UTC `completed_at` timestamps. |
 | 1.2.7 | 2026-12-08 | No shape or behaviour change. Product decision (#72): confirmed divergences stay invalidated on the first low (`p1.low`), not `p2.low`; this closes the open question noted in 1.2.2. |
 | 1.2.6 | 2026-12-08 | Documentation catch-up for #85 (shipped in PR #96): `GET /prices/{symbol}/latest` `data.open`, `data.high`, `data.low` and `data.volume` are nullable (the OpenAPI schema already says so); `close` stays required. |

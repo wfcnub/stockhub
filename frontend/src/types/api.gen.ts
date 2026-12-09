@@ -382,7 +382,8 @@ export interface paths {
          * Get Sync Progress
          * @description Poll sync job progress.
          *
-         *     Returns current status, processed count, and progress percentage.
+         *     Returns current status, processed count, and progress percentage, or
+         *     ``{"status": "idle"}`` when no sync_id is given and no sync job is active.
          */
         get: operations["get_sync_progress_api_v1_sync_progress_get"];
         put?: never;
@@ -1082,6 +1083,15 @@ export interface components {
             total_indexes: number;
             /** Total Tickers */
             total_tickers: number;
+        };
+        /** SyncIdleResponse */
+        SyncIdleResponse: {
+            /**
+             * Status
+             * @default idle
+             * @constant
+             */
+            status: "idle";
         };
         /** SyncProgress */
         SyncProgress: {
@@ -2230,7 +2240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SyncProgressResponse"];
+                    "application/json": components["schemas"]["SyncProgressResponse"] | components["schemas"]["SyncIdleResponse"];
                 };
             };
             /** @description Not Found */

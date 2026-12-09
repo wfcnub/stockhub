@@ -30,6 +30,10 @@ class SyncProgressResponse(BaseModel):
     progress: SyncProgress
 
 
+class SyncIdleResponse(BaseModel):
+    status: Literal["idle"] = "idle"
+
+
 class SyncStopResponse(BaseModel):
     sync_id: str
     status: SyncApiStatus
