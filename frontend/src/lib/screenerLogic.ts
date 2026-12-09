@@ -54,6 +54,9 @@ export const DEFAULT_TRIANGLE_PIVOT_LEFT = 3;
 export const DEFAULT_TRIANGLE_PIVOT_RIGHT = 1;
 export const DEFAULT_TRIANGLE_MIN_CONFIDENCE = 0;
 
+/** Matches the backend `le=1e18` limit on `min_traded_value`. */
+export const MAX_MIN_TRADED_VALUE = 1e18;
+
 type DivergenceItemAliases = Partial<{
   divergence_type: unknown;
   logic_type: unknown;
@@ -206,7 +209,7 @@ export function normalizeIndexCode(value: string): string {
   return value.trim().toUpperCase();
 }
 
-/** Parses a positive numeric minimum traded value from URL or input; empty, invalid, or <= 0 becomes null. */
+/** Parses a positive numeric minimum traded value from URL or input; empty, invalid, or <= 0 becomes null, and values above MAX_MIN_TRADED_VALUE are capped. */
 export function parseMinTradedValue(value: string | null): number | null {
   if (value === null) {
     return null;
@@ -222,7 +225,7 @@ export function parseMinTradedValue(value: string | null): number | null {
     return null;
   }
 
-  return parsed;
+  return Math.min(parsed, MAX_MIN_TRADED_VALUE);
 }
 
 export function resolveTriangleState(

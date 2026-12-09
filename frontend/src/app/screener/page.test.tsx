@@ -124,7 +124,7 @@ describe('screener URL defaults', () => {
 
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
     expect(api.getDivergenceScreener.mock.calls[0][1].min_traded_value).toBe(1000000000);
-    expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue(1000000000);
+    expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue('1000000000');
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: 'Triangle' }));
@@ -134,7 +134,53 @@ describe('screener URL defaults', () => {
     await waitFor(() => expect(lastReplacedUrl()).toContain('min_traded_value=1000000000'));
 
     await user.click(screen.getByRole('button', { name: /Reset/i }));
-    await waitFor(() => expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue(null));
+    await waitFor(() => expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue(''));
     await waitFor(() => expect(lastReplacedUrl()).not.toContain('min_traded_value'));
+  });
+
+  it('keeps partial liquidity input intact without clearing or refetching', async () => {
+    renderScreener();
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1));
+
+    const user = userEvent.setup();
+    const input = screen.getByLabelText('Min traded value (20d)');
+
+    await user.type(input, '0.');
+    expect(input).toHaveValue('0.');
+    expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1);
+
+    await user.clear(input);
+    await user.type(input, '1e');
+    expect(input).toHaveValue('1e');
+    expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1);
+  });
+
+  it('triggers a single fetch after typing a multi-digit liquidity value', async () => {
+    renderScreener();
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1));
+
+    const user = userEvent.setup();
+    const input = screen.getByLabelText('Min traded value (20d)');
+
+    await user.type(input, '500000000');
+    // Immediately after typing, debounce has not fired yet.
+    expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(2), { timeout: 1500 });
+    expect(api.getDivergenceScreener.mock.calls[1][1].min_traded_value).toBe(500000000);
+  });
+
+  it('caps oversized liquidity input at 1e18 and shows a validation hint', async () => {
+    renderScreener();
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1));
+
+    const user = userEvent.setup();
+    const input = screen.getByLabelText('Min traded value (20d)');
+
+    await user.type(input, '2e18{Enter}');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/1e18/i);
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(2));
+    expect(api.getDivergenceScreener.mock.calls[1][1].min_traded_value).toBe(1e18);
   });
 });

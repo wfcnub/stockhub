@@ -349,6 +349,7 @@ describe('URL state', () => {
 
   it('parses and serializes min_traded_value and ignores non-positive or invalid values', () => {
     expect(fromQuery('min_traded_value=1000000000').minTradedValue).toBe(1000000000);
+    expect(fromQuery('min_traded_value=1e25').minTradedValue).toBe(1e18);
     expect(fromQuery('min_traded_value=0').minTradedValue).toBeNull();
     expect(fromQuery('min_traded_value=-500').minTradedValue).toBeNull();
     expect(fromQuery('min_traded_value=abc').minTradedValue).toBeNull();

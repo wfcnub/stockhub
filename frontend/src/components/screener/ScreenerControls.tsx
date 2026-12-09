@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ITEMS_PER_PAGE_OPTIONS, LOOKBACK_DAYS_OPTIONS, parseMinTradedValue } from '@/lib/screenerLogic';
+import { ITEMS_PER_PAGE_OPTIONS, LOOKBACK_DAYS_OPTIONS, MAX_MIN_TRADED_VALUE } from '@/lib/screenerLogic';
 
 export const STRATEGY_COLORS: Record<string, string> = {
   BULLISH_CONFIRMED: 'var(--signal-confirmed)',
@@ -138,6 +139,12 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
   );
 }
 
+const LIQUIDITY_DEBOUNCE_MS = 400;
+
+function isPartialNumberInput(trimmed: string): boolean {
+  return trimmed === '0' || trimmed === '.' || trimmed === '0.' || /^[0-9]*\.?[0-9]*[eE][+-]?$/.test(trimmed);
+}
+
 export function LiquidityField({
   value,
   onChange,
@@ -145,19 +152,117 @@ export function LiquidityField({
   value: number | null;
   onChange: (value: number | null) => void;
 }) {
+  const [raw, setRaw] = useState(value === null ? '' : String(value));
+  const [lastSyncedValue, setLastSyncedValue] = useState<number | null>(value);
+  const [hint, setHint] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  if (value !== lastSyncedValue) {
+    setLastSyncedValue(value);
+    setRaw(value === null ? '' : String(value));
+    setHint(null);
+  }
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  const commit = useCallback(
+    (input: string, mode: 'debounce' | 'explicit') => {
+      clearTimer();
+      const trimmed = input.trim();
+
+      if (trimmed === '') {
+        setHint(null);
+        if (lastSyncedValue !== null) {
+          setLastSyncedValue(null);
+          onChange(null);
+        }
+        return;
+      }
+
+      if (mode === 'debounce' && isPartialNumberInput(trimmed)) {
+        setHint(null);
+        return;
+      }
+
+      const parsed = Number(trimmed);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        if (mode === 'explicit') {
+          setHint('Enter a positive number or leave blank.');
+        }
+        return;
+      }
+
+      if (parsed > MAX_MIN_TRADED_VALUE) {
+        setHint('Maximum is 1e18 (capped at limit).');
+        if (lastSyncedValue !== MAX_MIN_TRADED_VALUE) {
+          setLastSyncedValue(MAX_MIN_TRADED_VALUE);
+          onChange(MAX_MIN_TRADED_VALUE);
+        }
+        return;
+      }
+
+      setHint(null);
+      if (parsed !== lastSyncedValue) {
+        setLastSyncedValue(parsed);
+        onChange(parsed);
+      }
+    },
+    [clearTimer, lastSyncedValue, onChange],
+  );
+
+  const handleChange = (nextRaw: string) => {
+    setRaw(nextRaw);
+    clearTimer();
+
+    const trimmed = nextRaw.trim();
+    if (trimmed === '' || isPartialNumberInput(trimmed)) {
+      setHint(null);
+    } else {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed) && parsed > MAX_MIN_TRADED_VALUE) {
+        setHint('Maximum is 1e18 (capped at limit).');
+      } else {
+        setHint(null);
+      }
+    }
+
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      commit(nextRaw, 'debounce');
+    }, LIQUIDITY_DEBOUNCE_MS);
+  };
+
   return (
     <FilterField label="Min traded value (20d)" htmlFor="minTradedValue">
       <Input
         id="minTradedValue"
-        type="number"
+        type="text"
         inputMode="decimal"
-        min={0}
-        step="any"
         placeholder="Any"
-        value={value ?? ''}
-        onChange={(e) => onChange(parseMinTradedValue(e.target.value))}
+        value={raw}
+        aria-invalid={hint !== null ? true : undefined}
+        aria-describedby={hint !== null ? 'minTradedValue-hint' : undefined}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={() => commit(raw, 'explicit')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commit(raw, 'explicit');
+          }
+        }}
         className="tabular-nums"
       />
+      {hint !== null ? (
+        <p id="minTradedValue-hint" role="alert" className="text-xs text-destructive">
+          {hint}
+        </p>
+      ) : null}
     </FilterField>
   );
 }
