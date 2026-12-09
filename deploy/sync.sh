@@ -9,8 +9,14 @@ DIR="${STOCKHUB_DIR:-/opt/stockhub}"
 INDEX_CODE="${SYNC_INDEX_CODE:-JCI}"
 INDEX_NAME="${SYNC_INDEX_NAME:-Jakarta Composite Index}"
 YF_SUFFIX="${SYNC_YF_SUFFIX:-.JK}"
+LOCK_FILE="${STOCKHUB_LOCK_FILE:-/var/lib/stockhub/heavy-job.lock}"
+LOCK_TIMEOUT="${STOCKHUB_LOCK_TIMEOUT:-7200}"
 # Extra worker options, space separated (smoke test: --skip-ticker-list, so no network is needed)
 read -r -a EXTRA_ARGS <<< "${SYNC_EXTRA_ARGS:-}"
+
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+flock -w "$LOCK_TIMEOUT" 9 || { echo "ERROR: timed out waiting for $LOCK_FILE" >&2; exit 1; }
 
 compose() { docker compose -f "$DIR/docker-compose.prod.yml" --env-file "$DIR/.env" --env-file "$DIR/release.env" "$@"; }
 
@@ -37,7 +43,7 @@ with SessionLocal() as db:
 PY
 
 set +e
-compose run --rm --no-deps -T backend python -m app.sync run --index "$INDEX_CODE" "${EXTRA_ARGS[@]}"
+compose run --rm --no-deps -T backend python -m app.sync run --index "$INDEX_CODE" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 rc=$?
 set -e
 

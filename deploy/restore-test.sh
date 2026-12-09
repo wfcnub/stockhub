@@ -16,6 +16,8 @@ JOBS="${RESTORE_JOBS:-2}"
 MIN_FREE_MB="${RESTORE_MIN_FREE_MB:-2048}"
 DISK_MULTIPLIER="${RESTORE_DISK_MULTIPLIER:-12}"
 REQUIRE_SIGNAL_TABLES="${REQUIRE_SIGNAL_TABLES:-0}"
+LOCK_FILE="${STOCKHUB_LOCK_FILE:-/var/lib/stockhub/heavy-job.lock}"
+LOCK_TIMEOUT="${STOCKHUB_LOCK_TIMEOUT:-7200}"
 NAME="stockhub-restore-test-$$"
 
 file="${1:-$(find "$OUT" -maxdepth 1 -type f \( -name 'daily-*.dump' -o -name 'daily-*.sql.gz' \) -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2- || true)}"
@@ -32,6 +34,10 @@ trap cleanup EXIT
 fail() { record FAIL "tables=0 rows=0 error=\"${1// /_}\""; exit 1; }
 
 [[ -n "$file" && -s "$file" ]] || fail "no dump found in $OUT"
+
+mkdir -p "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+flock -w "$LOCK_TIMEOUT" 9 || fail "timed out waiting for $LOCK_FILE"
 
 case "$file" in
   *.dump) format="custom" ;;

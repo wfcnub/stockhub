@@ -11,8 +11,13 @@ umask 027
 DIR="${STOCKHUB_DIR:-/opt/stockhub}"
 OUT="${BACKUP_DIR:-/var/backups/stockhub}"
 BACKUP_MEMORY="${BACKUP_MEMORY:-512m}"
-mkdir -p "$OUT"
+LOCK_FILE="${STOCKHUB_LOCK_FILE:-/var/lib/stockhub/heavy-job.lock}"
+LOCK_TIMEOUT="${STOCKHUB_LOCK_TIMEOUT:-7200}"
+mkdir -p "$OUT" "$(dirname "$LOCK_FILE")"
 OUT="$(cd "$OUT" && pwd)"
+
+exec 9>"$LOCK_FILE"
+flock -w "$LOCK_TIMEOUT" 9 || { echo "ERROR: timed out waiting for $LOCK_FILE" >&2; exit 1; }
 
 compose() { docker compose -f "$DIR/docker-compose.prod.yml" --env-file "$DIR/.env" --env-file "$DIR/release.env" "$@"; }
 
