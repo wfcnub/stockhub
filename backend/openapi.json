@@ -2764,26 +2764,6 @@
               "title": "Breakout Relaxed",
               "type": "boolean"
             }
-          },
-          {
-            "description": "Minimum 20-day median daily traded value (close * volume)",
-            "in": "query",
-            "name": "min_traded_value",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 1e+18,
-                  "minimum": 0,
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Minimum 20-day median daily traded value (close * volume)",
-              "title": "Min Traded Value"
-            }
           }
         ],
         "responses": {

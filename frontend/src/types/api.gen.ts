@@ -1451,8 +1451,6 @@ export interface operations {
                 min_confidence?: number;
                 /** @description If true, uses a lower breakout buffer to increase breakout sensitivity */
                 breakout_relaxed?: boolean;
-                /** @description Minimum 20-day median daily traded value (close * volume) */
-                min_traded_value?: number | null;
             };
             header?: never;
             path: {

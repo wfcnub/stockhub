@@ -6,10 +6,11 @@ import statistics
 from collections import defaultdict
 from typing import Sequence
 
-from sqlalchemy import func
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from app.models.price import DailyPrice
+from app.models.ticker import Ticker
 
 DEFAULT_LIQUIDITY_WINDOW_BARS = 20
 
@@ -47,35 +48,32 @@ def fetch_ticker_median_traded_values(
     ticker_ids: Sequence[int],
     window: int = DEFAULT_LIQUIDITY_WINDOW_BARS,
 ) -> dict[int, float]:
-    """Fetch the trailing ``window``-day median ``close * volume`` per ticker in one SQL query."""
+    """Fetch the trailing ``window``-day median ``close * volume`` per ticker via LATERAL."""
     if not ticker_ids or window <= 0:
         return {}
 
-    ranked = (
-        db.query(
-            DailyPrice.ticker_id.label("ticker_id"),
+    recent_prices = (
+        select(
             DailyPrice.close.label("close"),
             DailyPrice.volume.label("volume"),
-            func.row_number()
-            .over(
-                partition_by=DailyPrice.ticker_id,
-                order_by=DailyPrice.date.desc(),
-            )
-            .label("rn"),
         )
-        .filter(
-            DailyPrice.ticker_id.in_(list(ticker_ids)),
+        .where(
+            DailyPrice.ticker_id == Ticker.id,
             DailyPrice.close.is_not(None),
             DailyPrice.volume.is_not(None),
         )
-        .subquery()
+        .order_by(DailyPrice.date.desc())
+        .limit(window)
+        .lateral("recent_prices")
     )
 
-    rows = (
-        db.query(ranked.c.ticker_id, ranked.c.close, ranked.c.volume)
-        .filter(ranked.c.rn <= window)
-        .all()
+    stmt = (
+        select(Ticker.id, recent_prices.c.close, recent_prices.c.volume)
+        .select_from(Ticker)
+        .join(recent_prices, true())
+        .where(Ticker.id.in_(list(ticker_ids)))
     )
+    rows = db.execute(stmt).all()
 
     by_ticker: dict[int, list[float]] = defaultdict(list)
     for ticker_id, close_val, vol_val in rows:

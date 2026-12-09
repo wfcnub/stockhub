@@ -500,7 +500,6 @@ Returns divergence events for chart overlays for a single ticker.
 | confirmed_right_max | int | 4 | Confirmed max right bars (0-10) |
 | aggressive_right_min | int | 0 | Aggressive min right bars (0-10) |
 | aggressive_right_max | int | 1 | Aggressive max right bars (0-10) |
-| min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
 | include_invalidated | bool | false | Include invalidated aggressive/emerging events |
 
 **Parameter Constraints:**
@@ -652,7 +651,6 @@ Returns triangle events for chart overlays for a single ticker.
 | pivot_left_window | int | 3 | Pivot-left bars (1-10) |
 | pivot_right_window | int | 1 | Pivot-right bars (0-10) |
 | breakout_relaxed | bool | false | If true, uses lower breakout buffer for higher breakout sensitivity |
-| min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
 | include_potential | bool | true | Include potential-state events |
 | include_breakouts | bool | true | Include breakout-state events |
 | triangle_types | string(csv) | `symmetrical,ascending,descending` | Triangle type filter |

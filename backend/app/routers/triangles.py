@@ -172,12 +172,6 @@ def get_ticker_triangles(
         False,
         description="If true, uses a lower breakout buffer to increase breakout sensitivity",
     ),
-    min_traded_value: Optional[float] = Query(
-        None,
-        ge=0,
-        le=1e18,
-        description="Minimum 20-day median daily traded value (close * volume)",
-    ),
     db: Session = Depends(get_db),
 ):
     ticker = (
