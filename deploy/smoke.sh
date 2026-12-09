@@ -14,9 +14,12 @@ WORK="$(mktemp -d)"
 FRONTEND_URL="http://127.0.0.1:3000"
 # Also read by deploy/sync.sh, which calls compose without -p; beats the name: in the compose file
 export COMPOSE_PROJECT_NAME=stockhub-smoke
+export STOCKHUB_LOCK_FILE="$WORK/state/heavy-job.lock"
+SMOKE_CHECK_SIGNAL_API="${SMOKE_CHECK_SIGNAL_API:-0}"
 
 # A new password per run, never stored outside the temp dir (mode 600)
 umask 077
+mkdir -p "$WORK/state" "$WORK/backups" "$WORK/lock-test-state"
 {
   echo "POSTGRES_USER=stockhub"
   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
@@ -75,6 +78,16 @@ compose run --rm --no-deps -T backend alembic upgrade head
 compose run --rm --no-deps -T backend alembic upgrade head
 compose run --rm --no-deps -T backend alembic current
 
+step "signal tables exist after migrations"
+missing_signal="$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At -f -' <<'SQL'
+SELECT coalesce(string_agg(t, ','), '')
+FROM unnest(ARRAY['signal_events','signal_outcomes','signal_bucket_stats']) AS t
+WHERE to_regclass('public.' || t) IS NULL;
+SQL
+)"
+echo "missing signal tables: ${missing_signal:-none}"
+[[ -z "$missing_signal" ]] || { echo "missing signal tables: $missing_signal" >&2; exit 1; }
+
 step "sync.sh with a tiny run (--skip-ticker-list: no ticker source needed, no network)"
 STOCKHUB_DIR="$WORK" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh"
 
@@ -102,20 +115,61 @@ code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$FRONTEND_URL/api/v1/sy
 echo "POST /api/v1/sync/start -> $code"
 [[ "$code" =~ ^(403|404|405)$ ]]
 
+step "backfill-signals.sh (guarded one-shot backfill and rebuild-stats)"
+STOCKHUB_DIR="$WORK" bash "$ROOT/deploy/backfill-signals.sh"
+STOCKHUB_DIR="$WORK" BACKFILL_COMMAND=rebuild-stats bash "$ROOT/deploy/backfill-signals.sh"
+
+# Signal API routes (#133; flip default to 1 once #133 merges)
+if [[ "$SMOKE_CHECK_SIGNAL_API" == "1" ]]; then
+  step "read-only signal endpoints (/detectors and /signals/summary)"
+  curl -sS --fail "$FRONTEND_URL/api/v1/detectors" >/dev/null
+  curl -sS --fail "$FRONTEND_URL/api/v1/signals/summary?detector_id=divergence" >/dev/null
+fi
+
 step "backup.sh (custom format -Fc) and restore-test.sh (.dump)"
 STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" bash "$ROOT/deploy/backup.sh"
 dump_file="$(find "$WORK/backups" -maxdepth 1 -type f -name 'daily-*.dump' | head -n1 || true)"
 [[ -n "$dump_file" && -s "$dump_file" ]] || { echo "missing custom dump in $WORK/backups" >&2; exit 1; }
-BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh"
+REQUIRE_SIGNAL_TABLES=1 BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh"
 cat "$WORK/state/last-restore-test"
-grep -qE 'result=OK tables=([89]|[1-9][0-9]+) ' "$WORK/state/last-restore-test"
+grep -qE 'result=OK tables=(1[1-9]|[2-9][0-9]+|[1-9][0-9]{2,}) ' "$WORK/state/last-restore-test"
+grep -q 'signal_tables=3 ' "$WORK/state/last-restore-test"
 
 step "restore-test.sh legacy .sql.gz compatibility"
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --clean --if-exists' \
   | gzip -1 > "$WORK/backups/legacy-smoke.sql.gz"
-BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh" "$WORK/backups/legacy-smoke.sql.gz"
+REQUIRE_SIGNAL_TABLES=1 BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh" "$WORK/backups/legacy-smoke.sql.gz"
 cat "$WORK/state/last-restore-test"
 grep -q 'file=legacy-smoke.sql.gz' "$WORK/state/last-restore-test"
-grep -q 'result=OK' "$WORK/state/last-restore-test"
+grep -qE 'result=OK tables=(1[1-9]|[2-9][0-9]+|[1-9][0-9]{2,}) ' "$WORK/state/last-restore-test"
+grep -q 'signal_tables=3 ' "$WORK/state/last-restore-test"
+
+step "shared heavy-job flock contention check (sync, backfill, backup, restore-test)"
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  check_locked() {
+    local label="$1"
+    shift
+    local out rc
+    set +e
+    out="$("$@" 8>&- 2>&1)"
+    rc=$?
+    set -e
+    if [[ $rc -eq 0 ]]; then
+      echo "ERROR: $label ran while heavy-job.lock was held" >&2
+      return 1
+    fi
+    if ! grep -qE 'timed[ _]out[ _]waiting[ _]for' <<<"$out"; then
+      echo "ERROR: $label failed without a lock timeout message: $out" >&2
+      return 1
+    fi
+    echo "lock held blocked $label (exit $rc)"
+  }
+  check_locked "sync.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh"
+  check_locked "backfill-signals.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backfill-signals.sh"
+  check_locked "backup.sh" env STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backup.sh"
+  check_locked "restore-test.sh" env BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/lock-test-state" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/restore-test.sh"
+)
 
 echo; echo "smoke test passed"
