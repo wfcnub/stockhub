@@ -5,7 +5,15 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import type { ChartDataPoint, DivergenceEvent, TriangleEvent, TriangleType, TriangleConfigParams } from '@/types';
-import { chartQuery, tickerDivergencesQuery, tickerQuery, tickerTrianglesQuery } from '@/lib/queries';
+import {
+  chartQuery,
+  detectorsQuery,
+  similarSignalsQuery,
+  tickerDivergencesQuery,
+  tickerQuery,
+  tickerSignalHistoryQuery,
+  tickerTrianglesQuery,
+} from '@/lib/queries';
 import { KeyMetrics, TickerChart, MACDChart } from '@/components/ticker';
 import { ChevronLeft } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
@@ -13,7 +21,13 @@ import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
-import { buildChartPageSearchParams, parseChartPageState, type ChartPageState } from '@/lib/chartPageState';
+import {
+  buildChartPageSearchParams,
+  hydrateDetectorRegistry,
+  parseChartPageState,
+  type ChartPageState,
+} from '@/lib/chartPageState';
+import { parseMarkerId } from '@/lib/signalAudit';
 
 // Stable empty references so memoised values do not change identity on every render.
 const EMPTY_CHART_DATA: ChartDataPoint[] = [];
@@ -36,7 +50,13 @@ export default function TickerDetailPage() {
   const searchParams = useSearchParams();
   const symbol = params.symbol as string;
 
-  const pageState = useMemo(() => parseChartPageState(searchParams), [searchParams]);
+  const detectorsResult = useQuery(detectorsQuery());
+  const detectors = useMemo(
+    () => hydrateDetectorRegistry(detectorsResult.data?.detectors),
+    [detectorsResult.data?.detectors],
+  );
+
+  const pageState = useMemo(() => parseChartPageState(searchParams, detectors), [searchParams, detectors]);
 
   const updateState = useCallback(
     (patch: Partial<ChartPageState>) => {
@@ -110,10 +130,31 @@ export default function TickerDetailPage() {
   const divergencesResult = useQuery(tickerDivergencesQuery(symbol, { include_invalidated: true }));
   const trianglesResult = useQuery(tickerTrianglesQuery(symbol, triangleQueryParams));
 
+  const rawChartData = chartResult.data?.data ?? EMPTY_CHART_DATA;
+  const viewStartDate = rawChartData[0]?.date;
+  const viewEndDate = rawChartData[rawChartData.length - 1]?.date;
+
+  const signalHistoryResult = useQuery({
+    ...tickerSignalHistoryQuery(symbol, {
+      detector_id: pageState.hist,
+      start_date: viewStartDate,
+      end_date: viewEndDate,
+      horizon: pageState.horizon,
+      include_pending: true,
+    }),
+    enabled: pageState.hist.length > 0,
+    placeholderData: keepPreviousData,
+  });
+
+  const pinnedEventId = useMemo(() => parseMarkerId(pageState.sig), [pageState.sig]);
+  const similarSignalsResult = useQuery({
+    ...similarSignalsQuery(pinnedEventId ?? 0, { horizon: pageState.horizon, limit: 10 }),
+    enabled: pinnedEventId !== null && pageState.hist.length > 0,
+  });
+
   const ticker = tickerResult.data ?? null;
   const isLoading = tickerResult.isPending;
   const error = tickerResult.error ? tickerResult.error.message : null;
-  const rawChartData = chartResult.data?.data ?? EMPTY_CHART_DATA;
   const chartLoading = chartResult.isFetching;
   const chartError = chartResult.error ? chartResult.error.message : null;
   const divergences = divergencesResult.data?.events ?? EMPTY_DIVERGENCES;
@@ -194,9 +235,15 @@ export default function TickerDetailPage() {
 
       <TickerChart
         symbol={symbol}
+        detectors={detectors}
         data={rawChartData}
         divergences={divergences}
         triangles={triangles}
+        signalHistory={signalHistoryResult.data}
+        signalHistoryLoading={signalHistoryResult.isFetching}
+        signalHistoryError={signalHistoryResult.error ? signalHistoryResult.error.message : null}
+        similarSignals={similarSignalsResult.data}
+        similarSignalsLoading={similarSignalsResult.isFetching}
         isLoading={chartLoading}
         error={chartError}
         selectedRange={pageState.range}
@@ -222,6 +269,7 @@ export default function TickerDetailPage() {
         }}
         onHistLayersChange={(hist) => updateState({ hist })}
         onHorizonChange={(horizon) => updateState({ horizon })}
+        onSelectSignal={(sig) => updateState({ sig })}
         onClearSelectedSignal={() => updateState({ sig: null })}
       />
 

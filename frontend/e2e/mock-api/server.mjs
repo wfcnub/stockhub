@@ -202,6 +202,394 @@ const indexes = [
 
 const RANGE_BARS = { '1M': 22, '3M': 66, '6M': 130, '1Y': 252, '5Y': 1260, ALL: 100000 };
 
+const DETECTORS_FIXTURE = {
+  detectors: [
+    {
+      id: 'divergence',
+      name: 'Bullish RSI divergence',
+      version: '1.0.0',
+      description: 'Detects bullish regular and hidden RSI(14) divergences stamped at the confirming bar.',
+      maturity: 'stable',
+      directions: ['bullish'],
+      sub_types: ['regular', 'hidden'],
+      horizons: [5, 10, 20, 60],
+      default_horizon: 20,
+      bucket_keys: ['sub_type', 'grade'],
+      overlay_kind: 'lines',
+      default_params: {},
+      track_record: {
+        source: 'signal_bucket_stats',
+        detector_version: '1.0.0',
+        evaluated_at: '2026-12-09T10:00:00+00:00',
+        horizons: {
+          20: {
+            horizon: 20,
+            n: 142,
+            hits: 71,
+            misses: 53,
+            invalidated: 18,
+            pending: 4,
+            win_rate: 0.5,
+            win_rate_ci_low: 0.418,
+            win_rate_ci_high: 0.582,
+            expectancy_pct: 0.15,
+            baseline_excess_pct: -0.05,
+            ci_low: -0.92,
+            ci_high: 0.82,
+            invalidation_rate: 0.127,
+            avg_mfe_pct: 4.1,
+            avg_mae_pct: -3.4,
+            low_sample: false,
+          },
+        },
+      },
+      strategies: [
+        { id: 'BULLISH_CONFIRMED', maturity: 'stable', track_record: null },
+        {
+          id: 'BULLISH_AGGRESSIVE',
+          maturity: 'experimental',
+          track_record: {
+            source: 'signal_bucket_stats',
+            detector_version: '1.0.0',
+            evaluated_at: '2026-12-09T10:00:00+00:00',
+            horizons: {
+              20: {
+                horizon: 20,
+                n: 210,
+                hits: 88,
+                misses: 92,
+                invalidated: 30,
+                pending: 2,
+                win_rate: 0.419,
+                win_rate_ci_low: 0.354,
+                win_rate_ci_high: 0.487,
+                expectancy_pct: -1.1,
+                baseline_excess_pct: -1.35,
+                ci_low: -2.1,
+                ci_high: -0.6,
+                invalidation_rate: 0.143,
+                avg_mfe_pct: 3.1,
+                avg_mae_pct: -4.2,
+                low_sample: false,
+              },
+            },
+          },
+        },
+        {
+          id: 'BULLISH_EMERGING',
+          maturity: 'experimental',
+          track_record: {
+            source: 'signal_bucket_stats',
+            detector_version: '1.0.0',
+            evaluated_at: '2026-12-09T10:00:00+00:00',
+            horizons: {
+              20: {
+                horizon: 20,
+                n: 185,
+                hits: 76,
+                misses: 84,
+                invalidated: 25,
+                pending: 3,
+                win_rate: 0.411,
+                win_rate_ci_low: 0.342,
+                win_rate_ci_high: 0.483,
+                expectancy_pct: -1.25,
+                baseline_excess_pct: -1.42,
+                ci_low: -2.25,
+                ci_high: -0.58,
+                invalidation_rate: 0.135,
+                avg_mfe_pct: 2.9,
+                avg_mae_pct: -4.5,
+                low_sample: false,
+              },
+            },
+          },
+        },
+      ],
+    },
+    {
+      id: 'triangle',
+      name: 'Triangle patterns',
+      version: '1.0.0',
+      description: 'Converging trendlines and breakout markers.',
+      maturity: 'stable',
+      directions: ['bullish', 'bearish'],
+      sub_types: ['ascending', 'descending', 'symmetrical'],
+      horizons: [5, 10, 20, 60],
+      default_horizon: 20,
+      bucket_keys: ['direction', 'confidence_tier', 'volume_tier'],
+      overlay_kind: 'lines',
+      default_params: {},
+      track_record: {
+        source: 'signal_bucket_stats',
+        detector_version: '1.0.0',
+        evaluated_at: '2026-12-09T10:00:00+00:00',
+        horizons: {
+          20: {
+            horizon: 20,
+            n: 96,
+            hits: 51,
+            misses: 35,
+            invalidated: 10,
+            pending: 2,
+            win_rate: 0.531,
+            win_rate_ci_low: 0.432,
+            win_rate_ci_high: 0.628,
+            expectancy_pct: 0.65,
+            baseline_excess_pct: 0.25,
+            ci_low: -0.8,
+            ci_high: 1.3,
+            invalidation_rate: 0.104,
+            avg_mfe_pct: 5.4,
+            avg_mae_pct: -2.8,
+            low_sample: false,
+          },
+        },
+      },
+      strategies: [
+        { id: 'BREAKOUT_BULLISH', maturity: 'stable', track_record: null },
+        { id: 'BREAKOUT_BEARISH', maturity: 'stable', track_record: null },
+      ],
+    },
+  ],
+};
+
+function makeSignalHistoryEvents() {
+  return [
+    {
+      id: 101,
+      detector_id: 'divergence',
+      detector_version: '1.0.0',
+      signal_date: at(last - 70).date,
+      direction: 'bullish',
+      sub_type: 'regular',
+      entry_price: Number(at(last - 70).price.close.toFixed(1)),
+      invalidation_level: Number((at(last - 70).price.low * 0.96).toFixed(1)),
+      target_level: Number((at(last - 70).price.close * 1.06).toFixed(1)),
+      bucket: { sub_type: 'regular', grade: 'oversold' },
+      geometry: {},
+      context: { strategy_type: 'BULLISH_CONFIRMED' },
+      maturity: 'stable',
+      outcomes: {
+        5: {
+          status: 'hit',
+          raw_return_pct: 2.1,
+          net_return_pct: 1.7,
+          exit_return_pct: 1.7,
+          exit_bar: 5,
+          fee_bps: 40,
+          mfe_pct: 2.8,
+          mae_pct: -0.4,
+          bars_to_invalidation: null,
+          target_hit: false,
+          bars_to_target: null,
+        },
+        10: {
+          status: 'hit',
+          raw_return_pct: 3.4,
+          net_return_pct: 3.0,
+          exit_return_pct: 3.0,
+          exit_bar: 10,
+          fee_bps: 40,
+          mfe_pct: 4.1,
+          mae_pct: -0.4,
+          bars_to_invalidation: null,
+          target_hit: false,
+          bars_to_target: null,
+        },
+        20: {
+          status: 'hit',
+          raw_return_pct: 4.8,
+          net_return_pct: 4.4,
+          exit_return_pct: 4.4,
+          exit_bar: 20,
+          fee_bps: 40,
+          mfe_pct: 6.2,
+          mae_pct: -0.4,
+          bars_to_invalidation: null,
+          target_hit: true,
+          bars_to_target: 14,
+        },
+        60: {
+          status: 'hit',
+          raw_return_pct: 6.4,
+          net_return_pct: 6.0,
+          exit_return_pct: 6.0,
+          exit_bar: 60,
+          fee_bps: 40,
+          mfe_pct: 8.1,
+          mae_pct: -1.1,
+          bars_to_invalidation: null,
+          target_hit: true,
+          bars_to_target: 14,
+        },
+      },
+    },
+    {
+      id: 102,
+      detector_id: 'divergence',
+      detector_version: '1.0.0',
+      signal_date: at(last - 45).date,
+      direction: 'bullish',
+      sub_type: 'hidden',
+      entry_price: Number(at(last - 45).price.close.toFixed(1)),
+      invalidation_level: Number((at(last - 45).price.low * 0.97).toFixed(1)),
+      target_level: null,
+      bucket: { sub_type: 'hidden', grade: 'neutral' },
+      geometry: {},
+      context: { strategy_type: 'BULLISH_AGGRESSIVE' },
+      maturity: 'experimental',
+      outcomes: {
+        5: {
+          status: 'invalidated',
+          raw_return_pct: -2.4,
+          net_return_pct: -2.8,
+          exit_return_pct: -2.8,
+          exit_bar: 5,
+          fee_bps: 40,
+          mfe_pct: 0.5,
+          mae_pct: -3.2,
+          bars_to_invalidation: 3,
+          target_hit: null,
+          bars_to_target: null,
+        },
+        10: {
+          status: 'invalidated',
+          raw_return_pct: -3.1,
+          net_return_pct: -3.5,
+          exit_return_pct: -3.5,
+          exit_bar: 10,
+          fee_bps: 40,
+          mfe_pct: 0.5,
+          mae_pct: -4.1,
+          bars_to_invalidation: 3,
+          target_hit: null,
+          bars_to_target: null,
+        },
+        20: {
+          status: 'invalidated',
+          raw_return_pct: -2.9,
+          net_return_pct: -3.3,
+          exit_return_pct: -3.3,
+          exit_bar: 20,
+          fee_bps: 40,
+          mfe_pct: 0.9,
+          mae_pct: -4.5,
+          bars_to_invalidation: 3,
+          target_hit: null,
+          bars_to_target: null,
+        },
+        60: {
+          status: 'pending',
+          raw_return_pct: null,
+          net_return_pct: null,
+          exit_return_pct: null,
+          exit_bar: null,
+          fee_bps: 40,
+          mfe_pct: null,
+          mae_pct: null,
+          bars_to_invalidation: 3,
+          target_hit: null,
+          bars_to_target: null,
+        },
+      },
+    },
+    {
+      id: 201,
+      detector_id: 'triangle',
+      detector_version: '1.0.0',
+      signal_date: at(last - 55).date,
+      direction: 'bullish',
+      sub_type: 'symmetrical',
+      entry_price: Number(at(last - 55).price.close.toFixed(1)),
+      invalidation_level: Number((at(last - 55).price.low * 0.96).toFixed(1)),
+      target_level: Number((at(last - 55).price.close * 1.08).toFixed(1)),
+      bucket: { direction: 'bullish', confidence_tier: 'high', volume_tier: 'high' },
+      geometry: {},
+      context: {},
+      maturity: 'stable',
+      outcomes: {
+        5: {
+          status: 'hit',
+          raw_return_pct: 1.9,
+          net_return_pct: 1.5,
+          exit_return_pct: 1.5,
+          exit_bar: 5,
+          fee_bps: 40,
+          mfe_pct: 2.3,
+          mae_pct: -0.5,
+          bars_to_invalidation: null,
+          target_hit: false,
+          bars_to_target: null,
+        },
+        10: {
+          status: 'miss',
+          raw_return_pct: -0.2,
+          net_return_pct: -0.6,
+          exit_return_pct: -0.6,
+          exit_bar: 10,
+          fee_bps: 40,
+          mfe_pct: 2.3,
+          mae_pct: -1.4,
+          bars_to_invalidation: null,
+          target_hit: false,
+          bars_to_target: null,
+        },
+        20: {
+          status: 'hit',
+          raw_return_pct: 4.4,
+          net_return_pct: 4.0,
+          exit_return_pct: 4.0,
+          exit_bar: 20,
+          fee_bps: 40,
+          mfe_pct: 5.2,
+          mae_pct: -1.4,
+          bars_to_invalidation: null,
+          target_hit: true,
+          bars_to_target: 16,
+        },
+        60: {
+          status: 'pending',
+          raw_return_pct: null,
+          net_return_pct: null,
+          exit_return_pct: null,
+          exit_bar: null,
+          fee_bps: 40,
+          mfe_pct: null,
+          mae_pct: null,
+          bars_to_invalidation: null,
+          target_hit: null,
+          bars_to_target: null,
+        },
+      },
+    },
+  ];
+}
+const SIGNAL_HISTORY_EVENTS = makeSignalHistoryEvents();
+
+function buildAuditStats(horizon, hits, misses, invalidated, pending, expectancyPct, excessPct, ciLow, ciHigh) {
+  const n = hits + misses + invalidated;
+  return {
+    horizon,
+    n,
+    hits,
+    misses,
+    invalidated,
+    pending,
+    win_rate: n > 0 ? hits / n : null,
+    win_rate_ci_low: n > 0 ? Math.max(0, hits / n - 0.15) : null,
+    win_rate_ci_high: n > 0 ? Math.min(1, hits / n + 0.15) : null,
+    expectancy_pct: n > 0 ? expectancyPct : null,
+    baseline_excess_pct: n > 0 ? excessPct : null,
+    ci_low: n > 0 ? ciLow : null,
+    ci_high: n > 0 ? ciHigh : null,
+    invalidation_rate: n > 0 ? invalidated / n : null,
+    avg_mfe_pct: n > 0 ? 4.2 : null,
+    avg_mae_pct: n > 0 ? -2.3 : null,
+    low_sample: n < 30,
+  };
+}
+
 function validateDivergenceParams(q) {
   const pivotLeft = Number(q.get('pivot_left_window') ?? 5);
   const confMin = Number(q.get('confirmed_right_min') ?? 2);
@@ -234,6 +622,90 @@ function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
   if (p === '/stats') return stats;
+  if (p === '/detectors') return DETECTORS_FIXTURE;
+  if (p === '/signals/summary') {
+    const detectorId = q.get('detector_id') || 'divergence';
+    const horizon = Number(q.get('horizon') || 20);
+    const isDiv = detectorId === 'divergence';
+    return {
+      detector_id: detectorId,
+      detector_version: '1.0.0',
+      scope: q.get('index_code') || 'ALL',
+      bucket: isDiv ? { sub_type: q.get('sub_type') || 'regular' } : { direction: q.get('direction') || 'bullish' },
+      computed_at: '2026-12-09T10:00:00+00:00',
+      stats: isDiv
+        ? buildAuditStats(horizon, 71, 53, 18, 4, 0.15, -0.05, -0.92, 0.82)
+        : buildAuditStats(horizon, 51, 35, 10, 2, 0.65, 0.25, -0.8, 1.3),
+    };
+  }
+  let m = p.match(/^\/signals\/(\d+)\/similar$/);
+  if (m) {
+    const eventId = Number(m[1]);
+    const horizon = Number(q.get('horizon') || 20);
+    const ev = SIGNAL_HISTORY_EVENTS.find((item) => item.id === eventId) || SIGNAL_HISTORY_EVENTS[0];
+    return {
+      event_id: eventId,
+      detector_id: ev.detector_id,
+      detector_version: ev.detector_version,
+      horizon,
+      scope: q.get('index_code') || 'ALL',
+      matched_keys: ev.bucket,
+      stats: buildAuditStats(horizon, 12, 8, 2, 1, 1.4, 0.4, -0.7, 1.5),
+      recent_examples: [
+        {
+          event_id: 901,
+          symbol: 'BBRI',
+          signal_date: at(last - 90).date,
+          entry_price: 4950,
+          net_return_pct: 3.4,
+          exit_return_pct: 3.4,
+          status: 'hit',
+        },
+        {
+          event_id: 902,
+          symbol: 'BMRI',
+          signal_date: at(last - 110).date,
+          entry_price: 6200,
+          net_return_pct: -1.8,
+          exit_return_pct: -1.8,
+          status: 'miss',
+        },
+      ],
+    };
+  }
+  m = p.match(/^\/tickers\/([^/]+)\/signals\/history$/);
+  if (m) {
+    const symbol = decodeURIComponent(m[1]).toUpperCase();
+    const horizon = Number(q.get('horizon') || 20);
+    const detFilter = q.get('detector_id')
+      ? new Set(
+          q
+            .get('detector_id')
+            .split(',')
+            .map((s) => s.trim()),
+        )
+      : null;
+    const events = SIGNAL_HISTORY_EVENTS.filter((ev) => !detFilter || detFilter.has(ev.detector_id));
+    const divStats = buildAuditStats(horizon, 1, 0, 1, 0, 0.55, -0.15, -3.5, 3.2);
+    const triStats = buildAuditStats(horizon, 1, 0, 0, 0, 4.0, 1.2, -1.0, 3.4);
+    return {
+      symbol,
+      horizon,
+      events,
+      ticker_summary: { divergence: divStats, triangle: triStats },
+      view_summary: { divergence: divStats, triangle: triStats },
+      similar_summary: {
+        divergence: {
+          ...buildAuditStats(horizon, 14, 10, 4, 1, 0.2, -0.1, -1.1, 0.9),
+          matched_keys: { sub_type: 'regular', grade: 'oversold' },
+        },
+        triangle: {
+          ...buildAuditStats(horizon, 18, 9, 2, 1, 1.8, 0.5, -0.6, 1.6),
+          matched_keys: { direction: 'bullish', confidence_tier: 'high', volume_tier: 'high' },
+        },
+      },
+    };
+  }
   if (p === '/indexes')
     return {
       total: indexes.length,
@@ -254,7 +726,7 @@ function handle(url) {
     const lim = Number(q.get('limit') || 10);
     return { total: list.length, data: list.slice(off, off + lim) };
   }
-  let m = p.match(/^\/tickers\/([^/]+)\/chart$/);
+  m = p.match(/^\/tickers\/([^/]+)\/chart$/);
   if (m) {
     const n = RANGE_BARS[q.get('range') || 'ALL'] || 100000;
     return { symbol: m[1], range: q.get('range') || 'ALL', data: SERIES.slice(-n).map(({ t, ...rest }) => rest) };

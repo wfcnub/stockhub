@@ -221,6 +221,22 @@ test.describe('ticker chart', () => {
     expect(cls).toBe(0);
     expect(problems).toEqual([]);
   });
+
+  test('signal audit loads historical layers, win-rate tabs, and pinned inspector', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA?hist=divergence&horizon=20');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await expect(page.getByTestId('signal-audit-dock')).toBeVisible();
+    await expect(page.getByTestId('signal-audit-dock').getByText('Experimental').first()).toBeVisible();
+    await expect(page.getByTestId('signal-audit-dock').getByRole('tab', { name: 'This ticker' })).toBeVisible();
+    await expect(page.getByTestId('signal-audit-dock').getByRole('tab', { name: 'Similar setups' })).toBeVisible();
+
+    // Pin an occurrence from the list and confirm inspector + similar setups load cleanly.
+    await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
+    await expect(page.getByTestId('signal-inspector')).toBeVisible();
+    await expect(page.getByTestId('signal-inspector').getByText(/Forward outcomes/i)).toBeVisible();
+    expect(problems).toEqual([]);
+  });
 });
 
 async function installClsObserver(page: import('@playwright/test').Page) {

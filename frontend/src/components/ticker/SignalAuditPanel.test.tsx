@@ -1,0 +1,262 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { SignalHistoryEvent, TickerSignalHistoryResponse } from '@/types';
+import { hydrateDetectorRegistry } from '@/lib/chartPageState';
+import { SignalAuditPanel } from './SignalAuditPanel';
+
+const HYDRATED_DETECTORS = hydrateDetectorRegistry([
+  {
+    id: 'divergence',
+    name: 'Bullish RSI divergence',
+    version: '1.0.0',
+    description: 'Bullish RSI divergence detector.',
+    maturity: 'stable',
+    directions: ['bullish'],
+    sub_types: ['regular', 'hidden'],
+    horizons: [5, 10, 20, 60],
+    default_horizon: 20,
+    bucket_keys: ['sub_type', 'grade'],
+    overlay_kind: 'lines',
+    default_params: {},
+    track_record: {
+      source: 'signal_bucket_stats',
+      detector_version: '1.0.0',
+      evaluated_at: '2026-12-09T10:00:00+00:00',
+      horizons: {
+        '20': {
+          horizon: 20,
+          n: 142,
+          hits: 71,
+          misses: 53,
+          invalidated: 18,
+          pending: 4,
+          win_rate: 0.5,
+          win_rate_ci_low: 0.42,
+          win_rate_ci_high: 0.58,
+          expectancy_pct: 0.15,
+          baseline_excess_pct: -0.05,
+          ci_low: -0.92,
+          ci_high: 0.82,
+          invalidation_rate: 0.127,
+          avg_mfe_pct: 4.1,
+          avg_mae_pct: -3.4,
+          low_sample: false,
+        },
+      },
+    },
+    strategies: [
+      { id: 'BULLISH_CONFIRMED', maturity: 'stable', track_record: null },
+      { id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', track_record: null },
+      { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null },
+    ],
+  },
+]);
+
+const SAMPLE_EVENT: SignalHistoryEvent = {
+  id: 102,
+  detector_id: 'divergence',
+  detector_version: '1.0.0',
+  signal_date: '2026-03-02',
+  direction: 'bullish',
+  sub_type: 'hidden',
+  entry_price: 4410,
+  invalidation_level: 4300,
+  target_level: 4700,
+  bucket: { sub_type: 'hidden', grade: 'neutral' },
+  geometry: {},
+  context: { strategy_type: 'BULLISH_AGGRESSIVE' },
+  maturity: 'experimental',
+  outcomes: {
+    '5': {
+      status: 'hit',
+      raw_return_pct: 1.8,
+      net_return_pct: 1.4,
+      exit_return_pct: 1.4,
+      exit_bar: 5,
+      fee_bps: 40,
+      mfe_pct: 2.1,
+      mae_pct: -0.4,
+      bars_to_invalidation: null,
+      target_hit: false,
+      bars_to_target: null,
+    },
+    '10': {
+      status: 'miss',
+      raw_return_pct: -0.2,
+      net_return_pct: -0.6,
+      exit_return_pct: -0.6,
+      exit_bar: 10,
+      fee_bps: 40,
+      mfe_pct: 2.1,
+      mae_pct: -1.2,
+      bars_to_invalidation: null,
+      target_hit: false,
+      bars_to_target: null,
+    },
+    '20': {
+      status: 'invalidated',
+      raw_return_pct: -2.4,
+      net_return_pct: -2.8,
+      exit_return_pct: -2.8,
+      exit_bar: 20,
+      fee_bps: 40,
+      mfe_pct: 2.1,
+      mae_pct: -3.5,
+      bars_to_invalidation: 14,
+      target_hit: null,
+      bars_to_target: null,
+    },
+    '60': {
+      status: 'pending',
+      raw_return_pct: null,
+      net_return_pct: null,
+      exit_return_pct: null,
+      exit_bar: null,
+      fee_bps: 40,
+      mfe_pct: null,
+      mae_pct: null,
+      bars_to_invalidation: 14,
+      target_hit: null,
+      bars_to_target: null,
+    },
+  },
+};
+
+const EMPTY_HISTORY: TickerSignalHistoryResponse = {
+  symbol: 'BBNI',
+  horizon: 20,
+  events: [],
+  ticker_summary: {},
+  view_summary: {},
+  similar_summary: {},
+};
+
+const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
+  symbol: 'BBNI',
+  horizon: 20,
+  events: [SAMPLE_EVENT],
+  ticker_summary: {
+    divergence: {
+      horizon: 20,
+      n: 8,
+      hits: 3,
+      misses: 3,
+      invalidated: 2,
+      pending: 1,
+      win_rate: 0.375,
+      win_rate_ci_low: 0.1,
+      win_rate_ci_high: 0.7,
+      expectancy_pct: -0.8,
+      baseline_excess_pct: -1.4,
+      ci_low: -2.2,
+      ci_high: -0.5,
+      invalidation_rate: 0.25,
+      avg_mfe_pct: 2.9,
+      avg_mae_pct: -3.2,
+      low_sample: true,
+    },
+  },
+  view_summary: {
+    divergence: {
+      horizon: 20,
+      n: 1,
+      hits: 0,
+      misses: 0,
+      invalidated: 1,
+      pending: 0,
+      win_rate: 0,
+      win_rate_ci_low: 0,
+      win_rate_ci_high: 0.8,
+      expectancy_pct: -2.8,
+      baseline_excess_pct: -3.0,
+      ci_low: -5.0,
+      ci_high: -1.0,
+      invalidation_rate: 1,
+      avg_mfe_pct: 2.1,
+      avg_mae_pct: -3.5,
+      low_sample: true,
+    },
+  },
+  similar_summary: {
+    divergence: {
+      horizon: 20,
+      n: 45,
+      hits: 22,
+      misses: 17,
+      invalidated: 6,
+      pending: 2,
+      win_rate: 0.489,
+      win_rate_ci_low: 0.35,
+      win_rate_ci_high: 0.63,
+      expectancy_pct: 0.1,
+      baseline_excess_pct: -0.1,
+      ci_low: -0.9,
+      ci_high: 0.7,
+      invalidation_rate: 0.133,
+      avg_mfe_pct: 3.8,
+      avg_mae_pct: -2.9,
+      low_sample: false,
+      matched_keys: { sub_type: 'hidden', grade: 'neutral' },
+    },
+  },
+};
+
+describe('SignalAuditPanel', () => {
+  it('renders empty pre-backfill state cleanly with low sample badge', () => {
+    render(
+      <SignalAuditPanel
+        symbol="BBNI"
+        detectors={HYDRATED_DETECTORS}
+        histLayers={['divergence']}
+        horizon={20}
+        selectedSignalId={null}
+        history={EMPTY_HISTORY}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/No historical signals recorded yet at \+20d/i)).toBeInTheDocument();
+    expect(screen.getByText('Low sample')).toBeInTheDocument();
+    expect(screen.getByText('Experimental')).toBeInTheDocument();
+    expect(screen.getByText(/Bullish Aggressive, Bullish Emerging/i)).toBeInTheDocument();
+    expect(screen.getByText(/No measurable edge/i)).toBeInTheDocument();
+  });
+
+  it('shows raw counts on low sample, honest wording, and pinned signal multi-horizon net/raw returns', async () => {
+    const user = userEvent.setup();
+    render(
+      <SignalAuditPanel
+        symbol="BBNI"
+        detectors={HYDRATED_DETECTORS}
+        histLayers={['divergence']}
+        horizon={20}
+        selectedSignalId="102"
+        history={LOW_SAMPLE_HISTORY}
+        selectedEvent={SAMPLE_EVENT}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onSelectSignal={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    // Pinned inspector shows net and raw returns plus invalidation bar note
+    expect(screen.getByTestId('signal-inspector')).toBeInTheDocument();
+    expect(screen.getByText('-2.8%')).toBeInTheDocument();
+    expect(screen.getByText('-2.4%')).toBeInTheDocument();
+    expect(screen.getByText(/Invalidated on bar \+14/i)).toBeInTheDocument();
+
+    // View summary has low sample (n=1) and negative CI wording
+    expect(screen.getByText('Low sample (n=1)')).toBeInTheDocument();
+    expect(screen.getByText('0 / 1')).toBeInTheDocument();
+    expect(screen.getByText('Worse than random days')).toBeInTheDocument();
+
+    // Switch to Similar setups tab
+    await user.click(screen.getByRole('tab', { name: 'Similar setups' }));
+    expect(screen.getByText('48.9%')).toBeInTheDocument();
+    expect(screen.getByText('sub_type: hidden')).toBeInTheDocument();
+  });
+});

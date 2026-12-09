@@ -1,8 +1,15 @@
-import type { MACDMovingAverageType, TimeRangeValue } from '@/types';
+import type {
+  DetectorMaturity,
+  DetectorRegistryItem,
+  DetectorStrategy,
+  MACDMovingAverageType,
+  StrategyTrackRecord,
+  TimeRangeValue,
+} from '@/types';
 import { MA_PERIOD_OPTIONS, TIME_RANGES } from '@/types';
 import { parseBooleanParam } from '@/lib/urlParams';
 
-export type DetectorId = 'divergence' | 'triangle';
+export type DetectorId = string;
 
 export interface DetectorRegistryEntry {
   id: DetectorId;
@@ -11,6 +18,11 @@ export interface DetectorRegistryEntry {
   label: string;
   description: string;
   defaultHorizonDays: SignalAuditHorizon;
+  maturity: DetectorMaturity;
+  strategies: readonly DetectorStrategy[];
+  trackRecord: StrategyTrackRecord | null;
+  horizons: readonly SignalAuditHorizon[];
+  overlayKind?: string;
 }
 
 export const SIGNAL_AUDIT_HORIZONS = [5, 10, 20, 60] as const;
@@ -22,9 +34,9 @@ export const DEFAULT_MA_PERIODS: readonly number[] = [10, 15, 20, 50, 100, 200];
 export const DEFAULT_MACD_TYPE: MACDMovingAverageType = 'sma';
 
 /**
- * Pluggable detector registry for the chart's Overlays popover and Signal Audit panel.
- * Adding a detector here (or hydrating from `/api/v1/detectors` in #135) automatically
- * surfaces it in both UI panels without one-off wiring.
+ * Fallback detector registry used before `/api/v1/detectors` responds.
+ * `hydrateDetectorRegistry()` merges live API metadata (maturity, strategies, track records,
+ * and any newly registered backend detectors) without one-off UI wiring.
  */
 export const CHART_DETECTOR_REGISTRY: readonly DetectorRegistryEntry[] = [
   {
@@ -33,6 +45,11 @@ export const CHART_DETECTOR_REGISTRY: readonly DetectorRegistryEntry[] = [
     label: 'Bullish RSI divergence',
     description: 'Price lower lows with RSI higher lows and optional RSI-14 sub-pane.',
     defaultHorizonDays: 20,
+    maturity: 'stable',
+    strategies: [],
+    trackRecord: null,
+    horizons: SIGNAL_AUDIT_HORIZONS,
+    overlayKind: 'lines',
   },
   {
     id: 'triangle',
@@ -40,19 +57,67 @@ export const CHART_DETECTOR_REGISTRY: readonly DetectorRegistryEntry[] = [
     label: 'Triangle patterns',
     description: 'Converging trendlines and breakout markers.',
     defaultHorizonDays: 20,
+    maturity: 'stable',
+    strategies: [],
+    trackRecord: null,
+    horizons: SIGNAL_AUDIT_HORIZONS,
+    overlayKind: 'lines',
   },
 ];
+
+const BUILTIN_DETECTOR_MAP = new Map<string, DetectorRegistryEntry>(
+  CHART_DETECTOR_REGISTRY.map((entry) => [entry.id, entry]),
+);
+
+function normalizeHorizons(raw?: readonly number[]): readonly SignalAuditHorizon[] {
+  if (!raw || raw.length === 0) return SIGNAL_AUDIT_HORIZONS;
+  const filtered = raw.filter((h): h is SignalAuditHorizon => VALID_HORIZONS.has(h));
+  return filtered.length > 0 ? filtered : SIGNAL_AUDIT_HORIZONS;
+}
+
+/**
+ * Hydrates the UI detector registry from `GET /api/v1/detectors`.
+ * Preserves URL aliases for built-in detectors and automatically surfaces any new backend detector.
+ */
+export function hydrateDetectorRegistry(
+  apiDetectors?: readonly DetectorRegistryItem[],
+): readonly DetectorRegistryEntry[] {
+  if (!apiDetectors || apiDetectors.length === 0) {
+    return CHART_DETECTOR_REGISTRY;
+  }
+
+  return apiDetectors.map((item) => {
+    const builtin = BUILTIN_DETECTOR_MAP.get(item.id);
+    const defaultHorizon = VALID_HORIZONS.has(item.default_horizon)
+      ? (item.default_horizon as SignalAuditHorizon)
+      : (builtin?.defaultHorizonDays ?? DEFAULT_SIGNAL_AUDIT_HORIZON);
+    return {
+      id: item.id,
+      aliases: builtin?.aliases ?? [],
+      label: item.name || builtin?.label || item.id,
+      description: item.description || builtin?.description || '',
+      defaultHorizonDays: defaultHorizon,
+      maturity: item.maturity,
+      strategies: item.strategies ?? [],
+      trackRecord: item.track_record ?? null,
+      horizons: normalizeHorizons(item.horizons),
+      overlayKind: item.overlay_kind || builtin?.overlayKind,
+    };
+  });
+}
 
 const VALID_RANGES = new Set<string>(TIME_RANGES.map((item) => item.value));
 const VALID_MA_PERIODS = new Set<number>(MA_PERIOD_OPTIONS.map((item) => item.value));
 const VALID_HORIZONS = new Set<number>(SIGNAL_AUDIT_HORIZONS);
 
-const DETECTOR_ALIAS_MAP = new Map<string, DetectorId>(
-  CHART_DETECTOR_REGISTRY.flatMap((entry) => [
-    [entry.id, entry.id] as const,
-    ...entry.aliases.map((alias) => [alias, entry.id] as const),
-  ]),
-);
+function buildDetectorAliasMap(registry: readonly DetectorRegistryEntry[]): Map<string, DetectorId> {
+  return new Map<string, DetectorId>(
+    registry.flatMap((entry) => [
+      [entry.id.toLowerCase(), entry.id] as const,
+      ...entry.aliases.map((alias) => [alias.toLowerCase(), entry.id] as const),
+    ]),
+  );
+}
 
 export interface ChartPageState {
   range: TimeRangeValue;
@@ -70,12 +135,13 @@ export interface SearchParamReader {
   get(name: string): string | null;
 }
 
-function parseDetectorList(raw: string | null): DetectorId[] {
+function parseDetectorList(raw: string | null, registry: readonly DetectorRegistryEntry[]): DetectorId[] {
   if (!raw) return [];
+  const aliasMap = buildDetectorAliasMap(registry);
   const seen = new Set<DetectorId>();
   const ordered: DetectorId[] = [];
   for (const token of raw.split(',')) {
-    const id = DETECTOR_ALIAS_MAP.get(token.trim().toLowerCase());
+    const id = aliasMap.get(token.trim().toLowerCase());
     if (id && !seen.has(id)) {
       seen.add(id);
       ordered.push(id);
@@ -118,7 +184,10 @@ function parseHorizon(raw: string | null): SignalAuditHorizon {
 }
 
 /** Parses chart toolbar & panel state from URL query params, keeping `?mode=triangle|divergence` as an alias. */
-export function parseChartPageState(params: SearchParamReader): ChartPageState {
+export function parseChartPageState(
+  params: SearchParamReader,
+  registry: readonly DetectorRegistryEntry[] = CHART_DETECTOR_REGISTRY,
+): ChartPageState {
   const range = parseRange(params.get('range'));
   const ma = parseMaList(params.get('ma'));
   const macdRaw = params.get('macd');
@@ -128,16 +197,16 @@ export function parseChartPageState(params: SearchParamReader): ChartPageState {
   const overlaysRaw = params.get('overlays');
   let overlays: DetectorId[];
   if (overlaysRaw !== null) {
-    overlays = parseDetectorList(overlaysRaw);
+    overlays = parseDetectorList(overlaysRaw, registry);
   } else {
     // Backward-compatible alias for screener links like `/tickers/BBNI?mode=triangle`.
-    overlays = parseDetectorList(params.get('mode'));
+    overlays = parseDetectorList(params.get('mode'), registry);
   }
 
   const rsiRaw = params.get('rsi');
   const showRsi = rsiRaw !== null ? parseBooleanParam(rsiRaw, false) : overlays.includes('divergence');
 
-  const hist = parseDetectorList(params.get('hist'));
+  const hist = parseDetectorList(params.get('hist'), registry);
   const horizon = parseHorizon(params.get('horizon'));
   const sigRaw = params.get('sig')?.trim() ?? '';
   const sig = sigRaw.length > 0 ? sigRaw : null;
@@ -217,11 +286,16 @@ export function buildChartPageSearchParams(
   return next;
 }
 
-export function toggleDetector(list: readonly DetectorId[], id: DetectorId): DetectorId[] {
+export function toggleDetector(
+  list: readonly DetectorId[],
+  id: DetectorId,
+  registry: readonly DetectorRegistryEntry[] = CHART_DETECTOR_REGISTRY,
+): DetectorId[] {
   if (list.includes(id)) {
     return list.filter((item) => item !== id);
   }
-  return CHART_DETECTOR_REGISTRY.map((entry) => entry.id).filter((entryId) => entryId === id || list.includes(entryId));
+  const ordered = registry.map((entry) => entry.id).filter((entryId) => entryId === id || list.includes(entryId));
+  return ordered.includes(id) ? ordered : [...ordered, id];
 }
 
 export function toggleMaPeriod(list: readonly number[], period: number): number[] {

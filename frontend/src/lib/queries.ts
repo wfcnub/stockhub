@@ -1,17 +1,29 @@
 import { queryOptions } from '@tanstack/react-query';
 import {
   getChartData,
+  getDetectors,
   getDivergenceScreener,
   getIndexes,
+  getSignalSummary,
+  getSimilarSignals,
   getStats,
   getSyncProgress,
   getTicker,
   getTickerDivergences,
   getTickers,
+  getTickerSignalHistory,
   getTickerTriangles,
   getTriangleScreener,
 } from '@/lib/api';
-import type { ChartQueryParams, DivergenceConfigParams, TickersQueryParams, TriangleConfigParams } from '@/types';
+import type {
+  ChartQueryParams,
+  DivergenceConfigParams,
+  SignalSummaryParams,
+  SimilarSignalsParams,
+  TickerSignalHistoryParams,
+  TickersQueryParams,
+  TriangleConfigParams,
+} from '@/types';
 
 /**
  * Query keys and options, one per endpoint. `signal` is passed to the HTTP client so superseded
@@ -39,6 +51,11 @@ export const queryKeys = {
   divergenceScreener: (days: number, params: DivergenceConfigParams) => ['screener-divergences', days, params] as const,
   triangleScreener: (days: number, params: TriangleConfigParams) => ['screener-triangles', days, params] as const,
   syncProgress: (syncId?: string) => ['sync-progress', syncId ?? 'active'] as const,
+  detectors: () => ['detectors'] as const,
+  tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
+    ['ticker-signal-history', symbol, params] as const,
+  signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
+  similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
 };
 
 export const statsQuery = () =>
@@ -110,4 +127,32 @@ export const syncProgressQuery = (syncId?: string) =>
     queryKey: queryKeys.syncProgress(syncId),
     queryFn: ({ signal }) => getSyncProgress(syncId, { signal }),
     staleTime: 0,
+  });
+
+export const detectorsQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.detectors(),
+    queryFn: ({ signal }) => getDetectors({ signal }),
+    staleTime: 10 * MINUTE,
+  });
+
+export const tickerSignalHistoryQuery = (symbol: string, params: TickerSignalHistoryParams) =>
+  queryOptions({
+    queryKey: queryKeys.tickerSignalHistory(symbol, params),
+    queryFn: ({ signal }) => getTickerSignalHistory(symbol, params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+export const signalSummaryQuery = (params: SignalSummaryParams) =>
+  queryOptions({
+    queryKey: queryKeys.signalSummary(params),
+    queryFn: ({ signal }) => getSignalSummary(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+export const similarSignalsQuery = (eventId: number, params: SimilarSignalsParams = {}) =>
+  queryOptions({
+    queryKey: queryKeys.similarSignals(eventId, params),
+    queryFn: ({ signal }) => getSimilarSignals(eventId, params, { signal }),
+    staleTime: SLOW_STALE_TIME,
   });

@@ -1,0 +1,373 @@
+import type {
+  IPrimitivePaneRenderer,
+  IPrimitivePaneView,
+  ISeriesApi,
+  ISeriesPrimitive,
+  SeriesAttachedParameter,
+  SeriesMarker,
+  SeriesType,
+  Time,
+} from 'lightweight-charts';
+import type { AuditStats, DetectorMaturity, SignalHistoryEvent, SignalOutcome, SignalOutcomeStatus } from '@/types';
+import type { DetectorRegistryEntry, SignalAuditHorizon } from '@/lib/chartPageState';
+import type { ChartThemeColors } from '@/lib/chartTheme';
+
+export const LOW_SAMPLE_THRESHOLD = 30;
+
+export const EXPERIMENTAL_TOOLTIP_TEXT =
+  'Experimental signal: historical evaluation showed weak or negative excess return vs random days. Shown for transparency.';
+
+export function getOutcomeAtHorizon(event: SignalHistoryEvent, horizon: SignalAuditHorizon): SignalOutcome | null {
+  return event.outcomes[String(horizon)] ?? null;
+}
+
+export function formatSignedPct(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(digits)}%`;
+}
+
+export function formatRatePct(rate: number | null | undefined, digits = 1): string {
+  if (rate === null || rate === undefined || !Number.isFinite(rate)) {
+    return '—';
+  }
+  return `${(rate * 100).toFixed(digits)}%`;
+}
+
+export function isLowSample(stats: Pick<AuditStats, 'n' | 'low_sample'>): boolean {
+  return stats.low_sample || stats.n < LOW_SAMPLE_THRESHOLD;
+}
+
+export interface WinRateDisplay {
+  /** Primary readout: raw counts (`hits/n`) when low sample, percentage when n >= 30. */
+  primary: string;
+  /** Secondary caption (e.g. `n=42` or `Low sample`). */
+  secondary: string;
+  lowSample: boolean;
+}
+
+export function formatWinRateDisplay(stats: AuditStats): WinRateDisplay {
+  if (stats.n === 0) {
+    return {
+      primary: '0 / 0',
+      secondary: stats.pending > 0 ? `${stats.pending} pending` : 'No resolved signals',
+      lowSample: true,
+    };
+  }
+
+  const low = isLowSample(stats);
+  if (low) {
+    return {
+      primary: `${stats.hits} / ${stats.n}`,
+      secondary: `hits (${stats.misses} miss · ${stats.invalidated} inv)`,
+      lowSample: true,
+    };
+  }
+
+  return {
+    primary: formatRatePct(stats.win_rate, 1),
+    secondary: `${stats.hits}/${stats.n} resolved`,
+    lowSample: false,
+  };
+}
+
+export type TrackRecordVerdict = 'positive' | 'neutral' | 'negative' | 'empty';
+
+export interface TrackRecordDescription {
+  verdict: TrackRecordVerdict;
+  /** Honest plain-English label: "No measurable edge", "Worse than random days", "Outperforms random days", or "No resolved sample yet". */
+  label: string;
+  /** Formatted excess + 95% CI + n string when stats exist. */
+  detail: string | null;
+}
+
+export function describeTrackRecordEdge(stats: AuditStats | null | undefined): TrackRecordDescription {
+  if (!stats || stats.n === 0 || stats.baseline_excess_pct === null) {
+    return {
+      verdict: 'empty',
+      label: 'No resolved sample yet',
+      detail: null,
+    };
+  }
+
+  const excess = formatSignedPct(stats.baseline_excess_pct, 2);
+  const ciPart =
+    stats.ci_low !== null && stats.ci_high !== null
+      ? `95% CI ${formatSignedPct(stats.ci_low, 2)} to ${formatSignedPct(stats.ci_high, 2)}`
+      : null;
+  const detail = ciPart ? `${excess} vs random (${ciPart}, n=${stats.n})` : `${excess} vs random (n=${stats.n})`;
+
+  if (stats.ci_low !== null && stats.ci_high !== null) {
+    if (stats.ci_high < 0) {
+      return { verdict: 'negative', label: 'Worse than random days', detail };
+    }
+    if (stats.ci_low > 0) {
+      return { verdict: 'positive', label: 'Outperforms random days', detail };
+    }
+    return { verdict: 'neutral', label: 'No measurable edge', detail };
+  }
+
+  return { verdict: 'neutral', label: 'No measurable edge', detail };
+}
+
+/**
+ * Resolves a strategy's maturity from the hydrated detector registry (never hardcoded).
+ */
+export function resolveStrategyMaturity(
+  registry: readonly DetectorRegistryEntry[],
+  detectorId: string,
+  strategyId?: string | null,
+): DetectorMaturity {
+  const detector = registry.find((item) => item.id === detectorId);
+  if (!detector) return 'stable';
+  if (strategyId) {
+    const strategy = detector.strategies.find((item) => item.id === strategyId);
+    if (strategy) return strategy.maturity;
+  }
+  return detector.maturity;
+}
+
+export function formatStrategyLabel(strategyId: string): string {
+  return strategyId
+    .toLowerCase()
+    .split('_')
+    .map((word) => (word.length > 0 ? word[0].toUpperCase() + word.slice(1) : ''))
+    .join(' ');
+}
+
+export function getStatusLabel(status: SignalOutcomeStatus): string {
+  switch (status) {
+    case 'hit':
+      return 'Hit';
+    case 'miss':
+      return 'Miss';
+    case 'invalidated':
+      return 'Invalidated';
+    case 'pending':
+      return 'Pending';
+  }
+}
+
+export function formatMarkerId(eventId: number): string {
+  return `sig-${eventId}`;
+}
+
+export function parseMarkerId(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isInteger(raw)) return raw;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(?:sig-)?(\d+)$/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+/**
+ * Builds Lightweight Charts v5 `createSeriesMarkers` items from persisted signal history events.
+ * - hit: green arrowUp below bar
+ * - miss: red circle above bar
+ * - invalidated: amber square with `✕` above bar
+ * - pending: muted square above bar
+ */
+export function buildSignalMarkers(
+  events: readonly SignalHistoryEvent[],
+  horizon: SignalAuditHorizon,
+  themeColors: Pick<ChartThemeColors, 'positive' | 'negative' | 'signalPending' | 'muted'>,
+  selectedEventId: number | null = null,
+): SeriesMarker<Time>[] {
+  const sorted = [...events].sort((a, b) => a.signal_date.localeCompare(b.signal_date) || a.id - b.id);
+
+  return sorted.map((event) => {
+    const outcome = getOutcomeAtHorizon(event, horizon);
+    const status: SignalOutcomeStatus = outcome?.status ?? 'pending';
+    const isSelected = selectedEventId !== null && event.id === selectedEventId;
+    const size = isSelected ? 2 : 1;
+
+    switch (status) {
+      case 'hit':
+        return {
+          id: formatMarkerId(event.id),
+          time: event.signal_date as Time,
+          position: 'belowBar',
+          shape: 'arrowUp',
+          color: themeColors.positive,
+          size,
+          text: isSelected ? 'HIT' : undefined,
+        };
+      case 'miss':
+        return {
+          id: formatMarkerId(event.id),
+          time: event.signal_date as Time,
+          position: 'aboveBar',
+          shape: 'circle',
+          color: themeColors.negative,
+          size,
+          text: isSelected ? 'MISS' : undefined,
+        };
+      case 'invalidated':
+        return {
+          id: formatMarkerId(event.id),
+          time: event.signal_date as Time,
+          position: 'aboveBar',
+          shape: 'square',
+          color: themeColors.signalPending,
+          size,
+          text: '✕',
+        };
+      case 'pending':
+      default:
+        return {
+          id: formatMarkerId(event.id),
+          time: event.signal_date as Time,
+          position: 'aboveBar',
+          shape: 'square',
+          color: themeColors.muted,
+          size,
+          text: isSelected ? 'PEND' : undefined,
+        };
+    }
+  });
+}
+
+/**
+ * Finds the historical signal event targeted by a Lightweight Charts hover or click.
+ * Prefers exact marker ID match (`hoveredObjectId`), falling back to matching the hovered bar date.
+ */
+export function findEventForChartInteraction(
+  events: readonly SignalHistoryEvent[],
+  hoveredObjectId: unknown,
+  dateKey: string | null,
+): SignalHistoryEvent | null {
+  if (events.length === 0) return null;
+
+  const markerEventId = parseMarkerId(hoveredObjectId);
+  if (markerEventId !== null) {
+    const exact = events.find((event) => event.id === markerEventId);
+    if (exact) return exact;
+  }
+
+  if (dateKey) {
+    const matching = events.filter((event) => event.signal_date === dateKey);
+    if (matching.length > 0) {
+      return matching[matching.length - 1];
+    }
+  }
+
+  return null;
+}
+
+export interface SignalLevelsVisual {
+  entryPrice: number;
+  invalidationLevel: number | null;
+  targetLevel: number | null;
+  entryColor: string;
+  invalidationColor: string;
+  targetColor: string;
+}
+
+class SignalLevelsPaneRenderer implements IPrimitivePaneRenderer {
+  constructor(private readonly levels: { y: number; color: string; label: string; dashed: boolean }[]) {}
+
+  draw(target: Parameters<IPrimitivePaneRenderer['draw']>[0]): void {
+    if (this.levels.length === 0) return;
+
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      context.save();
+      context.lineWidth = 1.25;
+      context.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      context.textBaseline = 'bottom';
+
+      for (const level of this.levels) {
+        if (level.y < 0 || level.y > mediaSize.height) continue;
+        context.strokeStyle = level.color;
+        context.setLineDash(level.dashed ? [5, 4] : []);
+        context.beginPath();
+        context.moveTo(0, level.y);
+        context.lineTo(mediaSize.width, level.y);
+        context.stroke();
+
+        context.setLineDash([]);
+        context.fillStyle = level.color;
+        context.fillText(level.label, 8, Math.max(12, level.y - 3));
+      }
+
+      context.restore();
+    });
+  }
+}
+
+class SignalLevelsPaneView implements IPrimitivePaneView {
+  private levels: { y: number; color: string; label: string; dashed: boolean }[] = [];
+
+  update(series: ISeriesApi<SeriesType, Time> | null, visual: SignalLevelsVisual | null): void {
+    if (!series || !visual) {
+      this.levels = [];
+      return;
+    }
+
+    const next: { y: number; color: string; label: string; dashed: boolean }[] = [];
+
+    const entryY = series.priceToCoordinate(visual.entryPrice);
+    if (entryY !== null && Number.isFinite(entryY)) {
+      next.push({ y: entryY, color: visual.entryColor, label: 'Entry', dashed: false });
+    }
+
+    if (visual.invalidationLevel !== null && Number.isFinite(visual.invalidationLevel)) {
+      const invY = series.priceToCoordinate(visual.invalidationLevel);
+      if (invY !== null && Number.isFinite(invY)) {
+        next.push({ y: invY, color: visual.invalidationColor, label: 'Invalidation', dashed: true });
+      }
+    }
+
+    if (visual.targetLevel !== null && Number.isFinite(visual.targetLevel)) {
+      const targetY = series.priceToCoordinate(visual.targetLevel);
+      if (targetY !== null && Number.isFinite(targetY)) {
+        next.push({ y: targetY, color: visual.targetColor, label: 'Target', dashed: true });
+      }
+    }
+
+    this.levels = next;
+  }
+
+  renderer(): IPrimitivePaneRenderer {
+    return new SignalLevelsPaneRenderer(this.levels);
+  }
+}
+
+/**
+ * Lightweight Charts v5 canvas primitive that renders the pinned signal's entry, invalidation,
+ * and target reference lines directly on the chart canvas without DOM overlays.
+ */
+export class SignalLevelsPrimitive implements ISeriesPrimitive<Time> {
+  private series: ISeriesApi<SeriesType, Time> | null = null;
+  private requestUpdate: (() => void) | null = null;
+  private visual: SignalLevelsVisual | null = null;
+  private readonly view = new SignalLevelsPaneView();
+
+  attached(param: SeriesAttachedParameter<Time>): void {
+    this.series = param.series;
+    this.requestUpdate = param.requestUpdate;
+    this.updateAllViews();
+  }
+
+  detached(): void {
+    this.series = null;
+    this.requestUpdate = null;
+  }
+
+  setVisual(visual: SignalLevelsVisual | null): void {
+    this.visual = visual;
+    this.updateAllViews();
+    this.requestUpdate?.();
+  }
+
+  updateAllViews(): void {
+    this.view.update(this.series, this.visual);
+  }
+
+  paneViews(): readonly IPrimitivePaneView[] {
+    return [this.view];
+  }
+}

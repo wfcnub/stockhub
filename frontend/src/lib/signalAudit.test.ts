@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import type { AuditStats, SignalHistoryEvent } from '@/types';
+import {
+  buildSignalMarkers,
+  describeTrackRecordEdge,
+  findEventForChartInteraction,
+  formatSignedPct,
+  formatWinRateDisplay,
+} from './signalAudit';
+
+function makeStats(overrides: Partial<AuditStats> = {}): AuditStats {
+  return {
+    horizon: 20,
+    n: 40,
+    hits: 24,
+    misses: 12,
+    invalidated: 4,
+    pending: 1,
+    win_rate: 0.6,
+    win_rate_ci_low: 0.44,
+    win_rate_ci_high: 0.74,
+    expectancy_pct: 1.2,
+    baseline_excess_pct: 0.5,
+    ci_low: -0.4,
+    ci_high: 1.4,
+    invalidation_rate: 0.1,
+    avg_mfe_pct: 4.5,
+    avg_mae_pct: -2.1,
+    low_sample: false,
+    ...overrides,
+  };
+}
+
+describe('formatWinRateDisplay', () => {
+  it('shows raw hit/n counts and lowSample flag when n < 30', () => {
+    const res = formatWinRateDisplay(makeStats({ n: 12, hits: 7, misses: 4, invalidated: 1, low_sample: true }));
+    expect(res.lowSample).toBe(true);
+    expect(res.primary).toBe('7 / 12');
+  });
+
+  it('shows percentage win rate when n >= 30', () => {
+    const res = formatWinRateDisplay(makeStats({ n: 40, hits: 24, win_rate: 0.6, low_sample: false }));
+    expect(res.lowSample).toBe(false);
+    expect(res.primary).toBe('60.0%');
+  });
+
+  it('handles empty pre-backfill state cleanly', () => {
+    const res = formatWinRateDisplay(
+      makeStats({ n: 0, hits: 0, misses: 0, invalidated: 0, pending: 0, win_rate: null, low_sample: true }),
+    );
+    expect(res.primary).toBe('0 / 0');
+    expect(res.secondary).toBe('No resolved signals');
+  });
+});
+
+describe('describeTrackRecordEdge', () => {
+  it('phrases CI crossing 0 honestly as no measurable edge', () => {
+    const desc = describeTrackRecordEdge(makeStats({ baseline_excess_pct: 0.25, ci_low: -0.8, ci_high: 1.3 }));
+    expect(desc.verdict).toBe('neutral');
+    expect(desc.label).toBe('No measurable edge');
+    expect(desc.detail).toContain('+0.25% vs random');
+  });
+
+  it('phrases CI below 0 honestly as worse than random days', () => {
+    const desc = describeTrackRecordEdge(makeStats({ baseline_excess_pct: -1.35, ci_low: -2.1, ci_high: -0.6 }));
+    expect(desc.verdict).toBe('negative');
+    expect(desc.label).toBe('Worse than random days');
+  });
+
+  it('phrases CI above 0 as outperforms random days', () => {
+    const desc = describeTrackRecordEdge(makeStats({ baseline_excess_pct: 2.1, ci_low: 0.9, ci_high: 3.3 }));
+    expect(desc.verdict).toBe('positive');
+    expect(desc.label).toBe('Outperforms random days');
+  });
+
+  it('handles null or empty stats', () => {
+    expect(describeTrackRecordEdge(null).label).toBe('No resolved sample yet');
+    expect(describeTrackRecordEdge(makeStats({ n: 0, baseline_excess_pct: null })).label).toBe(
+      'No resolved sample yet',
+    );
+  });
+});
+
+describe('buildSignalMarkers & chart interaction lookup', () => {
+  const events: SignalHistoryEvent[] = [
+    {
+      id: 2,
+      detector_id: 'divergence',
+      detector_version: '1.0.0',
+      signal_date: '2026-03-10',
+      direction: 'bullish',
+      sub_type: 'hidden',
+      entry_price: 9100,
+      invalidation_level: 8900,
+      target_level: null,
+      bucket: { sub_type: 'hidden', grade: 'neutral' },
+      geometry: {},
+      context: {},
+      maturity: 'experimental',
+      outcomes: {
+        '20': {
+          status: 'invalidated',
+          raw_return_pct: -2.0,
+          net_return_pct: -2.4,
+          exit_return_pct: -2.4,
+          exit_bar: 20,
+          fee_bps: 40,
+          mfe_pct: 0.4,
+          mae_pct: -3.0,
+          bars_to_invalidation: 4,
+          target_hit: null,
+          bars_to_target: null,
+        },
+      },
+    },
+    {
+      id: 1,
+      detector_id: 'triangle',
+      detector_version: '1.0.0',
+      signal_date: '2026-03-02',
+      direction: 'bullish',
+      sub_type: 'symmetrical',
+      entry_price: 8900,
+      invalidation_level: 8700,
+      target_level: 9500,
+      bucket: { direction: 'bullish' },
+      geometry: {},
+      context: {},
+      maturity: 'stable',
+      outcomes: {
+        '20': {
+          status: 'hit',
+          raw_return_pct: 4.4,
+          net_return_pct: 4.0,
+          exit_return_pct: 4.0,
+          exit_bar: 20,
+          fee_bps: 40,
+          mfe_pct: 5.0,
+          mae_pct: -0.5,
+          bars_to_invalidation: null,
+          target_hit: true,
+          bars_to_target: 12,
+        },
+      },
+    },
+  ];
+
+  it('sorts markers ascending by date and maps hit/invalidated shapes & colors', () => {
+    const markers = buildSignalMarkers(events, 20, {
+      positive: '#16a34a',
+      negative: '#dc2626',
+      signalPending: '#d97706',
+      muted: '#6b7280',
+    });
+
+    expect(markers).toHaveLength(2);
+    expect(markers[0]).toMatchObject({ id: 'sig-1', time: '2026-03-02', shape: 'arrowUp', color: '#16a34a' });
+    expect(markers[1]).toMatchObject({ id: 'sig-2', time: '2026-03-10', shape: 'square', color: '#d97706', text: '✕' });
+  });
+
+  it('matches hovered/clicked events by marker id first, then by bar date', () => {
+    expect(findEventForChartInteraction(events, 'sig-1', '2026-03-10')?.id).toBe(1);
+    expect(findEventForChartInteraction(events, undefined, '2026-03-10')?.id).toBe(2);
+    expect(findEventForChartInteraction(events, undefined, '2026-01-01')).toBeNull();
+  });
+
+  it('formats signed percentages safely', () => {
+    expect(formatSignedPct(3.456)).toBe('+3.46%');
+    expect(formatSignedPct(-1.2)).toBe('-1.20%');
+    expect(formatSignedPct(null)).toBe('—');
+  });
+});

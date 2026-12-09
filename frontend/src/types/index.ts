@@ -159,6 +159,49 @@ export interface TriangleConfigParams {
   limit?: number;
 }
 
+// ============ Signal History & Detector Registry ============
+
+export type DetectorMaturity = Schemas['DetectorRegistryItemResponse']['maturity'];
+export type AuditStats = Schemas['AuditStatsResponse'];
+export type SimilarAuditStats = Schemas['SimilarAuditStatsResponse'];
+export type StrategyTrackRecord = Schemas['StrategyTrackRecordResponse'];
+export type DetectorStrategy = Schemas['DetectorStrategyResponse'];
+export type DetectorRegistryItem = Schemas['DetectorRegistryItemResponse'];
+export type DetectorsListResponse = Schemas['DetectorsListResponse'];
+export type SignalOutcomeStatus = Schemas['SignalOutcomeResponse']['status'];
+export type SignalOutcome = Schemas['SignalOutcomeResponse'];
+export type SignalHistoryEvent = Schemas['SignalHistoryEventResponse'];
+export type TickerSignalHistoryResponse = Schemas['TickerSignalHistoryResponse'];
+export type SignalSummaryResponse = Schemas['SignalSummaryResponse'];
+export type SimilarExample = Schemas['SimilarExampleResponse'];
+export type SimilarSignalsResponse = Schemas['SimilarSignalsResponse'];
+
+export interface TickerSignalHistoryParams {
+  detector_id?: string | readonly string[];
+  start_date?: string;
+  end_date?: string;
+  horizon?: 5 | 10 | 20 | 60;
+  include_pending?: boolean;
+}
+
+export interface SignalSummaryParams {
+  detector_id: string;
+  horizon?: 5 | 10 | 20 | 60;
+  index_code?: string;
+  sub_type?: string;
+  grade?: string;
+  direction?: string;
+  confidence_tier?: string;
+  volume_tier?: string;
+  bucket_filter?: string;
+}
+
+export interface SimilarSignalsParams {
+  horizon?: 5 | 10 | 20 | 60;
+  index_code?: string;
+  limit?: number;
+}
+
 // ============ Time Range Options ============
 
 export const TIME_RANGES = [
