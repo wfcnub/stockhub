@@ -559,16 +559,19 @@
       "IndexCreate": {
         "properties": {
           "code": {
+            "maxLength": 20,
             "title": "Code",
             "type": "string"
           },
           "name": {
+            "maxLength": 255,
             "title": "Name",
             "type": "string"
           },
           "yfinance_suffix": {
             "anyOf": [
               {
+                "maxLength": 10,
                 "type": "string"
               },
               {
@@ -719,6 +722,7 @@
           "code": {
             "anyOf": [
               {
+                "maxLength": 20,
                 "type": "string"
               },
               {
@@ -741,6 +745,7 @@
           "name": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -752,6 +757,7 @@
           "yfinance_suffix": {
             "anyOf": [
               {
+                "maxLength": 10,
                 "type": "string"
               },
               {
@@ -4112,6 +4118,7 @@
             "required": true,
             "schema": {
               "description": "Index code (e.g., JCI)",
+              "maxLength": 20,
               "pattern": "^[^\\x00]*$",
               "title": "Code",
               "type": "string"
@@ -4124,6 +4131,7 @@
             "required": true,
             "schema": {
               "description": "Index name",
+              "maxLength": 255,
               "pattern": "^[^\\x00]*$",
               "title": "Name",
               "type": "string"
@@ -4137,6 +4145,7 @@
             "schema": {
               "default": "",
               "description": "Yahoo Finance suffix (e.g., .JK for IDX)",
+              "maxLength": 10,
               "pattern": "^[^\\x00]*$",
               "title": "Yfinance Suffix",
               "type": "string"

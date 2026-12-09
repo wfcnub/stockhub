@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.7)
+# StockHub API Contract (v1.2.8)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1021,6 +1021,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.8 | 2026-12-09 | Input length validation (#54): `POST /indexes`, `PATCH /indexes/{index_id}`, and `POST /sync/init-index` now enforce `max_length` matching the DB columns (`code` <= 20, `name` <= 255, `yfinance_suffix` <= 10) and return `422` instead of `500` on over-length strings; `routers/sync.py` writes aware UTC `completed_at` timestamps. |
 | 1.2.7 | 2026-12-08 | No shape or behaviour change. Product decision (#72): confirmed divergences stay invalidated on the first low (`p1.low`), not `p2.low`; this closes the open question noted in 1.2.2. |
 | 1.2.6 | 2026-12-08 | Documentation catch-up for #85 (shipped in PR #96): `GET /prices/{symbol}/latest` `data.open`, `data.high`, `data.low` and `data.volume` are nullable (the OpenAPI schema already says so); `close` stays required. |
 | 1.2.5 | 2026-12-08 | `GET /` `version` (and OpenAPI `info.version`) now follows the `APP_VERSION` build-time env var baked into release images (`X.Y.Z` on release tags, `sha-<short>` on `master` edge builds, `0.0.0.dev0` locally) instead of staying pinned at `1.1.0` (#58). No response shape change. |

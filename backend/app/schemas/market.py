@@ -45,16 +45,16 @@ class ScreenerPresetResponse(BaseModel):
 
 # --- indexes ------------------------------------------------------------------------------------
 class IndexCreate(BaseModel):
-    code: NoNulStr
-    name: NoNulStr
-    yfinance_suffix: NoNulStr | None = ""
+    code: NoNulStr = Field(..., max_length=20)
+    name: NoNulStr = Field(..., max_length=255)
+    yfinance_suffix: NoNulStr | None = Field(default="", max_length=10)
 
 
 class IndexUpdate(BaseModel):
-    code: NoNulStr | None = None
-    name: NoNulStr | None = None
+    code: NoNulStr | None = Field(default=None, max_length=20)
+    name: NoNulStr | None = Field(default=None, max_length=255)
     is_active: bool | None = None
-    yfinance_suffix: NoNulStr | None = None
+    yfinance_suffix: NoNulStr | None = Field(default=None, max_length=10)
 
 
 class IndexResponse(BaseModel):

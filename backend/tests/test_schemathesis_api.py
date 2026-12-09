@@ -121,24 +121,20 @@ EXCLUDED_CHECKS = [positive_data_acceptance]
 
 # Operations with a known finding, each pinned to its issue. They run in a strict xfail test, so
 # fixing one makes the test XPASS and fails: delete its entry then and the fix is guarded.
-KNOWN_FAILURES: dict[str, str] = {
-    "POST /api/v1/indexes": "#54 code longer than 20 characters -> 500",
-    "PATCH /api/v1/indexes/{index_id}": "#54 string fields longer than DB column -> 500",
-    "POST /api/v1/sync/init-index": "#54 code longer than 20 characters -> 500",
-}
+KNOWN_FAILURES: dict[str, str] = {}
 
 
 def _is_known(ctx) -> bool:
     return ctx.operation.label in KNOWN_FAILURES
 
 
-# Run known findings before the passing suite so DELETE /indexes/{index_id} (which runs
-# hard_delete=true on the seeded index) does not mask #54 on PATCH /indexes/{index_id}.
-@schema.include(func=_is_known).parametrize()
-@settings(derandomize=True, deadline=None, max_examples=60)
-@pytest.mark.xfail(strict=True, reason="known findings, see KNOWN_FAILURES")
-def test_known_findings_still_fail(case: schemathesis.Case) -> None:
-    case.call_and_validate(excluded_checks=EXCLUDED_CHECKS)
+if KNOWN_FAILURES:
+
+    @schema.include(func=_is_known).parametrize()
+    @settings(derandomize=True, deadline=None, max_examples=60)
+    @pytest.mark.xfail(strict=True, reason="known findings, see KNOWN_FAILURES")
+    def test_known_findings_still_fail(case: schemathesis.Case) -> None:
+        case.call_and_validate(excluded_checks=EXCLUDED_CHECKS)
 
 
 # derandomize: the same inputs on every run, so the known findings fail every time and a new one
@@ -170,3 +166,132 @@ def test_out_of_range_integers_and_nul_bytes_return_422() -> None:
         client.post("/api/v1/sync/init-index", params={"code": "X", "name": "a\x00b"}).status_code
         == 422
     )
+
+
+def test_over_length_strings_return_422() -> None:
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app)
+    too_long_code = "A" * 21
+    too_long_name = "B" * 256
+    too_long_suffix = "." + "C" * 10
+
+    assert (
+        client.post("/api/v1/indexes", json={"code": too_long_code, "name": "Valid"}).status_code
+        == 422
+    )
+    assert (
+        client.post("/api/v1/indexes", json={"code": "OK", "name": too_long_name}).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/indexes",
+            json={"code": "OK", "name": "Valid", "yfinance_suffix": too_long_suffix},
+        ).status_code
+        == 422
+    )
+
+    assert client.patch("/api/v1/indexes/1", json={"code": too_long_code}).status_code == 422
+    assert client.patch("/api/v1/indexes/1", json={"name": too_long_name}).status_code == 422
+    assert (
+        client.patch("/api/v1/indexes/1", json={"yfinance_suffix": too_long_suffix}).status_code
+        == 422
+    )
+
+    assert (
+        client.post(
+            "/api/v1/sync/init-index", params={"code": too_long_code, "name": "Valid"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/sync/init-index", params={"code": "OK", "name": too_long_name}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/sync/init-index",
+            params={"code": "OK", "name": "Valid", "yfinance_suffix": too_long_suffix},
+        ).status_code
+        == 422
+    )
+
+
+def test_sync_completed_at_writes_aware_utc(
+    migrated_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, timedelta
+
+    from fastapi.testclient import TestClient
+
+    from app.models import Index, SyncJob
+    from app.routers import sync as sync_router
+
+    engine = create_engine(migrated_url)
+    try:
+        with Session(engine) as session:
+            idx = Index(code="UTCTEST", name="UTC Test Index", yfinance_suffix=".JK")
+            session.add(idx)
+            session.flush()
+            active_job = SyncJob(
+                sync_id="utc-stop-test",
+                index_id=idx.id,
+                status="in_progress",
+                total_tickers=1,
+                processed_tickers=0,
+                failed_tickers=0,
+            )
+            session.add(active_job)
+            session.commit()
+
+        def override_db():
+            with Session(engine) as session:
+                yield session
+
+        prev_override = app.dependency_overrides.get(get_db)
+        app.dependency_overrides[get_db] = override_db
+        try:
+            client = TestClient(app)
+
+            # 1) POST /sync/stop writes an aware UTC completed_at
+            resp = client.post("/api/v1/sync/stop", params={"sync_id": "utc-stop-test"})
+            assert resp.status_code == 200
+
+            with Session(engine) as session:
+                stopped = session.query(SyncJob).filter(SyncJob.sync_id == "utc-stop-test").one()
+                assert stopped.completed_at is not None
+                assert stopped.completed_at.tzinfo is not None
+                assert stopped.completed_at.utcoffset() == timedelta(0)
+                assert stopped.started_at is not None
+                assert stopped.completed_at.astimezone(UTC) >= stopped.started_at.astimezone(UTC)
+
+            # 2) POST /sync/start spawn failure writes an aware UTC completed_at
+            def fail_spawn(sync_id: str, start_date: str | None) -> None:
+                raise OSError("spawn failed")
+
+            monkeypatch.setattr(sync_router, "_spawn_sync_worker", fail_spawn)
+            resp_fail = client.post("/api/v1/sync/start", params={"index_code": "UTCTEST"})
+            assert resp_fail.status_code == 500
+
+            with Session(engine) as session:
+                failed = (
+                    session.query(SyncJob)
+                    .filter(SyncJob.sync_id != "utc-stop-test")
+                    .order_by(SyncJob.id.desc())
+                    .first()
+                )
+                assert failed is not None
+                assert failed.status == "failed"
+                assert failed.completed_at is not None
+                assert failed.completed_at.tzinfo is not None
+                assert failed.completed_at.utcoffset() == timedelta(0)
+        finally:
+            if prev_override is not None:
+                app.dependency_overrides[get_db] = prev_override
+            else:
+                app.dependency_overrides.pop(get_db, None)
+    finally:
+        engine.dispose()
