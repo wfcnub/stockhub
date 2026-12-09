@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -184,6 +186,12 @@ def get_divergence_screener(
         le=10,
         description="Maximum right bars for an aggressive pivot",
     ),
+    min_traded_value: Optional[float] = Query(
+        None,
+        ge=0,
+        le=1e18,
+        description="Minimum 20-day median daily traded value (close * volume)",
+    ),
     db: Session = Depends(get_db),
 ):
     config = _build_divergence_config(
@@ -198,6 +206,7 @@ def get_divergence_screener(
     results = detector.detect_recent_market_divergences(
         days=days,
         include_invalidated=include_invalidated,
+        min_traded_value=min_traded_value,
     )
 
     if limit:

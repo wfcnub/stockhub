@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.8)
+# StockHub API Contract (v1.2.9)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -596,6 +596,7 @@ Returns recent divergence signals across market.
 | confirmed_right_max | int | 4 | Confirmed max right bars (0-10) |
 | aggressive_right_min | int | 0 | Aggressive min right bars (0-10) |
 | aggressive_right_max | int | 1 | Aggressive max right bars (0-10) |
+| min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
 
 **Response:**
 ```json
@@ -718,6 +719,7 @@ Returns recent triangle signals across market.
 | pivot_left_window | int | 3 | Pivot-left bars (1-10) |
 | pivot_right_window | int | 1 | Pivot-right bars (0-10) |
 | breakout_relaxed | bool | false | If true, uses lower breakout buffer for higher breakout sensitivity |
+| min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
 
 **Response:**
 ```json
@@ -1021,6 +1023,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.2.9 | 2026-12-09 | Added optional `min_traded_value` query parameter (20-day median `close * volume`) to `GET /screener/divergences` and `GET /screener/triangles` (#128). |
 | 1.2.8 | 2026-12-09 | Input length validation (#54): `POST /indexes`, `PATCH /indexes/{index_id}`, and `POST /sync/init-index` now enforce `max_length` matching the DB columns (`code` <= 20, `name` <= 255, `yfinance_suffix` <= 10) and return `422` instead of `500` on over-length strings; `routers/sync.py` writes aware UTC `completed_at` timestamps. |
 | 1.2.7 | 2026-12-08 | No shape or behaviour change. Product decision (#72): confirmed divergences stay invalidated on the first low (`p1.low`), not `p2.low`; this closes the open question noted in 1.2.2. |
 | 1.2.6 | 2026-12-08 | Documentation catch-up for #85 (shipped in PR #96): `GET /prices/{symbol}/latest` `data.open`, `data.high`, `data.low` and `data.volume` are nullable (the OpenAPI schema already says so); `close` stays required. |

@@ -278,6 +278,12 @@ def get_triangle_screener(
         False,
         description="If true, uses a lower breakout buffer to increase breakout sensitivity",
     ),
+    min_traded_value: Optional[float] = Query(
+        None,
+        ge=0,
+        le=1e18,
+        description="Minimum 20-day median daily traded value (close * volume)",
+    ),
     db: Session = Depends(get_db),
 ):
     allowed_triangle_types = _parse_triangle_types_csv(triangle_types)
@@ -301,7 +307,11 @@ def get_triangle_screener(
         scoped_index_id = index_record.id
 
     detector = TriangleDetectorService(db, config=config)
-    results = detector.detect_recent_market_triangles(days=days, index_id=scoped_index_id)
+    results = detector.detect_recent_market_triangles(
+        days=days,
+        index_id=scoped_index_id,
+        min_traded_value=min_traded_value,
+    )
 
     filtered_results = [
         event
