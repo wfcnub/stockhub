@@ -44,8 +44,9 @@ import {
   formatInteger,
   formatPrice,
 } from '@/lib/format';
+import type { ChartViewMode } from '@/lib/urlParams';
 
-type ChartViewMode = 'default' | 'bullish_divergence' | 'triangle_patterns';
+export type { ChartViewMode };
 
 interface TickerChartProps {
   symbol: string;
@@ -54,6 +55,7 @@ interface TickerChartProps {
   triangles: TriangleEvent[];
   isLoading: boolean;
   error: string | null;
+  initialViewMode?: ChartViewMode;
   selectedRange: TimeRangeValue;
   selectedMA: number[];
   onRangeChange: (range: TimeRangeValue) => void;
@@ -67,6 +69,7 @@ export function TickerChart({
   triangles,
   isLoading,
   error,
+  initialViewMode = 'default',
   selectedRange,
   selectedMA,
   onRangeChange,
@@ -80,7 +83,7 @@ export function TickerChart({
   const showHistoricalDivergencesRef = useRef(false);
   const showEmergingRef = useRef(true);
   const { resolvedTheme } = useTheme();
-  const [viewMode, setViewMode] = useState<ChartViewMode>('default');
+  const [viewMode, setViewMode] = useState<ChartViewMode>(initialViewMode);
   const [showInvalidatedAggressive, setShowInvalidatedAggressive] = useState(false);
   const [showHistoricalDivergences, setShowHistoricalDivergences] = useState(false);
   const [showEmerging, setShowEmerging] = useState(true);
