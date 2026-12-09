@@ -1671,6 +1671,20 @@
         "title": "StatsResponse",
         "type": "object"
       },
+      "SyncIdleResponse": {
+        "properties": {
+          "status": {
+            "const": "idle",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SyncIdleResponse",
+        "type": "object"
+      },
       "SyncProgress": {
         "properties": {
           "current_ticker": {
@@ -4309,7 +4323,7 @@
     },
     "/api/v1/sync/progress": {
       "get": {
-        "description": "Poll sync job progress.\n\nReturns current status, processed count, and progress percentage.",
+        "description": "Poll sync job progress.\n\nReturns current status, processed count, and progress percentage, or\n``{\"status\": \"idle\"}`` when no sync_id is given and no sync job is active.",
         "operationId": "get_sync_progress_api_v1_sync_progress_get",
         "parameters": [
           {
@@ -4337,7 +4351,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SyncProgressResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SyncProgressResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SyncIdleResponse"
+                    }
+                  ],
+                  "title": "Response Get Sync Progress Api V1 Sync Progress Get"
                 }
               }
             },

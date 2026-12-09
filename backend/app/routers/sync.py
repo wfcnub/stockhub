@@ -15,6 +15,7 @@ from app.schemas.sync import (
     DiscoverResponse,
     InitIndexResponse,
     MigrateMacdResponse,
+    SyncIdleResponse,
     SyncProgressResponse,
     SyncStartResponse,
     SyncStatusResponse,
@@ -118,7 +119,11 @@ def start_sync(
     }
 
 
-@router.get("/progress", response_model=SyncProgressResponse, responses=errors(404))
+@router.get(
+    "/progress",
+    response_model=SyncProgressResponse | SyncIdleResponse,
+    responses=errors(404),
+)
 def get_sync_progress(
     sync_id: Optional[str] = Query(
         None,
@@ -130,13 +135,15 @@ def get_sync_progress(
     """
     Poll sync job progress.
 
-    Returns current status, processed count, and progress percentage.
+    Returns current status, processed count, and progress percentage, or
+    ``{"status": "idle"}`` when no sync_id is given and no sync job is active.
     """
     sync_job = _resolve_sync_job(db, sync_id)
 
     if not sync_job:
-        detail = "Sync job not found" if sync_id else "No active sync job found"
-        raise HTTPException(status_code=404, detail=detail)
+        if sync_id is not None:
+            raise HTTPException(status_code=404, detail="Sync job not found")
+        return {"status": "idle"}
 
     # Keep API status aligned with contract while supporting legacy DB values.
     api_status = "in_progress" if sync_job.status == "running" else sync_job.status

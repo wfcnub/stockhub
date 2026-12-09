@@ -560,3 +560,39 @@ def test_run_job_aborts_if_recovery_failed_job_before_lock_acquired(
     assert out.status == "failed"
     assert job(factory, sync_id).status == "failed"
     assert count(factory, DailyPrice) == 0
+
+
+def test_sync_progress_returns_idle_when_no_active_job(factory) -> None:
+    """GET /sync/progress without sync_id returns 200 {"status": "idle"} when idle (#126)."""
+    from app.main import app
+
+    def override_db():
+        with factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+
+        idle = client.get("/api/v1/sync/progress")
+        assert idle.status_code == 200
+        assert idle.json() == {"status": "idle"}
+
+        missing = client.get("/api/v1/sync/progress", params={"sync_id": "nonexistent"})
+        assert missing.status_code == 404
+        assert missing.json()["detail"] == "Sync job not found"
+
+        with factory() as s:
+            idx = s.scalar(select(Index).where(Index.code == "JCI"))
+            assert idx is not None
+            active = runner.create_job(s, idx)
+            active_id = active.sync_id
+
+        running = client.get("/api/v1/sync/progress")
+        assert running.status_code == 200
+        body = running.json()
+        assert body["sync_id"] == active_id
+        assert body["status"] == "pending"
+        assert "progress" in body
+    finally:
+        app.dependency_overrides.clear()
