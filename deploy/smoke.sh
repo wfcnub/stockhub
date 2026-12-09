@@ -15,7 +15,7 @@ FRONTEND_URL="http://127.0.0.1:3000"
 # Also read by deploy/sync.sh, which calls compose without -p; beats the name: in the compose file
 export COMPOSE_PROJECT_NAME=stockhub-smoke
 export STOCKHUB_LOCK_FILE="$WORK/state/heavy-job.lock"
-SMOKE_CHECK_SIGNAL_API="${SMOKE_CHECK_SIGNAL_API:-0}"
+SMOKE_CHECK_SIGNAL_API="${SMOKE_CHECK_SIGNAL_API:-1}"
 
 # A new password per run, never stored outside the temp dir (mode 600)
 umask 077
@@ -119,11 +119,14 @@ step "backfill-signals.sh (guarded one-shot backfill and rebuild-stats)"
 STOCKHUB_DIR="$WORK" bash "$ROOT/deploy/backfill-signals.sh"
 STOCKHUB_DIR="$WORK" BACKFILL_COMMAND=rebuild-stats bash "$ROOT/deploy/backfill-signals.sh"
 
-# Signal API routes (#133; flip default to 1 once #133 merges)
+# Signal API routes (#133; enabled by default now that #133 is in master)
 if [[ "$SMOKE_CHECK_SIGNAL_API" == "1" ]]; then
   step "read-only signal endpoints (/detectors and /signals/summary)"
-  curl -sS --fail "$FRONTEND_URL/api/v1/detectors" >/dev/null
-  curl -sS --fail "$FRONTEND_URL/api/v1/signals/summary?detector_id=divergence" >/dev/null
+  detectors_body="$(curl -sS --fail "$FRONTEND_URL/api/v1/detectors")"
+  grep -q '"divergence"' <<<"$detectors_body"
+  grep -q '"triangle"' <<<"$detectors_body"
+  summary_body="$(curl -sS --fail "$FRONTEND_URL/api/v1/signals/summary?detector_id=divergence")"
+  grep -q '"divergence"' <<<"$summary_body"
 fi
 
 step "backup.sh (custom format -Fc) and restore-test.sh (.dump)"
