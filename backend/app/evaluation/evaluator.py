@@ -4,6 +4,10 @@ Extracts signals walk-forward (expanding prefix for divergences, rolling window
 for triangles) so every signal is evaluated from the first bar it becomes
 visible (`signal_timestamp`, the confirming bar — never `p2`) without
 look-ahead bias or post-hoc survivorship bias.
+
+Confidence intervals use cluster bootstrap by both ticker and calendar week
+(ISO year-week) to account for within-ticker horizon overlap and cross-sectional
+market-regime clustering, using O(B * C) sufficient statistics per cluster.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ from app.services.triangle_detector import (
 DEFAULT_HORIZONS: tuple[int, ...] = (5, 10, 20)
 DEFAULT_SEED: int = 42
 DEFAULT_BOOTSTRAP_SAMPLES: int = 1000
+DEFAULT_COST_BPS: float = 0.0
 
 _NO_DB = cast(Session, None)
 
@@ -73,23 +78,33 @@ class SignalRecord:
 
 @dataclass(frozen=True)
 class HorizonStats:
-    """Forward return, hit rate, baseline comparison, and invalidation stats at one horizon."""
+    """Forward return, hit rate, baseline comparison, cluster CIs, and invalidation stats."""
 
     horizon: int
     n: int
+    n_ticker_clusters: int
+    n_week_clusters: int
     mean_return: float | None
     median_return: float | None
     mean_return_ci: tuple[float, float] | None
+    mean_return_ci_ticker: tuple[float, float] | None
+    mean_return_ci_week: tuple[float, float] | None
     hit_rate: float | None
     hit_rate_ci: tuple[float, float] | None
+    hit_rate_ci_ticker: tuple[float, float] | None
+    hit_rate_ci_week: tuple[float, float] | None
     mean_mfe: float | None
     mean_mae: float | None
     baseline_mean_return: float | None
     baseline_hit_rate: float | None
     excess_mean_return: float | None
     excess_mean_return_ci: tuple[float, float] | None
+    excess_mean_return_ci_ticker: tuple[float, float] | None
+    excess_mean_return_ci_week: tuple[float, float] | None
     excess_hit_rate: float | None
     excess_hit_rate_ci: tuple[float, float] | None
+    excess_hit_rate_ci_ticker: tuple[float, float] | None
+    excess_hit_rate_ci_week: tuple[float, float] | None
     invalidation_rate: float | None
     surviving_n: int
     surviving_mean_return: float | None
@@ -111,6 +126,33 @@ class GroupReport:
 
 
 @dataclass(frozen=True)
+class SurvivorshipDelta:
+    """Active-only vs all-tickers (including inactive) delta for one group and horizon."""
+
+    group: str
+    horizon: int
+    active_n: int
+    all_n: int
+    active_mean_return: float | None
+    all_mean_return: float | None
+    signal_return_delta: float | None
+    active_baseline_return: float | None
+    all_baseline_return: float | None
+    baseline_return_delta: float | None
+
+
+@dataclass(frozen=True)
+class SurvivorshipSummary:
+    """Summary of inactive/delisted tickers and their impact on signal/baseline returns."""
+
+    active_tickers_with_bars: int
+    inactive_tickers_with_bars: int
+    inactive_tickers_without_bars: int
+    note: str
+    deltas: tuple[SurvivorshipDelta, ...]
+
+
+@dataclass(frozen=True)
 class EvaluationReport:
     """Complete read-only signal evaluation report."""
 
@@ -123,8 +165,11 @@ class EvaluationReport:
     horizons: tuple[int, ...]
     seed: int
     bootstrap_samples: int
+    cost_bps: float
     total_signals: int
     groups: tuple[GroupReport, ...]
+    dedup_groups: tuple[GroupReport, ...]
+    survivorship: SurvivorshipSummary | None
     notes: tuple[str, ...]
 
     def to_dict(self) -> dict[str, object]:
@@ -293,9 +338,27 @@ def extract_triangle_breakouts(
     return signals
 
 
+def deduplicate_within_horizon(
+    signals: Sequence[SignalRecord],
+    horizon: int,
+) -> list[SignalRecord]:
+    """Keep the first signal per ticker and drop subsequent ones within `horizon` bars."""
+    ordered = sorted(signals, key=lambda s: (s.symbol, s.signal_index, s.signal_timestamp))
+    kept: list[SignalRecord] = []
+    last_idx_by_symbol: dict[str, int] = {}
+    for sig in ordered:
+        prev = last_idx_by_symbol.get(sig.symbol)
+        if prev is not None and sig.signal_index < prev + horizon:
+            continue
+        kept.append(sig)
+        last_idx_by_symbol[sig.symbol] = sig.signal_index
+    return kept
+
+
 @dataclass(frozen=True)
 class _SignalOutcome:
     symbol: str
+    week_key: tuple[int, int]
     direction: str
     directional_return: float
     mfe: float
@@ -303,10 +366,19 @@ class _SignalOutcome:
     invalidated: bool
 
 
+@dataclass(frozen=True)
+class _BaselineStats:
+    bullish_mean: float
+    bullish_hit: float
+    bearish_mean: float
+    bearish_hit: float
+
+
 def _measure_outcome(
     signal: SignalRecord,
     bars: Sequence[EvalBar],
     horizon: int,
+    cost_frac: float = 0.0,
 ) -> _SignalOutcome | None:
     idx = signal.signal_index
     if idx < 0 or idx + horizon >= len(bars):
@@ -318,20 +390,22 @@ def _measure_outcome(
     exit_close = bars[idx + horizon].close
     future = bars[idx + 1 : idx + horizon + 1]
     inv = signal.invalidation_level
+    iso = signal.signal_date.isocalendar()
 
     if signal.direction == BREAKOUT_DIRECTION_BEARISH:
-        ret = (entry - exit_close) / entry
+        ret = ((entry - exit_close) / entry) - cost_frac
         mfe = max((entry - b.low) / entry for b in future)
         mae = min((entry - b.high) / entry for b in future)
         invalidated = inv is not None and any(b.high > inv for b in future)
     else:
-        ret = (exit_close - entry) / entry
+        ret = ((exit_close - entry) / entry) - cost_frac
         mfe = max((b.high - entry) / entry for b in future)
         mae = min((b.low - entry) / entry for b in future)
         invalidated = inv is not None and any(b.low < inv for b in future)
 
     return _SignalOutcome(
         symbol=signal.symbol,
+        week_key=(int(iso.year), int(iso.week)),
         direction=signal.direction,
         directional_return=ret,
         mfe=mfe,
@@ -340,27 +414,34 @@ def _measure_outcome(
     )
 
 
-def _precompute_baseline_pools(
+def _precompute_baseline_stats(
     bars_by_symbol: Mapping[str, Sequence[EvalBar]],
     horizons: Sequence[int],
-) -> dict[tuple[str, int], np.ndarray]:
-    """Precompute long (bullish) forward returns for every valid bar of each ticker."""
-    pools: dict[tuple[str, int], np.ndarray] = {}
+    cost_frac: float = 0.0,
+) -> dict[tuple[str, int], _BaselineStats]:
+    """Precompute exact ticker-matched random-date baseline mean return and hit rate."""
+    stats: dict[tuple[str, int], _BaselineStats] = {}
     for symbol, bars in bars_by_symbol.items():
         closes = np.array([b.close for b in bars], dtype=np.float64)
         n_bars = len(closes)
         for h in horizons:
             if n_bars <= h:
-                pools[(symbol, h)] = np.empty(0, dtype=np.float64)
                 continue
             entry = closes[:-h]
             exit_ = closes[h:]
             valid = entry > 0.0
             if not np.any(valid):
-                pools[(symbol, h)] = np.empty(0, dtype=np.float64)
-            else:
-                pools[(symbol, h)] = (exit_[valid] - entry[valid]) / entry[valid]
-    return pools
+                continue
+            raw_bull = (exit_[valid] - entry[valid]) / entry[valid]
+            net_bull = raw_bull - cost_frac
+            net_bear = (-raw_bull) - cost_frac
+            stats[(symbol, h)] = _BaselineStats(
+                bullish_mean=float(np.mean(net_bull)),
+                bullish_hit=float(np.mean(net_bull > 0.0)),
+                bearish_mean=float(np.mean(net_bear)),
+                bearish_hit=float(np.mean(net_bear > 0.0)),
+            )
+    return stats
 
 
 def _percentile_ci(samples: np.ndarray) -> tuple[float, float]:
@@ -368,20 +449,106 @@ def _percentile_ci(samples: np.ndarray) -> tuple[float, float]:
     return (float(lo), float(hi))
 
 
+def _union_ci(
+    ci_a: tuple[float, float] | None,
+    ci_b: tuple[float, float] | None,
+) -> tuple[float, float] | None:
+    if ci_a is None:
+        return ci_b
+    if ci_b is None:
+        return ci_a
+    return (min(ci_a[0], ci_b[0]), max(ci_a[1], ci_b[1]))
+
+
+def _cluster_bootstrap(
+    *,
+    cluster_keys: Sequence[object],
+    sig_rets: np.ndarray,
+    sig_hits: np.ndarray,
+    base_rets: np.ndarray | None,
+    base_hits: np.ndarray | None,
+    n_bootstrap: int,
+    rng: np.random.Generator,
+) -> tuple[
+    int,
+    tuple[float, float],
+    tuple[float, float],
+    tuple[float, float] | None,
+    tuple[float, float] | None,
+]:
+    """O(B * C) cluster bootstrap over per-cluster sufficient statistics."""
+    key_to_idx: dict[object, int] = {}
+    cluster_ids = np.empty(len(cluster_keys), dtype=np.int64)
+    for i, key in enumerate(cluster_keys):
+        cid = key_to_idx.get(key)
+        if cid is None:
+            cid = len(key_to_idx)
+            key_to_idx[key] = cid
+        cluster_ids[i] = cid
+
+    n_clusters = len(key_to_idx)
+    counts = np.bincount(cluster_ids, minlength=n_clusters).astype(np.float64)
+    sum_sig_ret = np.bincount(cluster_ids, weights=sig_rets, minlength=n_clusters)
+    sum_sig_hit = np.bincount(cluster_ids, weights=sig_hits, minlength=n_clusters)
+
+    has_base = base_rets is not None and base_hits is not None
+    if has_base:
+        assert base_rets is not None and base_hits is not None
+        sum_exc_ret = np.bincount(cluster_ids, weights=sig_rets - base_rets, minlength=n_clusters)
+        sum_exc_hit = np.bincount(cluster_ids, weights=sig_hits - base_hits, minlength=n_clusters)
+
+    if n_clusters == 1:
+        total_w = float(counts[0])
+        m_ret = float(sum_sig_ret[0] / total_w)
+        m_hit = float(sum_sig_hit[0] / total_w)
+        if has_base:
+            m_exc_ret = float(sum_exc_ret[0] / total_w)
+            m_exc_hit = float(sum_exc_hit[0] / total_w)
+            return (
+                1,
+                (m_ret, m_ret),
+                (m_hit, m_hit),
+                (m_exc_ret, m_exc_ret),
+                (m_exc_hit, m_exc_hit),
+            )
+        return (1, (m_ret, m_ret), (m_hit, m_hit), None, None)
+
+    draw = rng.integers(0, n_clusters, size=(n_bootstrap, n_clusters))
+    denom = counts[draw].sum(axis=1)
+    boot_ret = sum_sig_ret[draw].sum(axis=1) / denom
+    boot_hit = sum_sig_hit[draw].sum(axis=1) / denom
+
+    ret_ci = _percentile_ci(boot_ret)
+    hit_ci = _percentile_ci(boot_hit)
+
+    if has_base:
+        boot_exc_ret = sum_exc_ret[draw].sum(axis=1) / denom
+        boot_exc_hit = sum_exc_hit[draw].sum(axis=1) / denom
+        return (
+            n_clusters,
+            ret_ci,
+            hit_ci,
+            _percentile_ci(boot_exc_ret),
+            _percentile_ci(boot_exc_hit),
+        )
+    return (n_clusters, ret_ci, hit_ci, None, None)
+
+
 def _compute_horizon_stats(
     signals: Sequence[SignalRecord],
     bars_by_symbol: Mapping[str, Sequence[EvalBar]],
-    baseline_pools: Mapping[tuple[str, int], np.ndarray],
+    baseline_stats: Mapping[tuple[str, int], _BaselineStats],
     horizon: int,
     n_bootstrap: int,
     rng: np.random.Generator,
+    cost_frac: float = 0.0,
 ) -> HorizonStats:
     outcomes: list[_SignalOutcome] = []
     for sig in signals:
         bars = bars_by_symbol.get(sig.symbol)
         if bars is None:
             continue
-        outcome = _measure_outcome(sig, bars, horizon)
+        outcome = _measure_outcome(sig, bars, horizon, cost_frac=cost_frac)
         if outcome is not None:
             outcomes.append(outcome)
 
@@ -390,19 +557,29 @@ def _compute_horizon_stats(
         return HorizonStats(
             horizon=horizon,
             n=0,
+            n_ticker_clusters=0,
+            n_week_clusters=0,
             mean_return=None,
             median_return=None,
             mean_return_ci=None,
+            mean_return_ci_ticker=None,
+            mean_return_ci_week=None,
             hit_rate=None,
             hit_rate_ci=None,
+            hit_rate_ci_ticker=None,
+            hit_rate_ci_week=None,
             mean_mfe=None,
             mean_mae=None,
             baseline_mean_return=None,
             baseline_hit_rate=None,
             excess_mean_return=None,
             excess_mean_return_ci=None,
+            excess_mean_return_ci_ticker=None,
+            excess_mean_return_ci_week=None,
             excess_hit_rate=None,
             excess_hit_rate_ci=None,
+            excess_hit_rate_ci_ticker=None,
+            excess_hit_rate_ci_week=None,
             invalidation_rate=None,
             surviving_n=0,
             surviving_mean_return=None,
@@ -423,43 +600,65 @@ def _compute_horizon_stats(
     mean_mfe = float(np.mean(mfes))
     mean_mae = float(np.mean(maes))
 
-    # Bootstrap CIs for signal return & hit rate
-    boot_indices = rng.integers(0, n, size=(n_bootstrap, n))
-    boot_sig_mean = rets[boot_indices].mean(axis=1)
-    boot_sig_hit = hits[boot_indices].mean(axis=1)
-    mean_return_ci = _percentile_ci(boot_sig_mean)
-    hit_rate_ci = _percentile_ci(boot_sig_hit)
-
-    # Ticker-matched, direction-matched random-date baseline draws
-    base_matrix = np.empty((n_bootstrap, n), dtype=np.float64)
+    # Exact ticker-matched, direction-matched random-date baseline expectation per signal
+    base_rets_list: list[float] = []
+    base_hits_list: list[float] = []
     has_baseline = True
-    for col, outcome in enumerate(outcomes):
-        pool = baseline_pools.get((outcome.symbol, horizon))
-        if pool is None or len(pool) == 0:
+    for o in outcomes:
+        bstat = baseline_stats.get((o.symbol, horizon))
+        if bstat is None:
             has_baseline = False
             break
-        draw_idx = rng.integers(0, len(pool), size=n_bootstrap)
-        drawn = pool[draw_idx]
-        if outcome.direction == BREAKOUT_DIRECTION_BEARISH:
-            drawn = -drawn
-        base_matrix[:, col] = drawn
+        if o.direction == BREAKOUT_DIRECTION_BEARISH:
+            base_rets_list.append(bstat.bearish_mean)
+            base_hits_list.append(bstat.bearish_hit)
+        else:
+            base_rets_list.append(bstat.bullish_mean)
+            base_hits_list.append(bstat.bullish_hit)
 
-    if has_baseline:
-        boot_base_mean = base_matrix.mean(axis=1)
-        boot_base_hit = (base_matrix > 0.0).mean(axis=1)
-        baseline_mean_return = float(np.mean(boot_base_mean))
-        baseline_hit_rate = float(np.mean(boot_base_hit))
-        excess_mean_return = mean_return - baseline_mean_return
-        excess_hit_rate = hit_rate - baseline_hit_rate
-        excess_mean_return_ci = _percentile_ci(boot_sig_mean - boot_base_mean)
-        excess_hit_rate_ci = _percentile_ci(boot_sig_hit - boot_base_hit)
+    base_rets = np.array(base_rets_list, dtype=np.float64) if has_baseline else None
+    base_hits = np.array(base_hits_list, dtype=np.float64) if has_baseline else None
+
+    if has_baseline and base_rets is not None and base_hits is not None:
+        base_mean = float(np.mean(base_rets))
+        base_hit = float(np.mean(base_hits))
+        baseline_mean_return: float | None = base_mean
+        baseline_hit_rate: float | None = base_hit
+        excess_mean_return: float | None = mean_return - base_mean
+        excess_hit_rate: float | None = hit_rate - base_hit
     else:
         baseline_mean_return = None
         baseline_hit_rate = None
         excess_mean_return = None
         excess_hit_rate = None
-        excess_mean_return_ci = None
-        excess_hit_rate_ci = None
+
+    # 1) Ticker-cluster bootstrap (controls for within-ticker overlap & serial correlation)
+    n_ticker_clusters, ret_ci_t, hit_ci_t, exc_ret_ci_t, exc_hit_ci_t = _cluster_bootstrap(
+        cluster_keys=[o.symbol for o in outcomes],
+        sig_rets=rets,
+        sig_hits=hits,
+        base_rets=base_rets,
+        base_hits=base_hits,
+        n_bootstrap=n_bootstrap,
+        rng=rng,
+    )
+
+    # 2) Calendar-week-cluster bootstrap (controls for cross-sectional market-regime clustering)
+    n_week_clusters, ret_ci_w, hit_ci_w, exc_ret_ci_w, exc_hit_ci_w = _cluster_bootstrap(
+        cluster_keys=[o.week_key for o in outcomes],
+        sig_rets=rets,
+        sig_hits=hits,
+        base_rets=base_rets,
+        base_hits=base_hits,
+        n_bootstrap=n_bootstrap,
+        rng=rng,
+    )
+
+    # Conservative envelope (wider of ticker-cluster and week-cluster CIs)
+    mean_return_ci = _union_ci(ret_ci_t, ret_ci_w)
+    hit_rate_ci = _union_ci(hit_ci_t, hit_ci_w)
+    excess_mean_return_ci = _union_ci(exc_ret_ci_t, exc_ret_ci_w)
+    excess_hit_rate_ci = _union_ci(exc_hit_ci_t, exc_hit_ci_w)
 
     # Invalidation split (diagnostic — conditions on future price path within 1..h)
     surviving = [o for o in outcomes if not o.invalidated]
@@ -489,19 +688,29 @@ def _compute_horizon_stats(
     return HorizonStats(
         horizon=horizon,
         n=n,
+        n_ticker_clusters=n_ticker_clusters,
+        n_week_clusters=n_week_clusters,
         mean_return=mean_return,
         median_return=median_return,
         mean_return_ci=mean_return_ci,
+        mean_return_ci_ticker=ret_ci_t,
+        mean_return_ci_week=ret_ci_w,
         hit_rate=hit_rate,
         hit_rate_ci=hit_rate_ci,
+        hit_rate_ci_ticker=hit_ci_t,
+        hit_rate_ci_week=hit_ci_w,
         mean_mfe=mean_mfe,
         mean_mae=mean_mae,
         baseline_mean_return=baseline_mean_return,
         baseline_hit_rate=baseline_hit_rate,
         excess_mean_return=excess_mean_return,
         excess_mean_return_ci=excess_mean_return_ci,
+        excess_mean_return_ci_ticker=exc_ret_ci_t,
+        excess_mean_return_ci_week=exc_ret_ci_w,
         excess_hit_rate=excess_hit_rate,
         excess_hit_rate_ci=excess_hit_rate_ci,
+        excess_hit_rate_ci_ticker=exc_hit_ci_t,
+        excess_hit_rate_ci_week=exc_hit_ci_w,
         invalidation_rate=invalidation_rate,
         surviving_n=surviving_n,
         surviving_mean_return=surviving_mean_return,
@@ -512,44 +721,9 @@ def _compute_horizon_stats(
     )
 
 
-def evaluate_signals(
-    bars_by_symbol: Mapping[str, Sequence[EvalBar]],
-    *,
-    horizons: Sequence[int] = DEFAULT_HORIZONS,
-    seed: int = DEFAULT_SEED,
-    bootstrap_samples: int = DEFAULT_BOOTSTRAP_SAMPLES,
-    data_source: str = "database",
-    is_synthetic: bool = False,
-    divergence_config: DivergenceConfig | None = None,
-    triangle_config: TriangleConfig | None = None,
-) -> EvaluationReport:
-    """Run full read-only signal evaluation across all provided tickers."""
-    if not horizons or any(h <= 0 for h in horizons):
-        raise ValueError("horizons must contain positive integers")
-    if bootstrap_samples < 10:
-        raise ValueError("bootstrap_samples must be at least 10")
-
-    sorted_horizons = tuple(sorted(set(int(h) for h in horizons)))
-    rng = np.random.default_rng(seed)
-
-    all_signals: list[SignalRecord] = []
-    all_dates: list[date] = []
-    total_bars = 0
-
-    for symbol in sorted(bars_by_symbol):
-        bars = bars_by_symbol[symbol]
-        if not bars:
-            continue
-        total_bars += len(bars)
-        all_dates.append(bars[0].date)
-        all_dates.append(bars[-1].date)
-
-        all_signals.extend(extract_divergence_signals(symbol, bars, config=divergence_config))
-        all_signals.extend(extract_triangle_breakouts(symbol, bars, config=triangle_config))
-
-    baseline_pools = _precompute_baseline_pools(bars_by_symbol, sorted_horizons)
-
-    # Group signals in a stable, readable order
+def _group_signals(
+    all_signals: Sequence[SignalRecord],
+) -> tuple[list[str], dict[str, list[SignalRecord]]]:
     grouped: dict[str, list[SignalRecord]] = defaultdict(list)
     for sig in all_signals:
         if sig.family == "divergence":
@@ -579,16 +753,32 @@ def evaluate_signals(
         if key not in ordered_keys:
             ordered_keys.append(key)
 
+    return ordered_keys, grouped
+
+
+def _build_group_reports(
+    ordered_keys: Sequence[str],
+    grouped: Mapping[str, Sequence[SignalRecord]],
+    bars_by_symbol: Mapping[str, Sequence[EvalBar]],
+    baseline_stats: Mapping[tuple[str, int], _BaselineStats],
+    sorted_horizons: Sequence[int],
+    n_bootstrap: int,
+    rng: np.random.Generator,
+    *,
+    cost_frac: float,
+    deduplicate: bool,
+) -> tuple[GroupReport, ...]:
+    required_keys = {
+        f"divergence:{STRATEGY_CONFIRMED}",
+        f"divergence:{STRATEGY_AGGRESSIVE}",
+        f"divergence:{STRATEGY_EMERGING}",
+        "triangle:BREAKOUT_BULLISH",
+        "triangle:BREAKOUT_BEARISH",
+    }
     group_reports: list[GroupReport] = []
     for key in ordered_keys:
-        sigs = grouped.get(key, [])
-        if not sigs and key not in (
-            f"divergence:{STRATEGY_CONFIRMED}",
-            f"divergence:{STRATEGY_AGGRESSIVE}",
-            f"divergence:{STRATEGY_EMERGING}",
-            "triangle:BREAKOUT_BULLISH",
-            "triangle:BREAKOUT_BEARISH",
-        ):
+        sigs = grouped.get(key, ())
+        if not sigs and key not in required_keys:
             continue
         family = "divergence" if key.startswith("divergence:") else "triangle"
         if "BEARISH" in key:
@@ -600,12 +790,13 @@ def evaluate_signals(
 
         h_stats = tuple(
             _compute_horizon_stats(
-                signals=sigs,
+                signals=deduplicate_within_horizon(sigs, h) if deduplicate else sigs,
                 bars_by_symbol=bars_by_symbol,
-                baseline_pools=baseline_pools,
+                baseline_stats=baseline_stats,
                 horizon=h,
-                n_bootstrap=bootstrap_samples,
+                n_bootstrap=n_bootstrap,
                 rng=rng,
+                cost_frac=cost_frac,
             )
             for h in sorted_horizons
         )
@@ -618,9 +809,220 @@ def evaluate_signals(
                 horizons=h_stats,
             )
         )
+    return tuple(group_reports)
+
+
+def _compute_survivorship_summary(
+    *,
+    all_signals: Sequence[SignalRecord],
+    bars_by_symbol: Mapping[str, Sequence[EvalBar]],
+    baseline_stats: Mapping[tuple[str, int], _BaselineStats],
+    sorted_horizons: Sequence[int],
+    active_symbols: set[str],
+    inactive_without_bars: int,
+    cost_frac: float,
+) -> SurvivorshipSummary:
+    active_with_bars = sum(1 for s in bars_by_symbol if s in active_symbols)
+    inactive_with_bars = len(bars_by_symbol) - active_with_bars
+
+    if inactive_with_bars == 0:
+        note = (
+            f"0 inactive tickers have stored price bars ({inactive_without_bars} inactive "
+            "tickers have no price history in the DB). Active-only and --include-inactive "
+            "results are therefore identical; pre-sync delisting survivorship bias cannot "
+            "be quantified from the current database."
+        )
+        return SurvivorshipSummary(
+            active_tickers_with_bars=active_with_bars,
+            inactive_tickers_with_bars=0,
+            inactive_tickers_without_bars=inactive_without_bars,
+            note=note,
+            deltas=(),
+        )
+
+    headline_groups = (
+        "divergence:ALL",
+        f"divergence:{STRATEGY_CONFIRMED}",
+        "triangle:BREAKOUT_BULLISH",
+        "triangle:BREAKOUT_BEARISH",
+    )
+    _, grouped_all = _group_signals(all_signals)
+    _, grouped_active = _group_signals([s for s in all_signals if s.symbol in active_symbols])
+
+    deltas: list[SurvivorshipDelta] = []
+    for grp in headline_groups:
+        sigs_all = grouped_all.get(grp, [])
+        sigs_act = grouped_active.get(grp, [])
+        if not sigs_all and not sigs_act:
+            continue
+        for h in sorted_horizons:
+            out_all = [
+                o
+                for s in sigs_all
+                if (o := _measure_outcome(s, bars_by_symbol[s.symbol], h, cost_frac=cost_frac))
+                is not None
+            ]
+            out_act = [
+                o
+                for s in sigs_act
+                if (o := _measure_outcome(s, bars_by_symbol[s.symbol], h, cost_frac=cost_frac))
+                is not None
+            ]
+            mean_all = float(np.mean([o.directional_return for o in out_all])) if out_all else None
+            mean_act = float(np.mean([o.directional_return for o in out_act])) if out_act else None
+            sig_delta = (
+                (mean_all - mean_act) if (mean_all is not None and mean_act is not None) else None
+            )
+
+            def _mean_base(outs: list[_SignalOutcome], horizon: int) -> float | None:
+                vals: list[float] = []
+                for o in outs:
+                    bs = baseline_stats.get((o.symbol, horizon))
+                    if bs is None:
+                        continue
+                    vals.append(
+                        bs.bearish_mean
+                        if o.direction == BREAKOUT_DIRECTION_BEARISH
+                        else bs.bullish_mean
+                    )
+                return float(np.mean(vals)) if vals else None
+
+            base_all = _mean_base(out_all, h)
+            base_act = _mean_base(out_act, h)
+            base_delta = (
+                (base_all - base_act) if (base_all is not None and base_act is not None) else None
+            )
+
+            deltas.append(
+                SurvivorshipDelta(
+                    group=grp,
+                    horizon=h,
+                    active_n=len(out_act),
+                    all_n=len(out_all),
+                    active_mean_return=mean_act,
+                    all_mean_return=mean_all,
+                    signal_return_delta=sig_delta,
+                    active_baseline_return=base_act,
+                    all_baseline_return=base_all,
+                    baseline_return_delta=base_delta,
+                )
+            )
+
+    note = (
+        f"Compared {active_with_bars} active tickers vs {len(bars_by_symbol)} total tickers "
+        f"({inactive_with_bars} inactive with price bars, {inactive_without_bars} inactive "
+        "without price bars). Delta = (all tickers) - (active only)."
+    )
+    return SurvivorshipSummary(
+        active_tickers_with_bars=active_with_bars,
+        inactive_tickers_with_bars=inactive_with_bars,
+        inactive_tickers_without_bars=inactive_without_bars,
+        note=note,
+        deltas=tuple(deltas),
+    )
+
+
+def evaluate_signals(
+    bars_by_symbol: Mapping[str, Sequence[EvalBar]],
+    *,
+    horizons: Sequence[int] = DEFAULT_HORIZONS,
+    seed: int = DEFAULT_SEED,
+    bootstrap_samples: int = DEFAULT_BOOTSTRAP_SAMPLES,
+    cost_bps: float = DEFAULT_COST_BPS,
+    data_source: str = "database",
+    is_synthetic: bool = False,
+    divergence_config: DivergenceConfig | None = None,
+    triangle_config: TriangleConfig | None = None,
+    active_symbols: set[str] | None = None,
+    inactive_without_bars: int = 0,
+) -> EvaluationReport:
+    """Run full read-only signal evaluation across all provided tickers."""
+    if not horizons or any(h <= 0 for h in horizons):
+        raise ValueError("horizons must contain positive integers")
+    if bootstrap_samples < 10:
+        raise ValueError("bootstrap_samples must be at least 10")
+    if cost_bps < 0.0:
+        raise ValueError("cost_bps must be non-negative")
+
+    sorted_horizons = tuple(sorted(set(int(h) for h in horizons)))
+    cost_frac = float(cost_bps) / 10_000.0
+    rng = np.random.default_rng(seed)
+
+    all_signals: list[SignalRecord] = []
+    all_dates: list[date] = []
+    total_bars = 0
+
+    for symbol in sorted(bars_by_symbol):
+        bars = bars_by_symbol[symbol]
+        if not bars:
+            continue
+        total_bars += len(bars)
+        all_dates.append(bars[0].date)
+        all_dates.append(bars[-1].date)
+
+        all_signals.extend(extract_divergence_signals(symbol, bars, config=divergence_config))
+        all_signals.extend(extract_triangle_breakouts(symbol, bars, config=triangle_config))
+
+    baseline_stats = _precompute_baseline_stats(
+        bars_by_symbol, sorted_horizons, cost_frac=cost_frac
+    )
+    ordered_keys, grouped = _group_signals(all_signals)
+
+    groups = _build_group_reports(
+        ordered_keys,
+        grouped,
+        bars_by_symbol,
+        baseline_stats,
+        sorted_horizons,
+        bootstrap_samples,
+        rng,
+        cost_frac=cost_frac,
+        deduplicate=False,
+    )
+    dedup_groups = _build_group_reports(
+        ordered_keys,
+        grouped,
+        bars_by_symbol,
+        baseline_stats,
+        sorted_horizons,
+        bootstrap_samples,
+        rng,
+        cost_frac=cost_frac,
+        deduplicate=True,
+    )
+
+    survivorship = (
+        _compute_survivorship_summary(
+            all_signals=all_signals,
+            bars_by_symbol=bars_by_symbol,
+            baseline_stats=baseline_stats,
+            sorted_horizons=sorted_horizons,
+            active_symbols=active_symbols,
+            inactive_without_bars=inactive_without_bars,
+            cost_frac=cost_frac,
+        )
+        if active_symbols is not None
+        else None
+    )
 
     notes = (
         "All returns are measured from the confirming bar (signal_timestamp), not p2.",
+        (
+            "95% CIs use cluster bootstrap by ticker (within-ticker overlap) and by ISO calendar "
+            "week (cross-sectional market-regime clustering); `mean_return_ci` / "
+            "`excess_mean_return_ci` in JSON take the conservative union of both."
+        ),
+        (
+            f"Round-trip transaction cost applied to both signal and random-date baseline "
+            f"returns: {cost_bps:.1f} bps ({cost_frac * 100.0:.2f}% per trade). Note: "
+            "subtracting the same round-trip cost from both leaves mean excess unchanged while "
+            "reducing net returns and hit rates; active-vs-buy-and-hold excess is "
+            f"excess - {cost_frac * 100.0:.2f}%."
+        ),
+        (
+            "Per-ticker horizon deduplication keeps the first signal on a ticker and drops "
+            "subsequent signals in the same group occurring within `horizon` bars."
+        ),
         (
             "Bearish triangle breakouts use directional returns: "
             "(entry - exit) / entry, so positive = favorable."
@@ -649,7 +1051,10 @@ def evaluate_signals(
         horizons=sorted_horizons,
         seed=seed,
         bootstrap_samples=bootstrap_samples,
+        cost_bps=float(cost_bps),
         total_signals=len(all_signals),
-        groups=tuple(group_reports),
+        groups=groups,
+        dedup_groups=dedup_groups,
+        survivorship=survivorship,
         notes=notes,
     )

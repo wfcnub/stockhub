@@ -92,8 +92,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - Indicator golden tests (`backend/tests/test_indicator_golden.py`) compare against committed TA-Lib vectors, a plain-Python reference and hand-computed cases. Regenerate the fixture only after a deliberate TA-Lib upgrade: `cd backend && uv run python -m tests.fixtures.generate_indicator_golden`. After an indicator fix is deployed, recompute stored values with `uv run python -m app.sync run --index JCI --full`.
   - Add or change dependencies with `uv add` / `uv add --dev`, never by hand-editing `uv.lock`.
   - Schema changes: edit the models, `uv run alembic revision --autogenerate -m "..."`, review it, update `DB_DESIGN.md`.
-- Signal evaluation (read-only CLI; never writes to the DB):
-  - `cd backend && uv run python -m app.evaluation --index JCI --horizons 5,10,20 --seed 42` (options: `--symbols`, `--include-inactive`, `--bootstrap`, `--format markdown|json`, `--output <path>`)
+- Signal evaluation (read-only CLI; never writes to the DB; reports ticker- and week-cluster bootstrap 95% CIs, per-ticker horizon-deduplicated results, and survivorship check when `--include-inactive` is passed):
+  - `cd backend && uv run python -m app.evaluation --index JCI --horizons 5,10,20 --seed 42` (options: `--symbols`, `--include-inactive`, `--cost-bps`, `--bootstrap`, `--format markdown|json`, `--output <path>`)
   - Offline/synthetic run (no DB required): `cd backend && uv run python -m app.evaluation --synthetic --seed 42`
 - Data sync (separate worker process; the API never runs syncs itself):
   - `cd backend && uv run python -m app.sync run --index JCI` (options: `--start-date`, `--workers`, `--skip-ticker-list`, `--full`)

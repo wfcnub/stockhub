@@ -7,6 +7,7 @@ reads only `tickers`, `daily_prices`, and `technical_indicators` (RSI-14).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import and_, text
 from sqlalchemy.orm import Session
@@ -14,6 +15,16 @@ from sqlalchemy.orm import Session
 from app.evaluation.evaluator import EvalBar
 from app.models import DailyPrice, Index, TechnicalIndicator, Ticker
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
+
+
+@dataclass(frozen=True)
+class LoadedBars:
+    """Loaded bars plus active/inactive counts for survivorship reporting."""
+
+    bars_by_symbol: dict[str, list[EvalBar]]
+    active_symbols: set[str]
+    inactive_with_bars: int
+    inactive_without_bars: int
 
 
 def _normalize_requested_symbols(
@@ -53,19 +64,19 @@ def _normalize_requested_symbols(
     return candidates
 
 
-def load_bars_from_db(
+def load_bars_with_metadata(
     db: Session,
     *,
     index_code: str | None = None,
     symbols: Sequence[str] | None = None,
     active_only: bool = True,
-) -> dict[str, list[EvalBar]]:
-    """Load OHLCV + RSI(14) series per ticker from PostgreSQL in read-only mode."""
+) -> LoadedBars:
+    """Load OHLCV + RSI(14) series per ticker plus active/inactive metadata in read-only mode."""
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
         db.execute(text("SET TRANSACTION READ ONLY"))
 
-    ticker_query = db.query(Ticker.id, Ticker.symbol)
+    ticker_query = db.query(Ticker.id, Ticker.symbol, Ticker.is_active)
     if active_only:
         ticker_query = ticker_query.filter(Ticker.is_active.is_(True))
     if index_code is not None:
@@ -78,10 +89,22 @@ def load_bars_from_db(
 
     tickers = ticker_query.order_by(Ticker.symbol.asc()).all()
     if not tickers:
-        return {}
+        return LoadedBars(
+            bars_by_symbol={},
+            active_symbols=set(),
+            inactive_with_bars=0,
+            inactive_without_bars=0,
+        )
 
     bars_by_symbol: dict[str, list[EvalBar]] = {}
-    for ticker_id, symbol in tickers:
+    active_symbols: set[str] = set()
+    inactive_with_bars = 0
+    inactive_without_bars = 0
+
+    for ticker_id, symbol, is_active in tickers:
+        if is_active:
+            active_symbols.add(symbol)
+
         rows = (
             db.query(
                 DailyPrice.date.label("date"),
@@ -126,5 +149,30 @@ def load_bars_from_db(
             )
         if bars:
             bars_by_symbol[symbol] = bars
+            if not is_active:
+                inactive_with_bars += 1
+        elif not is_active:
+            inactive_without_bars += 1
 
-    return bars_by_symbol
+    return LoadedBars(
+        bars_by_symbol=bars_by_symbol,
+        active_symbols=active_symbols,
+        inactive_with_bars=inactive_with_bars,
+        inactive_without_bars=inactive_without_bars,
+    )
+
+
+def load_bars_from_db(
+    db: Session,
+    *,
+    index_code: str | None = None,
+    symbols: Sequence[str] | None = None,
+    active_only: bool = True,
+) -> dict[str, list[EvalBar]]:
+    """Load OHLCV + RSI(14) series per ticker from PostgreSQL in read-only mode."""
+    return load_bars_with_metadata(
+        db,
+        index_code=index_code,
+        symbols=symbols,
+        active_only=active_only,
+    ).bars_by_symbol
