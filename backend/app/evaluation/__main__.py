@@ -74,7 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--symbols",
         default=None,
-        help="Comma-separated ticker symbols to include (e.g. BBCA.JK,BBRI.JK).",
+        help=(
+            "Comma-separated bare ticker symbols to include "
+            "(e.g. BBCA,BBRI; trailing exchange suffix like .JK is stripped)."
+        ),
     )
     parser.add_argument(
         "--include-inactive",
@@ -143,6 +146,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         finally:
             db.close()
+
+        if symbols and not bars_by_symbol:
+            sys.stderr.write(
+                f"Error: no tickers with price data matched --symbols {args.symbols!r}"
+                + (f" in index {args.index_code.upper()}" if args.index_code else "")
+                + ".\n"
+            )
+            return 2
 
         scope = f"index={args.index_code.upper()}" if args.index_code else "all indexes"
         if symbols:
