@@ -35,6 +35,7 @@ stockhub/
 │   └── package.json
 ├── API_CONTRACT.md            # API contract (source of truth)
 ├── DB_DESIGN.md               # Database design (source of truth)
+├── SIGNAL_HISTORY.md          # Signal history design (approved, M2)
 ├── AGENTS.md                  # Agent workflow and guardrails
 ├── start.sh                   # Quick start script (all services)
 ├── stop.sh                    # Stop local services

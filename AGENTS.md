@@ -10,13 +10,14 @@ Every fact has one home. CI fails when a home and the code disagree, so drift is
 |---|---|---|
 | Routes, params, shapes, errors | `API_CONTRACT.md` | `scripts/check_docs.py` (routes); Pydantic response models on every route and the committed `backend/openapi.json` (`backend/tests/test_openapi_snapshot.py` regenerates and diffs it); generated frontend types `frontend/src/types/api.gen.ts` (`npm run types:check`, first step of `npm run check`) |
 | Tables, columns, constraints | `DB_DESIGN.md` | `scripts/check_docs.py` (tables and columns) |
+| Signal history design (detector plugins, grading rules, planned tables and endpoints) | `SIGNAL_HISTORY.md` | review; each shipping PR moves its part into `API_CONTRACT.md` / `DB_DESIGN.md` |
 | Stack versions (Next.js, React, Tailwind, Python, PostgreSQL, Node.js) | `frontend/package.json`, `backend/pyproject.toml`, compose files, `frontend/.nvmrc` | `scripts/check_docs.py` (any version named in README.md or AGENTS.md must match) |
 | Contract and DB doc versions | title line of each doc and its changelog | `scripts/check_docs.py` (title equals newest changelog row; other docs link instead of restating) |
 | Repo paths named in README.md and AGENTS.md | the tree | `scripts/check_docs.py` (backticked paths must exist) |
 | "This change needs a doc change" | PR path rules | `scripts/check_docs.py --pr-base` plus `.github/pull_request_template.md` |
 | Quality gates | `backend/scripts/check.sh`, `npm run check` in `frontend/` | CI calls the same scripts agents run |
 | Quant and sync invariants | section 10, `fv/manifest.toml` | property tests (`backend/tests/test_*_properties.py`), FV proofs and the source-hash manifest (`scripts/check_fv_manifest.py`, CI job `fv`) |
-| Known bugs | GitHub issues (milestone M1) | `pytest.mark.xfail(strict=True, reason="#N")`: fixing the bug fails CI until the marker goes |
+| Known bugs | GitHub issues (`bug` label, current milestone) | `pytest.mark.xfail(strict=True, reason="#N")`: fixing the bug fails CI until the marker goes |
 
 Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.py` (add `--pr-base origin/master` and `PR_BODY="$(cat body.md)"` to test the PR rules).
 
@@ -65,8 +66,8 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
 
 ## 4) Workflow (every change)
 
-1. **Issue first.** Work starts from a GitHub issue with an `owner:<name>` label and a milestone (M0 or M1); the lead sets both and the assignment message repeats them. The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
-2. **Milestone order.** Milestones run in order (M0 SDLC guardrails before M1 bugs and improvements). Do not fix a known bug inside an unrelated PR: pin it with a strict xfail test linked to its issue (section 9).
+1. **Issue first.** Work starts from a GitHub issue with an `owner:<name>` label and a milestone (current: M2, then M3, M4); the lead sets both and the assignment message repeats them. The lead creates and assigns issues. Something found along the way becomes a new issue, not a silent extra in the current PR.
+2. **Milestone order.** Milestones run in order: M0 SDLC guardrails and M1 bugs and improvements (both closed), then M2 safety and historical signals, M3 global multi-market, M4 quant decision tools. Do not fix a known bug inside an unrelated PR: pin it with a strict xfail test linked to its issue (section 9).
 3. **Fresh worktree.** Never edit the main checkout at `/srv/stockhub`. Start every branch from fresh `origin/master`:
    `git -C /srv/stockhub fetch && git -C /srv/stockhub worktree add /srv/stockhub/.worktrees/<branch> -b <branch> origin/master`.
    Read code from `origin/master` or your worktree, never from an old checkout. Branch names: `feat/`, `fix/`, `docs/`, `ci/`, `chore/`, `test/`, `refactor/`.
@@ -201,7 +202,7 @@ Model drift rule: `fv/manifest.toml` lists each model, the source symbols it mod
 
 Run every model: `cd backend && uv run python ../scripts/check_fv_manifest.py --run` (Bend on codenv is `~/.bend/bin/bend`; put it on `PATH`). The old shared sandbox copy is retired; `fv/bend/` is the only copy.
 
-Known findings (milestone M1; fix only in the assigned issue, pin with strict xfail until then): none currently open.
+Known findings (`bug` label, current milestone; fix only in the assigned issue, pin with strict xfail until then): none currently open.
 
 Pin any new finding with `pytest.mark.xfail(strict=True, reason="#<issue>")` (or `KNOWN_FAILURES` in `backend/tests/test_schemathesis_api.py`): when the fix lands, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
 - A confirmed regular divergence uses `p1.low` (the first low) as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This is the intended rule (Aditya, 2026-12-08, #72); the tests pin it.
