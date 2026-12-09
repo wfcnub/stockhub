@@ -33,6 +33,7 @@ class DivergenceEvent(BaseModel):
 class DivergenceScreenerEvent(DivergenceEvent):
     symbol: str
     name: str | None
+    avg_traded_value_20d: float | None = None
 
 
 class TickerDivergencesResponse(BaseModel):
@@ -44,6 +45,7 @@ class TickerDivergencesResponse(BaseModel):
 class DivergenceScreenerResponse(BaseModel):
     lookback_days: int
     include_invalidated: bool
+    min_traded_value: float | None = None
     count: int
     results: list[DivergenceScreenerEvent]
 
@@ -80,6 +82,7 @@ class TriangleEvent(BaseModel):
 class TriangleScreenerEvent(TriangleEvent):
     symbol: str
     name: str | None
+    avg_traded_value_20d: float | None = None
 
 
 class TickerTrianglesResponse(BaseModel):
@@ -89,5 +92,6 @@ class TickerTrianglesResponse(BaseModel):
 
 class TriangleScreenerResponse(BaseModel):
     lookback_days: int
+    min_traded_value: float | None = None
     count: int
     results: list[TriangleScreenerEvent]

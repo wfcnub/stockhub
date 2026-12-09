@@ -215,6 +215,7 @@ def get_divergence_screener(
     return {
         "lookback_days": days,
         "include_invalidated": include_invalidated,
+        "min_traded_value": min_traded_value,
         "count": len(results),
         "results": results,
     }

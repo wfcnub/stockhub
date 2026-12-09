@@ -330,6 +330,7 @@ def get_triangle_screener(
 
     return {
         "lookback_days": days,
+        "min_traded_value": min_traded_value,
         "count": len(filtered_results),
         "results": filtered_results,
     }
