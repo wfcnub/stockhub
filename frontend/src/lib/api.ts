@@ -4,18 +4,25 @@ import type {
   ChartQueryParams,
   CreateIndexRequest,
   DeleteIndexResponse,
+  DetectorsListResponse,
   DivergenceConfigParams,
   DivergenceScreenerResponse,
   Index,
   IndexesResponse,
   ScreenerQueryParams,
   ScreenerResponse,
+  SignalSummaryParams,
+  SignalSummaryResponse,
+  SimilarSignalsParams,
+  SimilarSignalsResponse,
   Stats,
   SyncProgressResult,
   SyncStartResponse,
   SyncStopResponse,
   TickerDetails,
   TickerDivergencesResponse,
+  TickerSignalHistoryParams,
+  TickerSignalHistoryResponse,
   TickersQueryParams,
   TickersResponse,
   TickerTrianglesResponse,
@@ -339,4 +346,40 @@ export function getTriangleScreener(
       withSignal({ params: { days, ...rest, triangle_types: csv(triangle_types) } }, options),
     ),
   );
+}
+
+// ============ Signal History & Detector Registry ============
+
+export function getDetectors(options: RequestOptions = {}): Promise<DetectorsListResponse> {
+  return request(client.get<DetectorsListResponse>('/detectors', withSignal(undefined, options)));
+}
+
+export function getTickerSignalHistory(
+  symbol: string,
+  params: TickerSignalHistoryParams = {},
+  options: RequestOptions = {},
+): Promise<TickerSignalHistoryResponse> {
+  const { detector_id, ...rest } = params;
+  const detectorCsv = Array.isArray(detector_id) ? csv(detector_id) : detector_id || undefined;
+  return request(
+    client.get<TickerSignalHistoryResponse>(
+      `/tickers/${encodeURIComponent(symbol)}/signals/history`,
+      withSignal({ params: { ...rest, detector_id: detectorCsv } }, options),
+    ),
+  );
+}
+
+export function getSignalSummary(
+  params: SignalSummaryParams,
+  options: RequestOptions = {},
+): Promise<SignalSummaryResponse> {
+  return request(client.get<SignalSummaryResponse>('/signals/summary', withSignal({ params }, options)));
+}
+
+export function getSimilarSignals(
+  eventId: number,
+  params: SimilarSignalsParams = {},
+  options: RequestOptions = {},
+): Promise<SimilarSignalsResponse> {
+  return request(client.get<SimilarSignalsResponse>(`/signals/${eventId}/similar`, withSignal({ params }, options)));
 }

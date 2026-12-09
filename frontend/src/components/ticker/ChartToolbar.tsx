@@ -7,6 +7,7 @@ import {
   CHART_DETECTOR_REGISTRY,
   DEFAULT_MA_PERIODS,
   type DetectorId,
+  type DetectorRegistryEntry,
   toggleDetector,
   toggleMaPeriod,
 } from '@/lib/chartPageState';
@@ -25,6 +26,7 @@ export interface DivergenceOverlayOptions {
 }
 
 export interface ChartToolbarProps {
+  detectors?: readonly DetectorRegistryEntry[];
   selectedRange: TimeRangeValue;
   selectedMA: number[];
   showRsi: boolean;
@@ -45,6 +47,7 @@ export interface ChartToolbarProps {
 }
 
 export function ChartToolbar({
+  detectors = CHART_DETECTOR_REGISTRY,
   selectedRange,
   selectedMA,
   showRsi,
@@ -205,7 +208,7 @@ export function ChartToolbar({
               <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                 Live signal overlays
               </div>
-              {CHART_DETECTOR_REGISTRY.map((detector) => {
+              {detectors.map((detector) => {
                 const checked = overlays.includes(detector.id);
                 return (
                   <div key={detector.id} className="flex items-start justify-between gap-3">
@@ -218,7 +221,7 @@ export function ChartToolbar({
                     <Switch
                       id={`overlay-${detector.id}`}
                       checked={checked}
-                      onCheckedChange={() => onOverlaysChange(toggleDetector(overlays, detector.id))}
+                      onCheckedChange={() => onOverlaysChange(toggleDetector(overlays, detector.id, detectors))}
                     />
                   </div>
                 );

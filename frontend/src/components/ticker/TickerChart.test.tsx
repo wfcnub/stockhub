@@ -5,6 +5,7 @@ import type { ChartDataPoint } from '@/types';
 import { TickerChart, type TickerChartProps } from './TickerChart';
 
 const createChartMock = vi.fn();
+const setMarkersMock = vi.fn();
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: 'dark' }),
@@ -16,6 +17,8 @@ vi.mock('lightweight-charts', () => {
     applyOptions: vi.fn(),
     priceToCoordinate: vi.fn(() => 0),
     priceScale: () => ({ applyOptions: vi.fn() }),
+    attachPrimitive: vi.fn(),
+    detachPrimitive: vi.fn(),
   });
 
   return {
@@ -23,6 +26,10 @@ vi.mock('lightweight-charts', () => {
     CandlestickSeries: 'CandlestickSeries',
     HistogramSeries: 'HistogramSeries',
     LineSeries: 'LineSeries',
+    createSeriesMarkers: () => ({
+      setMarkers: setMarkersMock,
+      detach: vi.fn(),
+    }),
     createChart: (...args: unknown[]) => {
       createChartMock(...args);
       return {
@@ -39,6 +46,8 @@ vi.mock('lightweight-charts', () => {
         }),
         subscribeCrosshairMove: vi.fn(),
         unsubscribeCrosshairMove: vi.fn(),
+        subscribeClick: vi.fn(),
+        unsubscribeClick: vi.fn(),
         applyOptions: vi.fn(),
         remove: vi.fn(),
       };
@@ -87,6 +96,7 @@ function buildProps(overrides: Partial<TickerChartProps> = {}): TickerChartProps
 describe('TickerChart', () => {
   beforeEach(() => {
     createChartMock.mockClear();
+    setMarkersMock.mockClear();
   });
 
   it('keeps one Lightweight Charts instance alive across MA, RSI, overlay, and refetch updates', () => {

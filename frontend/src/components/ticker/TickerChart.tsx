@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   createChart,
+  createSeriesMarkers,
   ColorType,
   IChartApi,
   ISeriesApi,
@@ -10,9 +11,18 @@ import {
   HistogramSeries,
   LineSeries,
 } from 'lightweight-charts';
-import type { MouseEventParams, Time } from 'lightweight-charts';
+import type { ISeriesMarkersPluginApi, MouseEventParams, Time } from 'lightweight-charts';
 import { useTheme } from 'next-themes';
-import type { ChartDataPoint, TimeRangeValue, DivergenceEvent, TriangleEvent, MACDMovingAverageType } from '@/types';
+import type {
+  ChartDataPoint,
+  TimeRangeValue,
+  DivergenceEvent,
+  TriangleEvent,
+  MACDMovingAverageType,
+  SignalHistoryEvent,
+  SimilarSignalsResponse,
+  TickerSignalHistoryResponse,
+} from '@/types';
 import { getChartThemeColors, withAlpha } from '@/lib/chartTheme';
 import {
   getDivergenceBox,
@@ -31,7 +41,21 @@ import {
 } from '@/lib/chartOverlays';
 import { buildCursorReadout, formatDateLabel, timeToDateKey } from '@/lib/chartCursor';
 import type { CursorReadout } from '@/lib/chartCursor';
-import type { DetectorId, SignalAuditHorizon } from '@/lib/chartPageState';
+import {
+  CHART_DETECTOR_REGISTRY,
+  type DetectorId,
+  type DetectorRegistryEntry,
+  type SignalAuditHorizon,
+} from '@/lib/chartPageState';
+import {
+  buildSignalMarkers,
+  findEventForChartInteraction,
+  formatSignedPct,
+  getOutcomeAtHorizon,
+  getStatusLabel,
+  parseMarkerId,
+  SignalLevelsPrimitive,
+} from '@/lib/signalAudit';
 import { ChartToolbar, type DivergenceOverlayOptions } from '@/components/ticker/ChartToolbar';
 import { SignalAuditPanel } from '@/components/ticker/SignalAuditPanel';
 import { Card } from '@/components/ui/card';
@@ -98,9 +122,15 @@ function createOverlayLine(
 
 export interface TickerChartProps {
   symbol: string;
+  detectors?: readonly DetectorRegistryEntry[];
   data: ChartDataPoint[];
   divergences: DivergenceEvent[];
   triangles: TriangleEvent[];
+  signalHistory?: TickerSignalHistoryResponse;
+  signalHistoryLoading?: boolean;
+  signalHistoryError?: string | null;
+  similarSignals?: SimilarSignalsResponse;
+  similarSignalsLoading?: boolean;
   isLoading: boolean;
   error: string | null;
   selectedRange: TimeRangeValue;
@@ -120,14 +150,21 @@ export interface TickerChartProps {
   onOverlaysChange: (next: DetectorId[]) => void;
   onHistLayersChange: (next: DetectorId[]) => void;
   onHorizonChange: (horizon: SignalAuditHorizon) => void;
+  onSelectSignal?: (signalId: string | null) => void;
   onClearSelectedSignal: () => void;
 }
 
 export function TickerChart({
   symbol,
+  detectors = CHART_DETECTOR_REGISTRY,
   data,
   divergences,
   triangles,
+  signalHistory,
+  signalHistoryLoading = false,
+  signalHistoryError = null,
+  similarSignals,
+  similarSignalsLoading = false,
   isLoading,
   error,
   selectedRange,
@@ -147,6 +184,7 @@ export function TickerChart({
   onOverlaysChange,
   onHistLayersChange,
   onHorizonChange,
+  onSelectSignal,
   onClearSelectedSignal,
 }: TickerChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
@@ -159,18 +197,31 @@ export function TickerChart({
   const { resolvedTheme } = useTheme();
   const isXlViewport = useSyncExternalStore(subscribeXlMedia, getXlMediaSnapshot, getXlMediaServerSnapshot);
 
-  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(() => histLayers.length > 0 || selectedSignalId !== null);
   const [divergenceOptions, setDivergenceOptions] = useState<DivergenceOverlayOptions>({
     showEmerging: true,
     showHistorical: false,
     showInvalidated: false,
   });
   const [cursorReadout, setCursorReadout] = useState<CursorReadout | null>(null);
+  const [hoveredSignal, setHoveredSignal] = useState<SignalHistoryEvent | null>(null);
   const [themeRefreshKey, setThemeRefreshKey] = useState(0);
 
   const hasDivergenceOverlay = overlays.includes('divergence');
   const hasTriangleOverlay = overlays.includes('triangle');
   const hasChartData = data.length > 0;
+  const historyEvents = useMemo(
+    () => (histLayers.length > 0 ? (signalHistory?.events ?? []) : []),
+    [histLayers.length, signalHistory?.events],
+  );
+  const selectedNumericSignalId = useMemo(() => parseMarkerId(selectedSignalId), [selectedSignalId]);
+  const selectedEvent = useMemo(
+    () =>
+      selectedNumericSignalId !== null
+        ? (historyEvents.find((event) => event.id === selectedNumericSignalId) ?? null)
+        : null,
+    [historyEvents, selectedNumericSignalId],
+  );
 
   const dataByDate = useMemo(() => new Map(data.map((point) => [point.date, point])), [data]);
   const latestStateRef = useRef({
@@ -183,6 +234,8 @@ export function TickerChart({
     hasDivergenceOverlay,
     hasTriangleOverlay,
     divergenceOptions,
+    historyEvents,
+    onSelectSignal,
   });
 
   const seriesRef = useRef<{
@@ -191,12 +244,16 @@ export function TickerChart({
     rsi: ISeriesApi<'Line'> | null;
     rsiThresholds: ISeriesApi<'Line'>[];
     ma: Map<number, ISeriesApi<'Line'>>;
+    signalMarkers: ISeriesMarkersPluginApi<Time> | null;
+    signalLevels: SignalLevelsPrimitive | null;
   }>({
     candlestick: null,
     volume: null,
     rsi: null,
     rsiThresholds: [],
     ma: new Map(),
+    signalMarkers: null,
+    signalLevels: null,
   });
 
   useEffect(() => {
@@ -210,6 +267,8 @@ export function TickerChart({
       hasDivergenceOverlay,
       hasTriangleOverlay,
       divergenceOptions,
+      historyEvents,
+      onSelectSignal,
     };
   }, [
     data,
@@ -221,6 +280,8 @@ export function TickerChart({
     hasDivergenceOverlay,
     hasTriangleOverlay,
     divergenceOptions,
+    historyEvents,
+    onSelectSignal,
   ]);
 
   useEffect(() => {
@@ -287,6 +348,10 @@ export function TickerChart({
       wickUpColor: themeColors.positive,
     });
     seriesStore.candlestick = candlestickSeries;
+    seriesStore.signalMarkers = createSeriesMarkers(candlestickSeries, []);
+    const signalLevels = new SignalLevelsPrimitive();
+    candlestickSeries.attachPrimitive(signalLevels);
+    seriesStore.signalLevels = signalLevels;
 
     const volumeSeries = chart.addSeries(HistogramSeries, {
       color: themeColors.muted,
@@ -440,13 +505,15 @@ export function TickerChart({
         return;
       }
 
-      const dateKey = timeToDateKey(param.time);
+      const dateKey = param.time ? timeToDateKey(param.time) : null;
       if (!dateKey) {
         setCursorReadout(null);
+        setHoveredSignal(null);
         return;
       }
 
       const current = latestStateRef.current;
+      setHoveredSignal(findEventForChartInteraction(current.historyEvents, param.hoveredObjectId, dateKey));
       const mappedPoint = current.dataByDate.get(dateKey);
       if (!mappedPoint) {
         setCursorReadout(null);
@@ -471,6 +538,19 @@ export function TickerChart({
       );
     };
 
+    const handleChartClick = (param: MouseEventParams<Time>) => {
+      const current = latestStateRef.current;
+      if (current.historyEvents.length === 0 || !current.onSelectSignal) {
+        return;
+      }
+      const dateKey = param.time ? timeToDateKey(param.time) : null;
+      const clicked = findEventForChartInteraction(current.historyEvents, param.hoveredObjectId, dateKey);
+      if (clicked) {
+        current.onSelectSignal(String(clicked.id));
+        setAuditOpen(true);
+      }
+    };
+
     const handleVisibleRangeChange = () => {
       queueOverlayRender();
     };
@@ -478,6 +558,7 @@ export function TickerChart({
     chart.timeScale().subscribeVisibleTimeRangeChange(handleVisibleRangeChange);
     chart.timeScale().subscribeVisibleLogicalRangeChange(handleVisibleRangeChange);
     chart.subscribeCrosshairMove(handleCrosshairMove);
+    chart.subscribeClick(handleChartClick);
 
     const handleContainerResize = () => {
       if (chartContainerRef.current) {
@@ -499,12 +580,21 @@ export function TickerChart({
       chart.timeScale().unsubscribeVisibleTimeRangeChange(handleVisibleRangeChange);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleVisibleRangeChange);
       chart.unsubscribeCrosshairMove(handleCrosshairMove);
+      chart.unsubscribeClick(handleChartClick);
       if (overlayRenderFrame) {
         window.cancelAnimationFrame(overlayRenderFrame);
       }
       overlayElement?.replaceChildren();
       if (chartRef.current === chart) {
         chartRef.current = null;
+      }
+      if (seriesStore.signalMarkers) {
+        seriesStore.signalMarkers.detach();
+        seriesStore.signalMarkers = null;
+      }
+      if (seriesStore.candlestick && seriesStore.signalLevels) {
+        seriesStore.candlestick.detachPrimitive(seriesStore.signalLevels);
+        seriesStore.signalLevels = null;
       }
       seriesStore.candlestick = null;
       seriesStore.volume = null;
@@ -721,6 +811,37 @@ export function TickerChart({
     queueOverlayRenderRef.current?.();
   }, [divergences, triangles, hasDivergenceOverlay, hasTriangleOverlay, divergenceOptions, showRsi, hasChartData]);
 
+  // Sync historical signal markers via Lightweight Charts v5 createSeriesMarkers.
+  useEffect(() => {
+    const markersPlugin = seriesRef.current.signalMarkers;
+    if (!markersPlugin) return;
+    if (historyEvents.length === 0) {
+      markersPlugin.setMarkers([]);
+      return;
+    }
+    const themeColors = getChartThemeColors();
+    markersPlugin.setMarkers(buildSignalMarkers(historyEvents, horizon, themeColors, selectedNumericSignalId));
+  }, [historyEvents, horizon, selectedNumericSignalId, themeRefreshKey, hasChartData]);
+
+  // Sync pinned signal price levels (entry, invalidation, target) via canvas primitive.
+  useEffect(() => {
+    const levelsPrimitive = seriesRef.current.signalLevels;
+    if (!levelsPrimitive) return;
+    if (!selectedEvent) {
+      levelsPrimitive.setVisual(null);
+      return;
+    }
+    const themeColors = getChartThemeColors();
+    levelsPrimitive.setVisual({
+      entryPrice: selectedEvent.entry_price,
+      invalidationLevel: selectedEvent.invalidation_level,
+      targetLevel: selectedEvent.target_level,
+      entryColor: themeColors.textColor,
+      invalidationColor: themeColors.signalPending,
+      targetColor: themeColors.positive,
+    });
+  }, [selectedEvent, themeRefreshKey, hasChartData]);
+
   const showInitialSkeleton = isLoading && !hasChartData;
   const showUpdatingBar = isLoading && hasChartData;
 
@@ -743,18 +864,29 @@ export function TickerChart({
 
   const auditPanelProps = {
     symbol,
+    detectors,
     histLayers,
     horizon,
     selectedSignalId,
+    history: signalHistory,
+    historyLoading: signalHistoryLoading,
+    historyError: signalHistoryError,
+    selectedEvent,
+    similarSignals,
+    similarLoading: similarSignalsLoading,
     onHistLayersChange,
     onHorizonChange,
+    onSelectSignal,
     onClearSelectedSignal,
   };
+
+  const hoveredOutcome = hoveredSignal ? getOutcomeAtHorizon(hoveredSignal, horizon) : null;
 
   return (
     <div className="flex items-stretch gap-4">
       <Card className="min-w-0 flex-1 gap-3 px-4 py-4 md:px-5">
         <ChartToolbar
+          detectors={detectors}
           selectedRange={selectedRange}
           selectedMA={selectedMA}
           showRsi={showRsi}
@@ -803,6 +935,22 @@ export function TickerChart({
                   MA{maValue.period} {maValue.value !== null ? formatPrice(maValue.value) : '-'}
                 </span>
               ))}
+              {hoveredSignal ? (
+                <span
+                  data-testid="hud-signal-pill"
+                  className="ml-1 inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                >
+                  <span>{hoveredSignal.detector_id}</span>
+                  <span>·</span>
+                  <span>{hoveredOutcome ? getStatusLabel(hoveredOutcome.status) : 'Pending'}</span>
+                  {hoveredOutcome ? (
+                    <span>
+                      +{horizon}d {formatSignedPct(hoveredOutcome.net_return_pct, 1)} (raw{' '}
+                      {formatSignedPct(hoveredOutcome.raw_return_pct, 1)})
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
             </div>
           ) : (
             <span className="truncate text-muted-foreground">
@@ -848,6 +996,13 @@ export function TickerChart({
               <LegendItem color="var(--signal-pending)" label="Potential triangle" lineStyle="dashed" />
               <LegendItem color="var(--positive)" label="Bullish breakout" />
               <LegendItem color="var(--negative)" label="Bearish breakout" />
+            </>
+          ) : null}
+          {histLayers.length > 0 ? (
+            <>
+              <LegendItem color="var(--positive)" label="Signal hit" swatch="block" />
+              <LegendItem color="var(--negative)" label="Signal miss" swatch="block" />
+              <LegendItem color="var(--signal-pending)" label="Invalidated" swatch="block" />
             </>
           ) : null}
         </ul>

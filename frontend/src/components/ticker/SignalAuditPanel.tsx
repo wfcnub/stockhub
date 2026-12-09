@@ -1,43 +1,371 @@
 'use client';
 
+import { useState } from 'react';
+import Link from 'next/link';
 import { X } from 'lucide-react';
+import type {
+  AuditStats,
+  SignalHistoryEvent,
+  SignalOutcomeStatus,
+  SimilarAuditStats,
+  SimilarSignalsResponse,
+  TickerSignalHistoryResponse,
+} from '@/types';
 import {
   CHART_DETECTOR_REGISTRY,
   SIGNAL_AUDIT_HORIZONS,
   type DetectorId,
+  type DetectorRegistryEntry,
   type SignalAuditHorizon,
   toggleDetector,
 } from '@/lib/chartPageState';
+import {
+  describeTrackRecordEdge,
+  formatRatePct,
+  formatSignedPct,
+  formatStrategyLabel,
+  formatWinRateDisplay,
+  getOutcomeAtHorizon,
+  getStatusLabel,
+  isLowSample,
+} from '@/lib/signalAudit';
+import { formatPrice } from '@/lib/format';
+import { MaturityBadge } from '@/components/common/MaturityBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { cn } from '@/lib/utils';
 
 export interface SignalAuditPanelProps {
   symbol: string;
+  detectors?: readonly DetectorRegistryEntry[];
   histLayers: DetectorId[];
   horizon: SignalAuditHorizon;
   selectedSignalId: string | null;
+  history?: TickerSignalHistoryResponse;
+  historyLoading?: boolean;
+  historyError?: string | null;
+  selectedEvent?: SignalHistoryEvent | null;
+  similarSignals?: SimilarSignalsResponse;
+  similarLoading?: boolean;
   onHistLayersChange: (next: DetectorId[]) => void;
   onHorizonChange: (horizon: SignalAuditHorizon) => void;
+  onSelectSignal?: (signalId: string | null) => void;
   onClearSelectedSignal: () => void;
   onClose?: () => void;
 }
 
+function statusBadgeClass(status: SignalOutcomeStatus): string {
+  switch (status) {
+    case 'hit':
+      return 'border-positive/40 bg-positive/10 text-positive';
+    case 'miss':
+      return 'border-negative/40 bg-negative/10 text-negative';
+    case 'invalidated':
+      return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300';
+    case 'pending':
+      return 'border-border bg-muted text-muted-foreground';
+  }
+}
+
+function verdictTextClass(verdict: ReturnType<typeof describeTrackRecordEdge>['verdict']): string {
+  switch (verdict) {
+    case 'positive':
+      return 'text-positive';
+    case 'negative':
+      return 'text-negative';
+    default:
+      return 'text-muted-foreground';
+  }
+}
+
+function AuditStatsCard({
+  title,
+  stats,
+  horizon,
+  matchedKeys,
+  maturity,
+}: {
+  title: string;
+  stats: AuditStats | SimilarAuditStats | undefined;
+  horizon: SignalAuditHorizon;
+  matchedKeys?: Record<string, string>;
+  maturity?: DetectorRegistryEntry['maturity'];
+}) {
+  if (!stats || (stats.n === 0 && stats.pending === 0)) {
+    return (
+      <div className="space-y-1.5 rounded-lg border border-dashed bg-muted/20 p-3 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-foreground">{title}</span>
+          <Badge variant="outline" className="text-[10px]">
+            Low sample
+          </Badge>
+        </div>
+        <p className="text-muted-foreground leading-relaxed">
+          No historical signals recorded yet at +{horizon}d. Stats populate after the backfill completes.
+        </p>
+      </div>
+    );
+  }
+
+  const winDisplay = formatWinRateDisplay(stats);
+  const edge = describeTrackRecordEdge(stats);
+  const keyEntries = matchedKeys ? Object.entries(matchedKeys) : [];
+
+  return (
+    <div className="space-y-2.5 rounded-lg border bg-card p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="font-semibold text-foreground">{title}</span>
+          <MaturityBadge maturity={maturity} />
+        </div>
+        {winDisplay.lowSample ? (
+          <Badge variant="secondary" className="text-[10px]">
+            Low sample (n={stats.n})
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="text-[10px] tabular-nums">
+            n={stats.n}
+          </Badge>
+        )}
+      </div>
+
+      {keyEntries.length > 0 ? (
+        <div className="flex flex-wrap gap-1">
+          {keyEntries.map(([key, value]) => (
+            <Badge key={key} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
+              {key}: {value}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2 tabular-nums">
+        <div className="rounded-md bg-muted/40 p-2">
+          <div className="text-[10px] text-muted-foreground">{winDisplay.lowSample ? 'Resolved hits' : 'Win rate'}</div>
+          <div className="text-sm font-semibold text-foreground">{winDisplay.primary}</div>
+          <div className="text-[10px] text-muted-foreground">{winDisplay.secondary}</div>
+        </div>
+        <div className="rounded-md bg-muted/40 p-2">
+          <div className="text-[10px] text-muted-foreground">Expectancy (net)</div>
+          <div
+            className={cn(
+              'text-sm font-semibold',
+              stats.expectancy_pct !== null && stats.expectancy_pct > 0
+                ? 'text-positive'
+                : stats.expectancy_pct !== null && stats.expectancy_pct < 0
+                  ? 'text-negative'
+                  : 'text-foreground',
+            )}
+          >
+            {formatSignedPct(stats.expectancy_pct)}
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            Inv {formatRatePct(stats.invalidation_rate)}
+            {stats.pending > 0 ? ` · ${stats.pending} pend` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground tabular-nums">
+        <div>Avg MFE: {formatSignedPct(stats.avg_mfe_pct)}</div>
+        <div>Avg MAE: {formatSignedPct(stats.avg_mae_pct)}</div>
+      </div>
+
+      <div className="space-y-0.5 border-t pt-2">
+        <div className={cn('text-[11px] font-medium', verdictTextClass(edge.verdict))}>{edge.label}</div>
+        {edge.detail ? <div className="text-[10px] text-muted-foreground tabular-nums">{edge.detail}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+function PinnedSignalInspector({
+  event,
+  detectorLabel,
+  horizon,
+  similarSignals,
+  similarLoading,
+  onClear,
+}: {
+  event: SignalHistoryEvent;
+  detectorLabel: string;
+  horizon: SignalAuditHorizon;
+  similarSignals?: SimilarSignalsResponse;
+  similarLoading?: boolean;
+  onClear: () => void;
+}) {
+  const activeOutcome = getOutcomeAtHorizon(event, horizon);
+  const feeBps = activeOutcome?.fee_bps ?? 40;
+
+  return (
+    <div className="space-y-3 rounded-lg border bg-muted/20 p-3 text-xs" data-testid="signal-inspector">
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-foreground">{detectorLabel}</span>
+            <MaturityBadge maturity={event.maturity} />
+          </div>
+          <div className="text-[11px] text-muted-foreground tabular-nums">
+            {event.signal_date} · {event.direction} · {event.sub_type}
+          </div>
+        </div>
+        <Button type="button" variant="ghost" size="icon-sm" onClick={onClear} aria-label="Clear pinned signal">
+          <X className="size-3.5" />
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-1.5 rounded-md bg-background/70 p-2 text-[11px] tabular-nums">
+        <div>
+          <div className="text-[10px] text-muted-foreground">Entry</div>
+          <div className="font-medium text-foreground">{formatPrice(event.entry_price)}</div>
+        </div>
+        <div>
+          <div className="text-[10px] text-muted-foreground">Invalidation</div>
+          <div className="font-medium text-amber-700 dark:text-amber-300">
+            {event.invalidation_level !== null ? formatPrice(event.invalidation_level) : '—'}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] text-muted-foreground">Target</div>
+          <div className="font-medium text-positive">
+            {event.target_level !== null ? formatPrice(event.target_level) : '—'}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+          <span className="font-semibold uppercase tracking-wide">Forward outcomes</span>
+          <span>Fee: {feeBps} bps round trip</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px] tabular-nums">
+            <thead>
+              <tr className="border-b text-left text-[10px] text-muted-foreground">
+                <th className="py-1 pr-1.5 font-medium">Bar</th>
+                <th className="py-1 pr-1.5 font-medium">Status</th>
+                <th className="py-1 pr-1.5 text-right font-medium">Net</th>
+                <th className="py-1 pr-1.5 text-right font-medium">Raw</th>
+                <th className="py-1 text-right font-medium">MFE/MAE</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SIGNAL_AUDIT_HORIZONS.map((days) => {
+                const outcome = getOutcomeAtHorizon(event, days);
+                const isSelectedHorizon = days === horizon;
+                return (
+                  <tr
+                    key={days}
+                    className={cn('border-b last:border-b-0', isSelectedHorizon && 'bg-primary/5 font-medium')}
+                  >
+                    <td className="py-1 pr-1.5">+{days}d</td>
+                    <td className="py-1 pr-1.5">
+                      {outcome ? (
+                        <Badge
+                          variant="outline"
+                          className={cn('h-4.5 px-1 text-[10px]', statusBadgeClass(outcome.status))}
+                        >
+                          {getStatusLabel(outcome.status)}
+                        </Badge>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="py-1 pr-1.5 text-right">{formatSignedPct(outcome?.net_return_pct, 1)}</td>
+                    <td className="py-1 pr-1.5 text-right text-muted-foreground">
+                      {formatSignedPct(outcome?.raw_return_pct, 1)}
+                    </td>
+                    <td className="py-1 text-right text-[10px] text-muted-foreground">
+                      {outcome
+                        ? `${formatSignedPct(outcome.mfe_pct, 1)} / ${formatSignedPct(outcome.mae_pct, 1)}`
+                        : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {activeOutcome?.bars_to_invalidation !== null && activeOutcome?.bars_to_invalidation !== undefined ? (
+          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+            Invalidated on bar +{activeOutcome.bars_to_invalidation} (close beyond invalidation level).
+          </p>
+        ) : null}
+      </div>
+
+      {similarLoading ? (
+        <Skeleton className="h-14 w-full" />
+      ) : similarSignals ? (
+        <div className="space-y-1.5 border-t pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Recent similar setups (+{similarSignals.horizon}d)
+            </span>
+            {isLowSample(similarSignals.stats) ? (
+              <Badge variant="secondary" className="text-[10px]">
+                Low sample
+              </Badge>
+            ) : null}
+          </div>
+          {similarSignals.recent_examples.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">No other examples in this bucket yet.</p>
+          ) : (
+            <ul className="space-y-1">
+              {similarSignals.recent_examples.slice(0, 5).map((ex) => (
+                <li key={ex.event_id} className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                  <Link
+                    href={`/tickers/${encodeURIComponent(ex.symbol)}?hist=${encodeURIComponent(similarSignals.detector_id)}&horizon=${similarSignals.horizon}&sig=${ex.event_id}`}
+                    className="truncate font-medium text-primary hover:underline"
+                  >
+                    {ex.symbol} · {ex.signal_date}
+                  </Link>
+                  <span className="shrink-0">
+                    {formatSignedPct(ex.net_return_pct, 1)} ({getStatusLabel(ex.status)})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function SignalAuditPanel({
   symbol,
+  detectors = CHART_DETECTOR_REGISTRY,
   histLayers,
   horizon,
   selectedSignalId,
+  history,
+  historyLoading = false,
+  historyError = null,
+  selectedEvent = null,
+  similarSignals,
+  similarLoading = false,
   onHistLayersChange,
   onHorizonChange,
+  onSelectSignal,
   onClearSelectedSignal,
   onClose,
 }: SignalAuditPanelProps) {
+  const [tickerScope, setTickerScope] = useState<'view' | 'full'>('view');
+
+  const detectorById = new Map(detectors.map((d) => [d.id, d]));
+  const events = history?.events ?? [];
+  const activeDetectors = histLayers
+    .map((id) => detectorById.get(id))
+    .filter((d): d is DetectorRegistryEntry => Boolean(d));
+
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex h-full max-h-[calc(100vh-8rem)] flex-col gap-4 overflow-y-auto pr-0.5">
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-0.5">
           <h3 className="text-sm font-semibold">Signal Audit</h3>
@@ -56,21 +384,46 @@ export function SignalAuditPanel({
         <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
           Historical signal layers
         </div>
-        {CHART_DETECTOR_REGISTRY.map((detector) => {
+        {detectors.map((detector) => {
           const checked = histLayers.includes(detector.id);
+          const experimentalStrategies = detector.strategies.filter((s) => s.maturity === 'experimental');
+          const trackHorizonStats = detector.trackRecord?.horizons[String(horizon)];
+          const trackEdge = trackHorizonStats ? describeTrackRecordEdge(trackHorizonStats) : null;
+
           return (
-            <div key={detector.id} className="flex items-start justify-between gap-3">
-              <div className="space-y-0.5">
-                <Label htmlFor={`audit-hist-${detector.id}`} className="text-xs font-medium">
-                  {detector.label}
-                </Label>
-                <p className="text-[11px] text-muted-foreground leading-snug">{detector.description}</p>
+            <div key={detector.id} className="space-y-1.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Label htmlFor={`audit-hist-${detector.id}`} className="text-xs font-medium">
+                      {detector.label}
+                    </Label>
+                    <MaturityBadge maturity={detector.maturity} />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-snug">{detector.description}</p>
+                </div>
+                <Switch
+                  id={`audit-hist-${detector.id}`}
+                  checked={checked}
+                  onCheckedChange={() => onHistLayersChange(toggleDetector(histLayers, detector.id, detectors))}
+                />
               </div>
-              <Switch
-                id={`audit-hist-${detector.id}`}
-                checked={checked}
-                onCheckedChange={() => onHistLayersChange(toggleDetector(histLayers, detector.id))}
-              />
+
+              {experimentalStrategies.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
+                  <MaturityBadge maturity="experimental" />
+                  <span className="text-[10px] text-muted-foreground">
+                    {experimentalStrategies.map((s) => formatStrategyLabel(s.id)).join(', ')}
+                  </span>
+                </div>
+              ) : null}
+
+              {trackEdge && trackEdge.verdict !== 'empty' ? (
+                <p className={cn('text-[10px] leading-snug tabular-nums', verdictTextClass(trackEdge.verdict))}>
+                  Track record (+{horizon}d): {trackEdge.label}
+                  {trackEdge.detail ? ` · ${trackEdge.detail}` : ''}
+                </p>
+              ) : null}
             </div>
           );
         })}
@@ -112,28 +465,22 @@ export function SignalAuditPanel({
         </ToggleGroup>
       </div>
 
-      <Separator />
-
-      <div className="space-y-2 rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-medium text-foreground">Win rate &amp; outcomes</span>
-          <Badge variant="secondary" className="text-[10px]">
-            Pending API
-          </Badge>
-        </div>
-        {histLayers.length === 0 ? (
-          <p className="leading-relaxed">
-            Toggle a detector above to inspect past occurrences, hit/miss/invalidated outcomes, and net vs raw returns
-            at +{horizon}d once signal history data is connected.
-          </p>
-        ) : (
-          <p className="leading-relaxed">
-            {histLayers.length} {histLayers.length === 1 ? 'layer' : 'layers'} armed at +{horizon}d. Historical markers
-            and win-rate stats will populate automatically when the signal history API connects.
-          </p>
-        )}
-        {selectedSignalId ? (
-          <div className="flex items-center justify-between pt-1">
+      {selectedEvent ? (
+        <>
+          <Separator />
+          <PinnedSignalInspector
+            event={selectedEvent}
+            detectorLabel={detectorById.get(selectedEvent.detector_id)?.label ?? selectedEvent.detector_id}
+            horizon={horizon}
+            similarSignals={similarSignals}
+            similarLoading={similarLoading}
+            onClear={onClearSelectedSignal}
+          />
+        </>
+      ) : selectedSignalId ? (
+        <>
+          <Separator />
+          <div className="flex items-center justify-between rounded-lg border border-dashed p-2.5 text-xs text-muted-foreground">
             <span className="truncate font-mono text-[11px]">Pinned: {selectedSignalId}</span>
             <Button
               type="button"
@@ -145,8 +492,129 @@ export function SignalAuditPanel({
               Clear
             </Button>
           </div>
-        ) : null}
-      </div>
+        </>
+      ) : null}
+
+      <Separator />
+
+      {histLayers.length === 0 ? (
+        <div className="space-y-1.5 rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Win rate &amp; outcomes</span>
+          <p className="leading-relaxed">
+            Toggle a historical layer above to plot past signals on the chart and inspect win rates, net vs raw returns,
+            and similar setups at +{horizon}d.
+          </p>
+        </div>
+      ) : historyError ? (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+          Could not load signal history: {historyError}
+        </div>
+      ) : historyLoading && !history ? (
+        <div className="space-y-2" aria-busy="true">
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
+      ) : (
+        <Tabs defaultValue="ticker" className="space-y-3">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="ticker" className="text-xs">
+              This ticker
+            </TabsTrigger>
+            <TabsTrigger value="similar" className="text-xs">
+              Similar setups
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="ticker" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-muted-foreground">Sample window</span>
+              <ToggleGroup
+                type="single"
+                spacing={1}
+                value={tickerScope}
+                onValueChange={(value) => {
+                  if (value === 'view' || value === 'full') setTickerScope(value);
+                }}
+                aria-label="Ticker summary range"
+              >
+                <ToggleGroupItem value="view" className="h-6 px-2 text-[11px]">
+                  View range
+                </ToggleGroupItem>
+                <ToggleGroupItem value="full" className="h-6 px-2 text-[11px]">
+                  Full history
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+
+            {activeDetectors.map((detector) => {
+              const summaryMap = tickerScope === 'view' ? history?.view_summary : history?.ticker_summary;
+              return (
+                <AuditStatsCard
+                  key={detector.id}
+                  title={detector.label}
+                  stats={summaryMap?.[detector.id]}
+                  horizon={horizon}
+                  maturity={detector.maturity}
+                />
+              );
+            })}
+
+            {events.length > 0 && onSelectSignal ? (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Occurrences in view ({events.length})
+                </div>
+                <ul className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                  {[...events]
+                    .reverse()
+                    .slice(0, 12)
+                    .map((ev) => {
+                      const outcome = getOutcomeAtHorizon(ev, horizon);
+                      const isPinned = selectedEvent?.id === ev.id;
+                      return (
+                        <li key={ev.id}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectSignal(String(ev.id))}
+                            className={cn(
+                              'flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-[11px] tabular-nums transition-colors hover:bg-muted/50',
+                              isPinned ? 'border-primary bg-primary/5' : 'border-transparent bg-muted/20',
+                            )}
+                          >
+                            <span className="truncate font-medium text-foreground">
+                              {ev.signal_date} · {ev.sub_type}
+                            </span>
+                            <span className="shrink-0 text-muted-foreground">
+                              {outcome
+                                ? `${getStatusLabel(outcome.status)} ${formatSignedPct(outcome.net_return_pct, 1)}`
+                                : 'Pending'}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                </ul>
+              </div>
+            ) : null}
+          </TabsContent>
+
+          <TabsContent value="similar" className="space-y-3">
+            {activeDetectors.map((detector) => {
+              const similar = history?.similar_summary?.[detector.id];
+              return (
+                <AuditStatsCard
+                  key={detector.id}
+                  title={detector.label}
+                  stats={similar}
+                  horizon={horizon}
+                  matchedKeys={similar?.matched_keys}
+                  maturity={detector.maturity}
+                />
+              );
+            })}
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   );
 }
