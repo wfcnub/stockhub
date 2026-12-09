@@ -29,6 +29,7 @@ import {
   buildDivergenceQueryParams,
   buildScreenerSearchParams,
   buildTriangleQueryParams,
+  divergenceTickerHref,
   filterDivergenceResults,
   filterTriangleResults,
   getMaxPage,
@@ -103,6 +104,11 @@ function ScreenerContent() {
   const effectiveTriangleState = useMemo(() => {
     return resolveTriangleState(triangleIncludePotential, triangleIncludeBreakouts, triangleStateFilter);
   }, [triangleIncludePotential, triangleIncludeBreakouts, triangleStateFilter]);
+
+  const buildDivergenceTickerHref = useCallback(
+    (symbol: string) => divergenceTickerHref(symbol, { includeInvalidated }),
+    [includeInvalidated],
+  );
 
   const buildTriangleTickerHref = useCallback(
     (symbol: string) => {
@@ -416,7 +422,7 @@ function ScreenerContent() {
           onAggressiveRightMaxChange={(value) => handleDivergenceWindowChange('aggressiveMax', value)}
           onReset={handleResetDivergenceDefaults}
           onApply={handleApply}
-          getTickerHref={buildTriangleTickerHref}
+          getTickerHref={buildDivergenceTickerHref}
         />
       ) : (
         <TriangleScreener

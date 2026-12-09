@@ -183,4 +183,39 @@ describe('screener URL defaults', () => {
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(2));
     expect(api.getDivergenceScreener.mock.calls[1][1].min_traded_value).toBe(1e18);
   });
+
+  it('links divergence rows to ?mode=divergence (never ?mode=triangle) and preserves audit=1', async () => {
+    api.getDivergenceScreener.mockResolvedValue({
+      lookback_days: 7,
+      count: 1,
+      results: [
+        {
+          symbol: 'BBCA',
+          name: 'Bank Central Asia',
+          type: 'regular',
+          strategy_type: 'BULLISH_CONFIRMED',
+          grade: 'oversold',
+          line_style: 'dashed',
+          color_hex: '#f472b6',
+          p1: { timestamp: 1700000000, low: 9000, rsi_14: 28 },
+          p2: { timestamp: 1700500000, low: 8900, rsi_14: 34 },
+          signal_timestamp: 1700600000,
+          confirmation_timestamp: 1700600000,
+          invalidation_level: null,
+          is_invalidated: false,
+          action: 'Confirmed divergence setup',
+        },
+      ],
+    });
+
+    const { unmount } = renderScreener();
+    const link = await screen.findByRole('link', { name: 'BBCA' });
+    expect(link).toHaveAttribute('href', '/tickers/BBCA?mode=divergence');
+    expect(link.getAttribute('href')).not.toContain('mode=triangle');
+    unmount();
+
+    renderScreener('?audit=1');
+    const auditedLink = await screen.findByRole('link', { name: 'BBCA' });
+    expect(auditedLink).toHaveAttribute('href', '/tickers/BBCA?mode=divergence&audit=1');
+  });
 });
