@@ -175,23 +175,39 @@ def _run_liquidity_screener_test(pg_session_factory, today: date, monkeypatch) -
     try:
         client = TestClient(app)
 
-        # Unfiltered: both LIQ and ILLIQ returned
+        # Unfiltered: both LIQ and ILLIQ returned with avg_traded_value_20d
         div_all = client.get("/api/v1/screener/divergences")
         assert div_all.status_code == 200
-        assert {r["symbol"] for r in div_all.json()["results"]} == {"LIQ", "ILLIQ"}
+        div_all_body = div_all.json()
+        assert div_all_body["min_traded_value"] is None
+        div_by_sym = {r["symbol"]: r for r in div_all_body["results"]}
+        assert set(div_by_sym) == {"LIQ", "ILLIQ"}
+        assert div_by_sym["LIQ"]["avg_traded_value_20d"] == 100_000_000.0
+        assert div_by_sym["ILLIQ"]["avg_traded_value_20d"] == 10_000.0
 
         tri_all = client.get("/api/v1/screener/triangles")
         assert tri_all.status_code == 200
-        assert {r["symbol"] for r in tri_all.json()["results"]} == {"LIQ", "ILLIQ"}
+        tri_all_body = tri_all.json()
+        assert tri_all_body["min_traded_value"] is None
+        tri_by_sym = {r["symbol"]: r for r in tri_all_body["results"]}
+        assert set(tri_by_sym) == {"LIQ", "ILLIQ"}
+        assert tri_by_sym["LIQ"]["avg_traded_value_20d"] == 100_000_000.0
+        assert tri_by_sym["ILLIQ"]["avg_traded_value_20d"] == 10_000.0
 
-        # Filtered at 1_000_000: only LIQ survives
+        # Filtered at 1_000_000: only LIQ survives, min_traded_value echoed
         div_liq = client.get("/api/v1/screener/divergences", params={"min_traded_value": 1_000_000})
         assert div_liq.status_code == 200
-        assert [r["symbol"] for r in div_liq.json()["results"]] == ["LIQ"]
+        div_liq_body = div_liq.json()
+        assert div_liq_body["min_traded_value"] == 1_000_000.0
+        assert [r["symbol"] for r in div_liq_body["results"]] == ["LIQ"]
+        assert div_liq_body["results"][0]["avg_traded_value_20d"] == 100_000_000.0
 
         tri_liq = client.get("/api/v1/screener/triangles", params={"min_traded_value": 1_000_000})
         assert tri_liq.status_code == 200
-        assert [r["symbol"] for r in tri_liq.json()["results"]] == ["LIQ"]
+        tri_liq_body = tri_liq.json()
+        assert tri_liq_body["min_traded_value"] == 1_000_000.0
+        assert [r["symbol"] for r in tri_liq_body["results"]] == ["LIQ"]
+        assert tri_liq_body["results"][0]["avg_traded_value_20d"] == 100_000_000.0
 
         # Negative threshold rejected with 422
         assert (

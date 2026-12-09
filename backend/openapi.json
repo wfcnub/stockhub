@@ -680,6 +680,17 @@
             "title": "Action",
             "type": "string"
           },
+          "avg_traded_value_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Traded Value 20D"
+          },
           "color_hex": {
             "title": "Color Hex",
             "type": "string"
@@ -806,6 +817,17 @@
           "lookback_days": {
             "title": "Lookback Days",
             "type": "integer"
+          },
+          "min_traded_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Traded Value"
           },
           "results": {
             "items": {
@@ -3244,6 +3266,17 @@
             "title": "Apex Timestamp",
             "type": "integer"
           },
+          "avg_traded_value_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Traded Value 20D"
+          },
           "breakout_close_count": {
             "title": "Breakout Close Count",
             "type": "integer"
@@ -3404,6 +3437,17 @@
           "lookback_days": {
             "title": "Lookback Days",
             "type": "integer"
+          },
+          "min_traded_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Traded Value"
           },
           "results": {
             "items": {

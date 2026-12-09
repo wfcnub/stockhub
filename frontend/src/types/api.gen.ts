@@ -868,6 +868,8 @@ export interface components {
         DivergenceScreenerEvent: {
             /** Action */
             action: string;
+            /** Avg Traded Value 20D */
+            avg_traded_value_20d?: number | null;
             /** Color Hex */
             color_hex: string;
             /** Confirmation Degree */
@@ -922,6 +924,8 @@ export interface components {
             include_invalidated: boolean;
             /** Lookback Days */
             lookback_days: number;
+            /** Min Traded Value */
+            min_traded_value?: number | null;
             /** Results */
             results: components["schemas"]["DivergenceScreenerEvent"][];
         };
@@ -1685,6 +1689,8 @@ export interface components {
             action: string;
             /** Apex Timestamp */
             apex_timestamp: number;
+            /** Avg Traded Value 20D */
+            avg_traded_value_20d?: number | null;
             /** Breakout Close Count */
             breakout_close_count: number;
             /** Breakout Direction */
@@ -1740,6 +1746,8 @@ export interface components {
             count: number;
             /** Lookback Days */
             lookback_days: number;
+            /** Min Traded Value */
+            min_traded_value?: number | null;
             /** Results */
             results: components["schemas"]["TriangleScreenerEvent"][];
         };
