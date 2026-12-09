@@ -127,6 +127,7 @@ export interface DivergenceConfigParams {
   aggressive_right_min?: number;
   aggressive_right_max?: number;
   include_invalidated?: boolean;
+  min_traded_value?: number;
   limit?: number;
 }
 
@@ -154,6 +155,7 @@ export interface TriangleConfigParams {
   state?: 'all' | TriangleState;
   min_confidence?: number;
   index_code?: string;
+  min_traded_value?: number;
   limit?: number;
 }
 

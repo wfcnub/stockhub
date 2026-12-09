@@ -270,8 +270,8 @@ export function getTickerDivergences(
   params: DivergenceConfigParams = {},
   options: RequestOptions = {},
 ): Promise<TickerDivergencesResponse> {
-  // `limit` only exists on the screener endpoint.
-  const { limit: _limit, ...chartParams } = params;
+  // `limit` and `min_traded_value` only exist on the screener endpoint.
+  const { limit: _limit, min_traded_value: _minTradedValue, ...chartParams } = params;
   return request(
     client.get<TickerDivergencesResponse>(
       `/charts/${encodeURIComponent(symbol)}/divergences`,
@@ -301,9 +301,16 @@ export async function getTickerTriangles(
   params: TriangleConfigParams = {},
   options: RequestOptions = {},
 ): Promise<TickerTrianglesResponse> {
-  // The ticker endpoint has no `state`, `index_code` or `limit` params (those are screener-only);
+  // The ticker endpoint has no `state`, `index_code`, `min_traded_value` or `limit` params (those are screener-only);
   // `state` is applied client-side so the ticker page keeps its existing filter behaviour.
-  const { state, index_code: _indexCode, limit: _limit, triangle_types, ...chartParams } = params;
+  const {
+    state,
+    index_code: _indexCode,
+    min_traded_value: _minTradedValue,
+    limit: _limit,
+    triangle_types,
+    ...chartParams
+  } = params;
 
   const response = await request(
     client.get<TickerTrianglesResponse>(

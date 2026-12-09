@@ -215,6 +215,21 @@ function validateDivergenceParams(q) {
   return null;
 }
 
+function filterByMinTradedValue(items, q) {
+  const raw = q.get('min_traded_value');
+  if (raw === null || raw === '') return { error: null, results: items };
+  const minVal = Number(raw);
+  if (!Number.isFinite(minVal) || minVal < 0) {
+    return { error: 'min_traded_value must be greater than or equal to 0', results: [] };
+  }
+  const results = items.filter((item) => {
+    const idx = TICKERS.findIndex((tk) => tk.symbol === item.symbol);
+    const medianValue = Math.max(1, TICKERS.length - (idx >= 0 ? idx : 0)) * 500_000_000;
+    return medianValue >= minVal;
+  });
+  return { error: null, results };
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
@@ -270,10 +285,15 @@ function handle(url) {
   if (p === '/screener/divergences') {
     const err = validateDivergenceParams(q);
     if (err) return [400, { detail: err }];
-    return { lookback_days: Number(q.get('days') || 7), count: screenerDiv.length, results: screenerDiv };
+    const filtered = filterByMinTradedValue(screenerDiv, q);
+    if (filtered.error) return [422, { detail: filtered.error }];
+    return { lookback_days: Number(q.get('days') || 7), count: filtered.results.length, results: filtered.results };
   }
-  if (p === '/screener/triangles')
-    return { lookback_days: Number(q.get('days') || 7), count: screenerTri.length, results: screenerTri };
+  if (p === '/screener/triangles') {
+    const filtered = filterByMinTradedValue(screenerTri, q);
+    if (filtered.error) return [422, { detail: filtered.error }];
+    return { lookback_days: Number(q.get('days') || 7), count: filtered.results.length, results: filtered.results };
+  }
   return [404, { detail: 'Not found' }];
 }
 

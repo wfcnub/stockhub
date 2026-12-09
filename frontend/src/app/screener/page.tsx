@@ -77,6 +77,7 @@ function ScreenerContent() {
   const [page, setPage] = useState(initial.page);
 
   const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
+  const [minTradedValue, setMinTradedValue] = useState<number | null>(initial.minTradedValue);
   const [divergenceSettings, setDivergenceSettings] = useState<DivergenceSettings>(initial.divergence);
   const {
     pivotLeft: pivotLeftWindow,
@@ -136,14 +137,17 @@ function ScreenerContent() {
 
   // Screener calls are slow, so results are cached per parameter set (see lib/queries.ts); changing a
   // parameter fetches (or reuses) the matching result, and a request that is no longer needed is cancelled.
-  const divergenceParams = buildDivergenceQueryParams({
-    pivotLeft: pivotLeftWindow,
-    confirmedMin: confirmedRightMin,
-    confirmedMax: confirmedRightMax,
-    aggressiveMin: aggressiveRightMin,
-    aggressiveMax: aggressiveRightMax,
-    includeInvalidated,
-  });
+  const divergenceParams = buildDivergenceQueryParams(
+    {
+      pivotLeft: pivotLeftWindow,
+      confirmedMin: confirmedRightMin,
+      confirmedMax: confirmedRightMax,
+      aggressiveMin: aggressiveRightMin,
+      aggressiveMax: aggressiveRightMax,
+      includeInvalidated,
+    },
+    minTradedValue,
+  );
   const divergenceQuery = useQuery({
     ...divergenceScreenerQuery(lookbackDays, divergenceParams),
     enabled: mode === 'divergence',
@@ -165,6 +169,7 @@ function ScreenerContent() {
       indexCode: triangleIndexCode,
     },
     effectiveTriangleState,
+    minTradedValue,
   );
   // Neither "potential" nor "breakout" selected: nothing to ask the server for.
   const triangleQuery = useQuery({
@@ -196,6 +201,7 @@ function ScreenerContent() {
       itemsPerPage,
       page,
       lookbackDays,
+      minTradedValue,
       divergence: {
         pivotLeft: pivotLeftWindow,
         confirmedMin: confirmedRightMin,
@@ -232,6 +238,7 @@ function ScreenerContent() {
     itemsPerPage,
     page,
     lookbackDays,
+    minTradedValue,
     pivotLeftWindow,
     confirmedRightMin,
     confirmedRightMax,
@@ -299,6 +306,11 @@ function ScreenerContent() {
     setPage(0);
   };
 
+  const handleMinTradedValueChange = (value: number | null) => {
+    setMinTradedValue(value);
+    setPage(0);
+  };
+
   const handleItemsPerPageChange = (value: number) => {
     const nextItemsPerPage = ITEMS_PER_PAGE_OPTIONS.some((size) => size === value) ? value : DEFAULT_ITEMS_PER_PAGE;
 
@@ -307,6 +319,7 @@ function ScreenerContent() {
   };
 
   const handleResetDivergenceDefaults = () => {
+    setMinTradedValue(null);
     setDivergenceSettings((current) => ({
       ...current,
       pivotLeft: DEFAULT_PIVOT_LEFT_WINDOW,
@@ -318,6 +331,7 @@ function ScreenerContent() {
   };
 
   const handleResetTriangleDefaults = () => {
+    setMinTradedValue(null);
     setTriangleTypeFilter('all');
     setTriangleStateFilter('all');
     setTriangleDirectionFilter('all');
@@ -381,6 +395,8 @@ function ScreenerContent() {
           onGradeFilterChange={setGradeFilter}
           lookbackDays={lookbackDays}
           onLookbackDaysChange={handleLookbackDaysChange}
+          minTradedValue={minTradedValue}
+          onMinTradedValueChange={handleMinTradedValueChange}
           itemsPerPage={itemsPerPage}
           onItemsPerPageChange={handleItemsPerPageChange}
           includeInvalidated={includeInvalidated}
@@ -419,6 +435,8 @@ function ScreenerContent() {
           onMinConfidenceChange={setTriangleMinConfidence}
           lookbackDays={lookbackDays}
           onLookbackDaysChange={handleLookbackDaysChange}
+          minTradedValue={minTradedValue}
+          onMinTradedValueChange={handleMinTradedValueChange}
           itemsPerPage={itemsPerPage}
           onItemsPerPageChange={handleItemsPerPageChange}
           includePotential={triangleIncludePotential}

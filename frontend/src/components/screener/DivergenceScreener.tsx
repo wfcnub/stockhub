@@ -6,6 +6,7 @@ import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/
 import {
   ApplyButtons,
   FilterField,
+  LiquidityField,
   LookbackSelect,
   NumberField,
   PageSizeSelect,
@@ -51,6 +52,8 @@ export interface DivergenceScreenerProps {
   onGradeFilterChange: (value: GradeFilter) => void;
   lookbackDays: number;
   onLookbackDaysChange: (value: number) => void;
+  minTradedValue: number | null;
+  onMinTradedValueChange: (value: number | null) => void;
   itemsPerPage: number;
   onItemsPerPageChange: (value: number) => void;
   includeInvalidated: boolean;
@@ -84,6 +87,8 @@ export function DivergenceScreener({
   onGradeFilterChange,
   lookbackDays,
   onLookbackDaysChange,
+  minTradedValue,
+  onMinTradedValueChange,
   itemsPerPage,
   onItemsPerPageChange,
   includeInvalidated,
@@ -205,7 +210,7 @@ export function DivergenceScreener({
       />
 
       <Card className="gap-6 px-5 py-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <FilterField label="Strategy" htmlFor="strategyFilter">
             <Select value={strategyFilter} onValueChange={(value) => onStrategyFilterChange(toStrategyFilter(value))}>
               <SelectTrigger id="strategyFilter" className="w-full">
@@ -244,6 +249,7 @@ export function DivergenceScreener({
             </Select>
           </FilterField>
           <LookbackSelect value={lookbackDays} onChange={onLookbackDaysChange} />
+          <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
           <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
         </div>
 

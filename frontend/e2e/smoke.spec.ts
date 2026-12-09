@@ -94,6 +94,25 @@ test.describe('screener', () => {
     await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
     expect(problems).toEqual([]);
   });
+
+  test('liquidity filter filters both screeners and persists in URL', async ({ page, problems }) => {
+    await page.goto('/screener');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+
+    const liquidityInput = page.getByLabel('Min traded value (20d)');
+    await liquidityInput.fill('5500000000');
+
+    await expect(page).toHaveURL(/min_traded_value=5500000000/);
+    await expect(page.getByText('Failed to load signals')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Triangle' }).click();
+    await expect(page).toHaveURL(/mode=triangle/);
+    await expect(page).toHaveURL(/min_traded_value=5500000000/);
+    await expect(page.getByLabel('Min traded value (20d)')).toHaveValue('5500000000');
+    await expect(page.getByText('Failed to load signals')).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
 });
 
 test.describe('ticker chart', () => {

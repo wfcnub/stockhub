@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ITEMS_PER_PAGE_OPTIONS, LOOKBACK_DAYS_OPTIONS } from '@/lib/screenerLogic';
+import { ITEMS_PER_PAGE_OPTIONS, LOOKBACK_DAYS_OPTIONS, parseMinTradedValue } from '@/lib/screenerLogic';
 
 export const STRATEGY_COLORS: Record<string, string> = {
   BULLISH_CONFIRMED: 'var(--signal-confirmed)',
@@ -134,6 +134,30 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
           ))}
         </SelectContent>
       </Select>
+    </FilterField>
+  );
+}
+
+export function LiquidityField({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+}) {
+  return (
+    <FilterField label="Min traded value (20d)" htmlFor="minTradedValue">
+      <Input
+        id="minTradedValue"
+        type="number"
+        inputMode="decimal"
+        min={0}
+        step="any"
+        placeholder="Any"
+        value={value ?? ''}
+        onChange={(e) => onChange(parseMinTradedValue(e.target.value))}
+        className="tabular-nums"
+      />
     </FilterField>
   );
 }

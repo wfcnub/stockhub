@@ -194,7 +194,13 @@ describe('normalizeDivergenceResults', () => {
 
 describe('URL state', () => {
   it('uses the defaults for an empty query', () => {
-    expect(defaults).toMatchObject({ mode: 'divergence', itemsPerPage: 10, page: 0, lookbackDays: 7 });
+    expect(defaults).toMatchObject({
+      mode: 'divergence',
+      itemsPerPage: 10,
+      page: 0,
+      lookbackDays: 7,
+      minTradedValue: null,
+    });
     expect(defaults.divergence).toEqual({
       pivotLeft: 5,
       confirmedMin: 2,
@@ -273,6 +279,7 @@ describe('URL state', () => {
       itemsPerPage: 20,
       page: 1,
       lookbackDays: 3,
+      minTradedValue: 1500000000,
       divergence: defaults.divergence,
       triangle: {
         type: 'descending',
@@ -338,6 +345,17 @@ describe('URL state', () => {
       aggressiveMin: 0,
       aggressiveMax: 0,
     });
+  });
+
+  it('parses and serializes min_traded_value and ignores non-positive or invalid values', () => {
+    expect(fromQuery('min_traded_value=1000000000').minTradedValue).toBe(1000000000);
+    expect(fromQuery('min_traded_value=0').minTradedValue).toBeNull();
+    expect(fromQuery('min_traded_value=-500').minTradedValue).toBeNull();
+    expect(fromQuery('min_traded_value=abc').minTradedValue).toBeNull();
+    expect(buildScreenerSearchParams({ ...defaults, minTradedValue: 500000000 }).toString()).toBe(
+      'min_traded_value=500000000',
+    );
+    expect(buildScreenerSearchParams({ ...defaults, minTradedValue: null }).toString()).toBe('');
   });
 });
 
@@ -418,6 +436,12 @@ describe('request parameters', () => {
       aggressive_right_min: 0,
       aggressive_right_max: 1,
       include_invalidated: true,
+    });
+    expect(buildDivergenceQueryParams(defaults.divergence, 1000000000)).toMatchObject({
+      min_traded_value: 1000000000,
+    });
+    expect(buildTriangleQueryParams(defaults.triangle, 'all', 2500000000)).toMatchObject({
+      min_traded_value: 2500000000,
     });
   });
 
