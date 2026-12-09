@@ -13,6 +13,7 @@ from app.detectors.base import (
     Direction,
     GradingConfig,
     MarketBar,
+    Maturity,
     canonical_params_hash,
     date_to_unix_seconds,
 )
@@ -63,6 +64,12 @@ class DivergenceDetectorPlugin:
         dedup_cooldown_bars=0,
     )
     bucket_keys: tuple[str, ...] = ("sub_type", "grade")
+    maturity: Maturity = "stable"
+    strategy_maturities: Mapping[str, Maturity] = {
+        "BULLISH_CONFIRMED": "stable",
+        "BULLISH_AGGRESSIVE": "experimental",
+        "BULLISH_EMERGING": "experimental",
+    }
 
     def params_hash(self, params: Mapping[str, Any] | None = None) -> str:
         return canonical_params_hash(asdict(_merge_config(params)))

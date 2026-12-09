@@ -109,6 +109,7 @@ def detector_metadata(detector: SignalDetector) -> dict[str, Any]:
         "name": detector.name,
         "version": detector.version,
         "description": detector.description,
+        "maturity": getattr(detector, "maturity", "stable"),
         "directions": list(detector.directions),
         "sub_types": list(detector.sub_types),
         "horizons": list(detector.grading_config.horizons),

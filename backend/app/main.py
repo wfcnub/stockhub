@@ -9,7 +9,17 @@ from sqlalchemy import text
 from app import __version__, get_version
 from app.config import settings
 from app.db.database import SessionLocal, engine
-from app.routers import divergences, indexes, indicators, prices, stats, sync, tickers, triangles
+from app.routers import (
+    divergences,
+    indexes,
+    indicators,
+    prices,
+    signals,
+    stats,
+    sync,
+    tickers,
+    triangles,
+)
 from app.schemas.common import HealthResponse, RootResponse
 
 logger = logging.getLogger(__name__)
@@ -50,6 +60,7 @@ app.include_router(prices.router, prefix="/api/v1", tags=["prices"])
 app.include_router(indicators.router, prefix="/api/v1", tags=["indicators"])
 app.include_router(divergences.router, prefix="/api/v1", tags=["divergences"])
 app.include_router(triangles.router, prefix="/api/v1", tags=["triangles"])
+app.include_router(signals.router, prefix="/api/v1", tags=["signals"])
 app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 
 

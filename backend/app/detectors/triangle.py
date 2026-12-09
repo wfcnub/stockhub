@@ -13,6 +13,7 @@ from app.detectors.base import (
     Direction,
     GradingConfig,
     MarketBar,
+    Maturity,
     canonical_params_hash,
     date_to_unix_seconds,
 )
@@ -104,6 +105,11 @@ class TriangleDetectorPlugin:
         dedup_cooldown_bars=0,
     )
     bucket_keys: tuple[str, ...] = ("direction", "confidence_tier", "volume_tier")
+    maturity: Maturity = "stable"
+    strategy_maturities: Mapping[str, Maturity] = {
+        "BREAKOUT_BULLISH": "stable",
+        "BREAKOUT_BEARISH": "stable",
+    }
 
     def params_hash(self, params: Mapping[str, Any] | None = None) -> str:
         return canonical_params_hash(asdict(_merge_config(params)))

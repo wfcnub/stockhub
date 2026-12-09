@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,29 @@ LOW_SAMPLE_THRESHOLD: int = 30
 DEFAULT_BOOTSTRAP_SAMPLES: int = 1000
 DEFAULT_BOOTSTRAP_SEED: int = 42
 SCOPE_ALL: str = "ALL"
+STRATEGY_HASH_PREFIX: str = "strat:"
+
+
+def compute_strategy_bucket_hash(strategy_id: str) -> str:
+    """Deterministic <=32-char hash for per-strategy rollups in ``signal_bucket_stats``."""
+    digest = hashlib.sha256(strategy_id.encode("utf-8")).hexdigest()[:16]
+    return f"{STRATEGY_HASH_PREFIX}{digest}"
+
+
+def extract_strategy_id(
+    detector_id: str,
+    direction: str,
+    sub_type: str,
+    context: Mapping[str, Any] | None = None,
+) -> str:
+    """Derive the canonical strategy identifier for a persisted ``SignalEvent``."""
+    if context:
+        raw_strategy = context.get("strategy_type")
+        if isinstance(raw_strategy, str) and raw_strategy.strip():
+            return raw_strategy.strip()
+    if detector_id == "triangle":
+        return "BREAKOUT_BULLISH" if direction == "bullish" else "BREAKOUT_BEARISH"
+    return str(sub_type)
 
 
 @dataclass(frozen=True)
@@ -34,6 +58,8 @@ class _OutcomeRow:
     detector_version: str
     signal_date: date
     direction: str
+    sub_type: str
+    context: dict[str, Any]
     bucket: dict[str, Any]
     horizon_bars: int
     status: str
@@ -220,6 +246,8 @@ def rebuild_bucket_stats(
             SignalEvent.detector_version,
             SignalEvent.signal_date,
             SignalEvent.direction,
+            SignalEvent.sub_type,
+            SignalEvent.context,
             SignalEvent.bucket,
             SignalOutcome.horizon_bars,
             SignalOutcome.status,
@@ -262,6 +290,8 @@ def rebuild_bucket_stats(
                 detector_version=str(r.detector_version),
                 signal_date=r.signal_date,
                 direction=str(r.direction),
+                sub_type=str(r.sub_type),
+                context=dict(r.context) if r.context else {},
                 bucket=dict(r.bucket) if r.bucket else {},
                 horizon_bars=int(r.horizon_bars),
                 status=str(r.status),
@@ -280,6 +310,8 @@ def rebuild_bucket_stats(
 
     for row in outcome_rows:
         b_hash = compute_bucket_hash({k: str(v) for k, v in row.bucket.items()})
+        strategy_id = extract_strategy_id(row.detector_id, row.direction, row.sub_type, row.context)
+        s_hash = compute_strategy_bucket_hash(strategy_id)
         scopes = [SCOPE_ALL]
         if row.index_code:
             scopes.append(row.index_code)
@@ -291,6 +323,13 @@ def rebuild_bucket_stats(
                     (row.detector_id, row.detector_version, b_hash, row.horizon_bars, scope)
                 ].append(row)
                 bucket_payloads[(row.detector_id, row.detector_version, b_hash)] = dict(row.bucket)
+            # Strategy-level rollup (for GET /detectors track_record per strategy)
+            groups[(row.detector_id, row.detector_version, s_hash, row.horizon_bars, scope)].append(
+                row
+            )
+            bucket_payloads[(row.detector_id, row.detector_version, s_hash)] = {
+                "strategy": strategy_id
+            }
             # Overall detector rollup (bucket_hash='all')
             groups[
                 (row.detector_id, row.detector_version, ALL_BUCKET_HASH, row.horizon_bars, scope)

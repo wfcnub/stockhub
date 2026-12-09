@@ -1,6 +1,170 @@
 {
   "components": {
     "schemas": {
+      "AuditStatsResponse": {
+        "description": "Summary grading statistics for a set of signals at one horizon.",
+        "properties": {
+          "avg_mae_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Mae Pct"
+          },
+          "avg_mfe_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Mfe Pct"
+          },
+          "baseline_excess_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Pct"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Pct"
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "invalidated": {
+            "title": "Invalidated",
+            "type": "integer"
+          },
+          "invalidation_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Rate"
+          },
+          "low_sample": {
+            "title": "Low Sample",
+            "type": "boolean"
+          },
+          "misses": {
+            "title": "Misses",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "win_rate_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Ci High"
+          },
+          "win_rate_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Ci Low"
+          }
+        },
+        "required": [
+          "n",
+          "hits",
+          "misses",
+          "invalidated",
+          "pending",
+          "win_rate",
+          "expectancy_pct",
+          "ci_low",
+          "ci_high",
+          "win_rate_ci_low",
+          "win_rate_ci_high",
+          "avg_mfe_pct",
+          "avg_mae_pct",
+          "invalidation_rate",
+          "baseline_excess_pct",
+          "low_sample",
+          "horizon"
+        ],
+        "title": "AuditStatsResponse",
+        "type": "object"
+      },
       "AvailableIndicatorTypesResponse": {
         "properties": {
           "indicator_types": {
@@ -184,6 +348,162 @@
           "data"
         ],
         "title": "ChartResponse",
+        "type": "object"
+      },
+      "DetectorRegistryItemResponse": {
+        "description": "Public metadata for one registered detector plugin.",
+        "properties": {
+          "bucket_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Bucket Keys",
+            "type": "array"
+          },
+          "default_horizon": {
+            "title": "Default Horizon",
+            "type": "integer"
+          },
+          "default_params": {
+            "additionalProperties": true,
+            "title": "Default Params",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "directions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Directions",
+            "type": "array"
+          },
+          "horizons": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Horizons",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "maturity": {
+            "enum": [
+              "stable",
+              "experimental"
+            ],
+            "title": "Maturity",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overlay_kind": {
+            "title": "Overlay Kind",
+            "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorStrategyResponse"
+            },
+            "title": "Strategies",
+            "type": "array"
+          },
+          "sub_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sub Types",
+            "type": "array"
+          },
+          "track_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyTrackRecordResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "maturity",
+          "directions",
+          "sub_types",
+          "horizons",
+          "default_horizon",
+          "bucket_keys",
+          "overlay_kind",
+          "default_params",
+          "track_record",
+          "strategies"
+        ],
+        "title": "DetectorRegistryItemResponse",
+        "type": "object"
+      },
+      "DetectorStrategyResponse": {
+        "description": "Per-strategy maturity label and measured track record.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "maturity": {
+            "enum": [
+              "stable",
+              "experimental"
+            ],
+            "title": "Maturity",
+            "type": "string"
+          },
+          "track_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyTrackRecordResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "maturity",
+          "track_record"
+        ],
+        "title": "DetectorStrategyResponse",
+        "type": "object"
+      },
+      "DetectorsListResponse": {
+        "description": "Response envelope for GET /api/v1/detectors.",
+        "properties": {
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorRegistryItemResponse"
+            },
+            "title": "Detectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detectors"
+        ],
+        "title": "DetectorsListResponse",
         "type": "object"
       },
       "DiscoverResponse": {
@@ -1593,6 +1913,586 @@
         "title": "ScreenerRow",
         "type": "object"
       },
+      "SignalHistoryEventResponse": {
+        "description": "One persisted historical signal event with its chart geometry and graded outcomes.",
+        "properties": {
+          "bucket": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Bucket",
+            "type": "object"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "bullish",
+              "bearish"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "entry_price": {
+            "title": "Entry Price",
+            "type": "number"
+          },
+          "geometry": {
+            "additionalProperties": true,
+            "title": "Geometry",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "invalidation_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Level"
+          },
+          "maturity": {
+            "enum": [
+              "stable",
+              "experimental"
+            ],
+            "title": "Maturity",
+            "type": "string"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SignalOutcomeResponse"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "signal_date": {
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "sub_type": {
+            "title": "Sub Type",
+            "type": "string"
+          },
+          "target_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Level"
+          }
+        },
+        "required": [
+          "id",
+          "detector_id",
+          "detector_version",
+          "signal_date",
+          "direction",
+          "sub_type",
+          "entry_price",
+          "invalidation_level",
+          "target_level",
+          "bucket",
+          "geometry",
+          "context",
+          "maturity",
+          "outcomes"
+        ],
+        "title": "SignalHistoryEventResponse",
+        "type": "object"
+      },
+      "SignalOutcomeResponse": {
+        "description": "Graded forward outcome for one signal event at one horizon.",
+        "properties": {
+          "bars_to_invalidation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bars To Invalidation"
+          },
+          "bars_to_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bars To Target"
+          },
+          "exit_bar": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Bar"
+          },
+          "exit_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Return Pct"
+          },
+          "fee_bps": {
+            "title": "Fee Bps",
+            "type": "number"
+          },
+          "mae_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae Pct"
+          },
+          "mfe_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfe Pct"
+          },
+          "net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Return Pct"
+          },
+          "raw_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Return Pct"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "hit",
+              "miss",
+              "invalidated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_hit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Hit"
+          }
+        },
+        "required": [
+          "status",
+          "raw_return_pct",
+          "net_return_pct",
+          "exit_return_pct",
+          "exit_bar",
+          "fee_bps",
+          "mfe_pct",
+          "mae_pct",
+          "bars_to_invalidation",
+          "target_hit",
+          "bars_to_target"
+        ],
+        "title": "SignalOutcomeResponse",
+        "type": "object"
+      },
+      "SignalSummaryResponse": {
+        "description": "Response envelope for GET /api/v1/signals/summary.",
+        "properties": {
+          "bucket": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Bucket",
+            "type": "object"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/AuditStatsResponse"
+          }
+        },
+        "required": [
+          "detector_id",
+          "detector_version",
+          "scope",
+          "bucket",
+          "stats",
+          "computed_at"
+        ],
+        "title": "SignalSummaryResponse",
+        "type": "object"
+      },
+      "SimilarAuditStatsResponse": {
+        "description": "Market-wide bucket stats plus the bucket key-values that were matched.",
+        "properties": {
+          "avg_mae_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Mae Pct"
+          },
+          "avg_mfe_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Mfe Pct"
+          },
+          "baseline_excess_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Pct"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci Low"
+          },
+          "expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Pct"
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "integer"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "invalidated": {
+            "title": "Invalidated",
+            "type": "integer"
+          },
+          "invalidation_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Rate"
+          },
+          "low_sample": {
+            "title": "Low Sample",
+            "type": "boolean"
+          },
+          "matched_keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Matched Keys",
+            "type": "object"
+          },
+          "misses": {
+            "title": "Misses",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "win_rate_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Ci High"
+          },
+          "win_rate_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Ci Low"
+          }
+        },
+        "required": [
+          "n",
+          "hits",
+          "misses",
+          "invalidated",
+          "pending",
+          "win_rate",
+          "expectancy_pct",
+          "ci_low",
+          "ci_high",
+          "win_rate_ci_low",
+          "win_rate_ci_high",
+          "avg_mfe_pct",
+          "avg_mae_pct",
+          "invalidation_rate",
+          "baseline_excess_pct",
+          "low_sample",
+          "horizon",
+          "matched_keys"
+        ],
+        "title": "SimilarAuditStatsResponse",
+        "type": "object"
+      },
+      "SimilarExampleResponse": {
+        "description": "One recent historical signal from the same similarity bucket.",
+        "properties": {
+          "entry_price": {
+            "title": "Entry Price",
+            "type": "number"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "exit_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Return Pct"
+          },
+          "net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Return Pct"
+          },
+          "signal_date": {
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "hit",
+              "miss",
+              "invalidated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "symbol",
+          "signal_date",
+          "entry_price",
+          "net_return_pct",
+          "exit_return_pct",
+          "status"
+        ],
+        "title": "SimilarExampleResponse",
+        "type": "object"
+      },
+      "SimilarSignalsResponse": {
+        "description": "Response envelope for GET /api/v1/signals/{event_id}/similar.",
+        "properties": {
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "matched_keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Matched Keys",
+            "type": "object"
+          },
+          "recent_examples": {
+            "items": {
+              "$ref": "#/components/schemas/SimilarExampleResponse"
+            },
+            "title": "Recent Examples",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/AuditStatsResponse"
+          }
+        },
+        "required": [
+          "event_id",
+          "detector_id",
+          "detector_version",
+          "horizon",
+          "scope",
+          "matched_keys",
+          "stats",
+          "recent_examples"
+        ],
+        "title": "SimilarSignalsResponse",
+        "type": "object"
+      },
       "StatsIndex": {
         "properties": {
           "code": {
@@ -1669,6 +2569,38 @@
           "indexes"
         ],
         "title": "StatsResponse",
+        "type": "object"
+      },
+      "StrategyTrackRecordResponse": {
+        "description": "Measured track record sourced from persisted signal_bucket_stats (no hardcoded numbers).",
+        "properties": {
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "evaluated_at": {
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "horizons": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AuditStatsResponse"
+            },
+            "title": "Horizons",
+            "type": "object"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "detector_version",
+          "evaluated_at",
+          "horizons"
+        ],
+        "title": "StrategyTrackRecordResponse",
         "type": "object"
       },
       "SyncIdleResponse": {
@@ -2056,6 +2988,57 @@
           "data"
         ],
         "title": "TickerListResponse",
+        "type": "object"
+      },
+      "TickerSignalHistoryResponse": {
+        "description": "Response envelope for GET /api/v1/tickers/{symbol}/signals/history.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SignalHistoryEventResponse"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "similar_summary": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SimilarAuditStatsResponse"
+            },
+            "title": "Similar Summary",
+            "type": "object"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "ticker_summary": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AuditStatsResponse"
+            },
+            "title": "Ticker Summary",
+            "type": "object"
+          },
+          "view_summary": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AuditStatsResponse"
+            },
+            "title": "View Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "symbol",
+          "horizon",
+          "events",
+          "ticker_summary",
+          "view_summary",
+          "similar_summary"
+        ],
+        "title": "TickerSignalHistoryResponse",
         "type": "object"
       },
       "TickerTrianglesResponse": {
@@ -2826,6 +3809,29 @@
         "tags": [
           "triangles",
           "triangles"
+        ]
+      }
+    },
+    "/api/v1/detectors": {
+      "get": {
+        "description": "List all registered signal detectors with maturity labels and measured track records.",
+        "operationId": "get_detectors_api_v1_detectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectorsListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Detectors",
+        "tags": [
+          "signals",
+          "signals"
         ]
       }
     },
@@ -4073,6 +5079,335 @@
         ]
       }
     },
+    "/api/v1/signals/summary": {
+      "get": {
+        "description": "Return market-wide AuditStats for a detector and optional bucket filters.",
+        "operationId": "get_signals_summary_api_v1_signals_summary_get",
+        "parameters": [
+          {
+            "description": "Registered detector ID (e.g. divergence, triangle)",
+            "in": "query",
+            "name": "detector_id",
+            "required": true,
+            "schema": {
+              "description": "Registered detector ID (e.g. divergence, triangle)",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]*$",
+              "title": "Detector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Grading horizon in trading bars (5, 10, 20, 60)",
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Grading horizon in trading bars (5, 10, 20, 60)",
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Horizon",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+              "title": "Index Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sub_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sub Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grade",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grade"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confidence_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence Tier"
+            }
+          },
+          {
+            "in": "query",
+            "name": "volume_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Volume Tier"
+            }
+          },
+          {
+            "description": "Optional generic bucket filters as CSV key=value pairs",
+            "in": "query",
+            "name": "bucket_filter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional generic bucket filters as CSV key=value pairs",
+              "title": "Bucket Filter"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Signals Summary",
+        "tags": [
+          "signals",
+          "signals"
+        ]
+      }
+    },
+    "/api/v1/signals/{event_id}/similar": {
+      "get": {
+        "description": "Return bucket AuditStats and recent similar historical examples for one signal event.",
+        "operationId": "get_similar_signals_api_v1_signals__event_id__similar_get",
+        "parameters": [
+          {
+            "description": "Persisted signal_events.id",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "description": "Persisted signal_events.id",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Event Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Grading horizon in trading bars (5, 10, 20, 60)",
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Grading horizon in trading bars (5, 10, 20, 60)",
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Horizon",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+              "title": "Index Code"
+            }
+          },
+          {
+            "description": "Maximum number of recent similar examples to return",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "description": "Maximum number of recent similar examples to return",
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarSignalsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Similar Signals",
+        "tags": [
+          "signals",
+          "signals"
+        ]
+      }
+    },
     "/api/v1/stats": {
       "get": {
         "description": "Get platform statistics for the Hero section.\n\nReturns aggregate data for the Landing Page Hero section.",
@@ -4943,6 +6278,154 @@
         "tags": [
           "tickers",
           "tickers"
+        ]
+      }
+    },
+    "/api/v1/tickers/{symbol}/signals/history": {
+      "get": {
+        "description": "Return persisted historical signals, graded outcomes, and audit summaries for one ticker.",
+        "operationId": "get_ticker_signal_history_api_v1_tickers__symbol__signals_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "description": "CSV of detector IDs to include (default: all registered detectors)",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "CSV of detector IDs to include (default: all registered detectors)",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "View range start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "View range start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "View range end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "View range end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          },
+          {
+            "description": "Primary grading horizon in trading bars (5, 10, 20, 60)",
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Primary grading horizon in trading bars (5, 10, 20, 60)",
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Horizon",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Include signals whose outcome at the requested horizon is still pending",
+            "in": "query",
+            "name": "include_pending",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Include signals whose outcome at the requested horizon is still pending",
+              "title": "Include Pending",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerSignalHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ticker Signal History",
+        "tags": [
+          "signals",
+          "signals"
         ]
       }
     },
