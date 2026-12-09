@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartDataPoint } from '@/types';
-import { TickerChart } from './TickerChart';
+import { TickerChart, type TickerChartProps } from './TickerChart';
+
+const createChartMock = vi.fn();
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: 'dark' }),
@@ -10,6 +13,7 @@ vi.mock('next-themes', () => ({
 vi.mock('lightweight-charts', () => {
   const createSeries = () => ({
     setData: vi.fn(),
+    applyOptions: vi.fn(),
     priceToCoordinate: vi.fn(() => 0),
     priceScale: () => ({ applyOptions: vi.fn() }),
   });
@@ -19,22 +23,26 @@ vi.mock('lightweight-charts', () => {
     CandlestickSeries: 'CandlestickSeries',
     HistogramSeries: 'HistogramSeries',
     LineSeries: 'LineSeries',
-    createChart: vi.fn(() => ({
-      addSeries: vi.fn(() => createSeries()),
-      priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-      timeScale: () => ({
-        fitContent: vi.fn(),
-        timeToCoordinate: vi.fn(() => 0),
-        subscribeVisibleLogicalRangeChange: vi.fn(),
-        subscribeVisibleTimeRangeChange: vi.fn(),
-        unsubscribeVisibleLogicalRangeChange: vi.fn(),
-        unsubscribeVisibleTimeRangeChange: vi.fn(),
-      }),
-      subscribeCrosshairMove: vi.fn(),
-      unsubscribeCrosshairMove: vi.fn(),
-      applyOptions: vi.fn(),
-      remove: vi.fn(),
-    })),
+    createChart: (...args: unknown[]) => {
+      createChartMock(...args);
+      return {
+        addSeries: vi.fn(() => createSeries()),
+        removeSeries: vi.fn(),
+        priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+        timeScale: () => ({
+          fitContent: vi.fn(),
+          timeToCoordinate: vi.fn(() => 0),
+          subscribeVisibleLogicalRangeChange: vi.fn(),
+          subscribeVisibleTimeRangeChange: vi.fn(),
+          unsubscribeVisibleLogicalRangeChange: vi.fn(),
+          unsubscribeVisibleTimeRangeChange: vi.fn(),
+        }),
+        subscribeCrosshairMove: vi.fn(),
+        unsubscribeCrosshairMove: vi.fn(),
+        applyOptions: vi.fn(),
+        remove: vi.fn(),
+      };
+    },
   };
 });
 
@@ -46,66 +54,66 @@ const SAMPLE_DATA: ChartDataPoint[] = [
   },
 ];
 
+function buildProps(overrides: Partial<TickerChartProps> = {}): TickerChartProps {
+  return {
+    symbol: 'BBCA',
+    data: SAMPLE_DATA,
+    divergences: [],
+    triangles: [],
+    isLoading: false,
+    error: null,
+    selectedRange: 'ALL',
+    selectedMA: [20, 50],
+    showRsi: false,
+    showMacd: true,
+    macdType: 'sma',
+    overlays: [],
+    histLayers: [],
+    horizon: 20,
+    selectedSignalId: null,
+    onRangeChange: vi.fn(),
+    onMAChange: vi.fn(),
+    onShowRsiChange: vi.fn(),
+    onShowMacdChange: vi.fn(),
+    onMacdTypeChange: vi.fn(),
+    onOverlaysChange: vi.fn(),
+    onHistLayersChange: vi.fn(),
+    onHorizonChange: vi.fn(),
+    onClearSelectedSignal: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe('TickerChart', () => {
-  it('opens in Price view by default', () => {
-    render(
-      <TickerChart
-        symbol="BBCA"
-        data={SAMPLE_DATA}
-        divergences={[]}
-        triangles={[]}
-        isLoading={false}
-        error={null}
-        selectedRange="ALL"
-        selectedMA={[]}
-        onRangeChange={vi.fn()}
-        onMAChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole('heading', { name: 'Price' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Price' })).toBeChecked();
+  beforeEach(() => {
+    createChartMock.mockClear();
   });
 
-  it('respects initialViewMode="triangle_patterns" on first render', () => {
-    render(
-      <TickerChart
-        symbol="BBNI"
-        data={SAMPLE_DATA}
-        divergences={[]}
-        triangles={[]}
-        isLoading={false}
-        error={null}
-        initialViewMode="triangle_patterns"
-        selectedRange="ALL"
-        selectedMA={[]}
-        onRangeChange={vi.fn()}
-        onMAChange={vi.fn()}
-      />,
-    );
+  it('keeps one Lightweight Charts instance alive across MA, RSI, overlay, and refetch updates', () => {
+    const props = buildProps();
+    const { rerender } = render(<TickerChart {...props} />);
+    expect(createChartMock).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByRole('heading', { name: 'Triangle patterns' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Triangle patterns' })).toBeChecked();
+    rerender(<TickerChart {...props} selectedMA={[10, 20, 50, 200]} showRsi={true} overlays={['triangle']} />);
+    expect(createChartMock).toHaveBeenCalledTimes(1);
+
+    rerender(<TickerChart {...props} isLoading={true} />);
+    expect(createChartMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('progressbar', { name: 'Updating chart data' })).toBeInTheDocument();
   });
 
-  it('respects initialViewMode="bullish_divergence" on first render', () => {
-    render(
-      <TickerChart
-        symbol="BBNI"
-        data={SAMPLE_DATA}
-        divergences={[]}
-        triangles={[]}
-        isLoading={false}
-        error={null}
-        initialViewMode="bullish_divergence"
-        selectedRange="ALL"
-        selectedMA={[]}
-        onRangeChange={vi.fn()}
-        onMAChange={vi.fn()}
-      />,
-    );
+  it('opens Indicators and Overlays popovers and forwards toggle changes', async () => {
+    const user = userEvent.setup();
+    const onShowRsiChange = vi.fn();
+    const onOverlaysChange = vi.fn();
+    render(<TickerChart {...buildProps({ onShowRsiChange, onOverlaysChange })} />);
 
-    expect(screen.getByRole('heading', { name: 'Price and RSI divergences' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Bullish divergence' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: /Indicators/i }));
+    await user.click(screen.getByRole('switch', { name: 'RSI 14 pane' }));
+    expect(onShowRsiChange).toHaveBeenCalledWith(true);
+
+    await user.click(screen.getByRole('button', { name: /Overlays/i }));
+    await user.click(screen.getByRole('switch', { name: 'Triangle patterns' }));
+    expect(onOverlaysChange).toHaveBeenCalledWith(['triangle']);
   });
 });

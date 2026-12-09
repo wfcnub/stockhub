@@ -1,18 +1,10 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import type {
-  ChartDataPoint,
-  TimeRangeValue,
-  DivergenceEvent,
-  TriangleEvent,
-  TriangleType,
-  TriangleConfigParams,
-  MACDMovingAverageType,
-} from '@/types';
+import type { ChartDataPoint, DivergenceEvent, TriangleEvent, TriangleType, TriangleConfigParams } from '@/types';
 import { chartQuery, tickerDivergencesQuery, tickerQuery, tickerTrianglesQuery } from '@/lib/queries';
 import { KeyMetrics, TickerChart, MACDChart } from '@/components/ticker';
 import { ChevronLeft } from 'lucide-react';
@@ -20,15 +12,13 @@ import { ControlShell } from '@/components/layout/ControlShell';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { parseBooleanParam, parseBoundedInteger, parseChartViewMode } from '@/lib/urlParams';
+import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
+import { buildChartPageSearchParams, parseChartPageState, type ChartPageState } from '@/lib/chartPageState';
 
 // Stable empty references so memoised values do not change identity on every render.
 const EMPTY_CHART_DATA: ChartDataPoint[] = [];
 const EMPTY_DIVERGENCES: DivergenceEvent[] = [];
 const EMPTY_TRIANGLES: TriangleEvent[] = [];
-
-const DEFAULT_MA_PERIODS = [10, 15, 20, 50, 100, 200];
 
 const DEFAULT_TRIANGLE_LOOKBACK_BARS = 60;
 const DEFAULT_TRIANGLE_PIVOT_LEFT = 3;
@@ -41,17 +31,26 @@ function normalizeIndexCode(value: string): string {
 
 export default function TickerDetailPage() {
   const params = useParams();
+  const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const symbol = params.symbol as string;
 
-  const [selectedRange, setSelectedRange] = useState<TimeRangeValue>('ALL');
-  const [selectedMA, setSelectedMA] = useState<number[]>(DEFAULT_MA_PERIODS);
-  const [selectedMacdType, setSelectedMacdType] = useState<MACDMovingAverageType>('sma');
+  const pageState = useMemo(() => parseChartPageState(searchParams), [searchParams]);
 
-  const initialViewMode = parseChartViewMode(searchParams.get('mode'));
+  const updateState = useCallback(
+    (patch: Partial<ChartPageState>) => {
+      const nextState: ChartPageState = { ...pageState, ...patch };
+      const nextParams = buildChartPageSearchParams(nextState, searchParams);
+      const query = nextParams.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pageState, pathname, router, searchParams],
+  );
 
   const triangleQueryParams = useMemo<TriangleConfigParams | undefined>(() => {
-    if (initialViewMode !== 'triangle_patterns') {
+    const hasTriangleOverlay = pageState.overlays.includes('triangle');
+    if (!hasTriangleOverlay && searchParams.get('mode') !== 'triangle') {
       return undefined;
     }
 
@@ -96,19 +95,18 @@ export default function TickerDetailPage() {
       min_confidence: minConfidence,
       index_code: indexCode || undefined,
     };
-  }, [initialViewMode, searchParams]);
+  }, [pageState.overlays, searchParams]);
 
   const tickerResult = useQuery(tickerQuery(symbol));
   const chartResult = useQuery({
     ...chartQuery(symbol, {
-      range: selectedRange,
-      ma_periods: selectedMA.length > 0 ? selectedMA.join(',') : undefined,
+      range: pageState.range,
+      ma_periods: pageState.ma.length > 0 ? pageState.ma.join(',') : undefined,
     }),
-    // Keep showing the previous range/MA data (under the loading overlay) while the next one loads.
+    // Keep showing the previous range/MA data under the progress bar while the next one loads.
     placeholderData: keepPreviousData,
   });
-  // Divergence and triangle overlays are optional: a failed request never blocks the main chart,
-  // it just shows no overlay.
+  // Divergence and triangle overlays are optional: a failed request never blocks the main chart.
   const divergencesResult = useQuery(tickerDivergencesQuery(symbol, { include_invalidated: true }));
   const trianglesResult = useQuery(tickerTrianglesQuery(symbol, triangleQueryParams));
 
@@ -128,8 +126,7 @@ export default function TickerDetailPage() {
         return point;
       }
 
-      const selectedMacd = modeData[selectedMacdType] ?? modeData.sma ?? modeData.ema ?? point.indicators.macd;
-
+      const selectedMacd = modeData[pageState.macdType] ?? modeData.sma ?? modeData.ema ?? point.indicators.macd;
       if (!selectedMacd) {
         return point;
       }
@@ -144,11 +141,11 @@ export default function TickerDetailPage() {
         } as ChartDataPoint['indicators'],
       };
     });
-  }, [rawChartData, selectedMacdType]);
+  }, [rawChartData, pageState.macdType]);
 
   const isSelectedMacdModeAvailable = useMemo(() => {
-    return rawChartData.some((point) => Boolean(point.indicators.macd_modes?.[selectedMacdType]));
-  }, [rawChartData, selectedMacdType]);
+    return rawChartData.some((point) => Boolean(point.indicators.macd_modes?.[pageState.macdType]));
+  }, [rawChartData, pageState.macdType]);
 
   if (isLoading) {
     return (
@@ -161,7 +158,7 @@ export default function TickerDetailPage() {
       >
         <div className="space-y-6" aria-busy="true">
           <Skeleton className="h-40 rounded-xl" />
-          <Skeleton className="h-[520px] rounded-xl" />
+          <Skeleton className="h-[580px] rounded-xl" />
           <Skeleton className="h-48 rounded-xl" />
         </div>
       </ControlShell>
@@ -196,52 +193,53 @@ export default function TickerDetailPage() {
       )}
 
       <TickerChart
-        key={`${symbol}:${initialViewMode}`}
         symbol={symbol}
         data={rawChartData}
         divergences={divergences}
         triangles={triangles}
         isLoading={chartLoading}
         error={chartError}
-        initialViewMode={initialViewMode}
-        selectedRange={selectedRange}
-        selectedMA={selectedMA}
-        onRangeChange={setSelectedRange}
-        onMAChange={setSelectedMA}
+        selectedRange={pageState.range}
+        selectedMA={pageState.ma}
+        showRsi={pageState.showRsi}
+        showMacd={pageState.showMacd}
+        macdType={pageState.macdType}
+        overlays={pageState.overlays}
+        histLayers={pageState.hist}
+        horizon={pageState.horizon}
+        selectedSignalId={pageState.sig}
+        onRangeChange={(range) => updateState({ range })}
+        onMAChange={(ma) => updateState({ ma })}
+        onShowRsiChange={(showRsi) => updateState({ showRsi })}
+        onShowMacdChange={(showMacd) => updateState({ showMacd })}
+        onMacdTypeChange={(macdType) => updateState({ macdType })}
+        onOverlaysChange={(overlays) => {
+          const addedDivergence = overlays.includes('divergence') && !pageState.overlays.includes('divergence');
+          updateState({
+            overlays,
+            ...(addedDivergence ? { showRsi: true } : {}),
+          });
+        }}
+        onHistLayersChange={(hist) => updateState({ hist })}
+        onHorizonChange={(horizon) => updateState({ horizon })}
+        onClearSelectedSignal={() => updateState({ sig: null })}
       />
 
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-lg font-bold">Momentum</h3>
-          <div className="flex items-center gap-2">
-            <span id="macd-type-label" className="text-sm text-muted-foreground">
-              MACD average
-            </span>
-            <ToggleGroup
-              type="single"
-              spacing={1}
-              value={selectedMacdType}
-              onValueChange={(value) => value && setSelectedMacdType(value as MACDMovingAverageType)}
-              aria-labelledby="macd-type-label"
-            >
-              {(['sma', 'ema'] as const).map((mode) => (
-                <ToggleGroupItem key={mode} value={mode} className="h-8 px-3 text-xs font-semibold uppercase">
-                  {mode}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+      {pageState.showMacd ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-muted-foreground">
+              Momentum · MACD ({pageState.macdType.toUpperCase()})
+            </h3>
+            {!isSelectedMacdModeAvailable ? (
+              <p className="text-xs text-muted-foreground">
+                {pageState.macdType.toUpperCase()} unavailable; showing stored MACD.
+              </p>
+            ) : null}
           </div>
+          <MACDChart data={macdChartData} mode={pageState.macdType} />
         </div>
-
-        {!isSelectedMacdModeAvailable ? (
-          <p className="text-xs text-muted-foreground">
-            {selectedMacdType.toUpperCase()} data is not available yet for this ticker; showing the stored MACD series
-            instead.
-          </p>
-        ) : null}
-
-        <MACDChart data={macdChartData} mode={selectedMacdType} />
-      </div>
+      ) : null}
     </ControlShell>
   );
 }

@@ -97,32 +97,109 @@ test.describe('screener', () => {
 });
 
 test.describe('ticker chart', () => {
-  test('the divergence and triangle views switch without errors', async ({ page, problems }) => {
-    await page.goto('/tickers/BBCA');
-    await expect(page.locator('canvas').first()).toBeVisible();
-    await page.getByRole('radio', { name: 'Bullish divergence' }).click();
-    await expect(page.getByRole('radio', { name: 'Bullish divergence' })).toBeChecked();
-    await page.getByRole('radio', { name: 'Triangle patterns' }).click();
-    await expect(page.getByRole('radio', { name: 'Triangle patterns' })).toBeChecked();
-    await page.waitForLoadState('networkidle');
-    expect(problems).toEqual([]);
-  });
-
-  test('?mode=triangle opens the chart on Triangle patterns', async ({ page, problems }) => {
+  test('compact toolbar popovers, audit panel and ?mode aliases work and persist in URL', async ({
+    page,
+    problems,
+  }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA?mode=triangle');
     await expect(page.locator('canvas').first()).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Triangle patterns' })).toBeChecked();
-    await expect(page.getByRole('heading', { name: 'Triangle patterns' })).toBeVisible();
+
+    // Legacy ?mode=triangle activates the Triangle overlay on first load.
+    await page.getByRole('button', { name: /Overlays/i }).click();
+    await expect(page.getByRole('switch', { name: 'Triangle patterns' })).toBeChecked();
+    await page.getByRole('switch', { name: 'Bullish RSI divergence' }).click();
+    await expect(page).toHaveURL(/overlays=divergence(%2C|,)triangle/);
+    await page.keyboard.press('Escape');
+
+    // Indicators popover toggles RSI and MACD settings.
+    await page.getByRole('button', { name: /Indicators/i }).click();
+    await expect(page.getByRole('switch', { name: 'RSI 14 pane' })).toBeChecked();
+    await page.getByRole('radio', { name: 'ema' }).click();
+    await expect(page).toHaveURL(/macd=ema/);
+    await page.keyboard.press('Escape');
+
+    // Audit panel toggles historical layers and horizon in URL.
+    await page.getByRole('button', { name: /Audit/i }).click();
+    const auditDock = page.getByTestId('signal-audit-dock');
+    await expect(auditDock).toBeVisible();
+    await auditDock.getByRole('switch', { name: 'Triangle patterns' }).click();
+    await expect(page).toHaveURL(/hist=triangle/);
+    await auditDock.getByRole('radio', { name: '+60d' }).click();
+    await expect(page).toHaveURL(/horizon=60/);
+
     await page.waitForLoadState('networkidle');
     expect(problems).toEqual([]);
   });
 
-  test('?mode=divergence opens the chart on Bullish divergence', async ({ page, problems }) => {
+  test('?mode=divergence opens with Bullish RSI divergence overlay and RSI pane active', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA?mode=divergence');
     await expect(page.locator('canvas').first()).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Bullish divergence' })).toBeChecked();
-    await expect(page.getByRole('heading', { name: 'Price and RSI divergences' })).toBeVisible();
+
+    await page.getByRole('button', { name: /Overlays/i }).click();
+    await expect(page.getByRole('switch', { name: 'Bullish RSI divergence' })).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'Triangle patterns' })).not.toBeChecked();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: /Indicators/i }).click();
+    await expect(page.getByRole('switch', { name: 'RSI 14 pane' })).toBeChecked();
+    await page.keyboard.press('Escape');
+
     await page.waitForLoadState('networkidle');
+    expect(problems).toEqual([]);
+  });
+
+  test('toggling range, indicators, overlays, and audit panel causes zero layout shift (CLS = 0)', async ({
+    page,
+    problems,
+  }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    const initialRect = await page.getByTestId('chart-hud').boundingBox();
+    expect(initialRect).not.toBeNull();
+
+    // Install a Web Vitals LayoutShift observer.
+    await page.evaluate(() => {
+      const win = window as unknown as { __stockhubCls: number };
+      win.__stockhubCls = 0;
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & { value?: number; hadRecentInput?: boolean };
+          if (!shift.hadRecentInput) {
+            win.__stockhubCls += shift.value ?? 0;
+          }
+        }
+      });
+      observer.observe({ type: 'layout-shift', buffered: false });
+    });
+
+    await page.getByRole('radio', { name: '1Y' }).click();
+    await page.waitForLoadState('networkidle');
+
+    await page.getByRole('button', { name: /Indicators/i }).click();
+    await page.getByRole('button', { name: 'MA 200' }).click();
+    await page.getByRole('switch', { name: 'RSI 14 pane' }).click();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: /Overlays/i }).click();
+    await page.getByRole('switch', { name: 'Bullish RSI divergence' }).click();
+    await page.getByRole('switch', { name: 'Triangle patterns' }).click();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: /Audit/i }).click();
+    await expect(page.getByTestId('signal-audit-dock')).toBeVisible();
+    await page.getByRole('button', { name: 'Close Signal Audit panel' }).click();
+
+    await page.waitForLoadState('networkidle');
+    const finalRect = await page.getByTestId('chart-hud').boundingBox();
+    expect(finalRect?.y).toBe(initialRect?.y);
+    expect(finalRect?.height).toBe(initialRect?.height);
+    const cls = await page.evaluate(() => (window as unknown as { __stockhubCls: number }).__stockhubCls);
+    expect(cls).toBe(0);
     expect(problems).toEqual([]);
   });
 });

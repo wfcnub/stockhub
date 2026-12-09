@@ -34,24 +34,6 @@ export function parseBoundedInteger(
   return rounded;
 }
 
-export type ChartViewMode = 'default' | 'bullish_divergence' | 'triangle_patterns';
-
-/** Maps the ticker URL `?mode=` query param to the initial chart view mode. */
-export function parseChartViewMode(value: string | null | undefined): ChartViewMode {
-  if (isBlank(value)) {
-    return 'default';
-  }
-
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'triangle') {
-    return 'triangle_patterns';
-  }
-  if (normalized === 'divergence') {
-    return 'bullish_divergence';
-  }
-  return 'default';
-}
-
 /** `1/true/yes/on` are true, anything else that is set is false; missing or empty yields `fallback`. */
 export function parseBooleanParam(value: string | null | undefined, fallback = false): boolean {
   if (isBlank(value)) {
