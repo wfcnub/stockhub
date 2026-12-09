@@ -560,6 +560,19 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
   return params;
 }
 
+/** The ticker page link from a divergence row; opens the chart in divergence mode and preserves audit=1 when on. */
+export function divergenceTickerHref(
+  symbol: string,
+  divergence: Pick<DivergenceSettings, 'includeInvalidated'>,
+): string {
+  const params = new URLSearchParams();
+  params.set('mode', 'divergence');
+  if (divergence.includeInvalidated) {
+    params.set('audit', '1');
+  }
+  return `/tickers/${symbol}?${params.toString()}`;
+}
+
 /** The ticker page link from a triangle row; it carries the triangle filters so the chart shows the same patterns. */
 export function triangleTickerHref(symbol: string, triangle: TriangleFilters): string {
   const params = new URLSearchParams();

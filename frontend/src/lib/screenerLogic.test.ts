@@ -6,6 +6,7 @@ import {
   buildScreenerSearchParams,
   buildTriangleQueryParams,
   clampDivergenceWindows,
+  divergenceTickerHref,
   filterDivergenceResults,
   filterTriangleResults,
   formatBreakoutDirection,
@@ -296,6 +297,16 @@ describe('URL state', () => {
       },
     };
     expect(fromQuery(buildScreenerSearchParams(state).toString())).toEqual(state);
+  });
+
+  it('links to the ticker page with divergence mode and never mode=triangle', () => {
+    const basic = divergenceTickerHref('BBCA', { includeInvalidated: false });
+    expect(basic).toBe('/tickers/BBCA?mode=divergence');
+    expect(basic).not.toContain('mode=triangle');
+
+    const audited = divergenceTickerHref('BBCA', { includeInvalidated: true });
+    expect(audited).toBe('/tickers/BBCA?mode=divergence&audit=1');
+    expect(audited).not.toContain('mode=triangle');
   });
 
   it('links to the ticker page with the triangle filters', () => {
