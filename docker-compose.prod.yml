@@ -36,8 +36,23 @@ services:
       - FOWNER
       - SETGID
       - SETUID
-    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=50"]
-    shm_size: 256mb
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - max_connections=50
+    shm_size: 512mb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -46,7 +61,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          memory: 2g
     networks: [internal]
 
   backend:
