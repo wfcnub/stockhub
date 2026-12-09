@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.2.10)
+# StockHub API Contract (v1.3.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -29,6 +29,10 @@
 | `/screener/divergences` | GET | Market-level divergence screener |
 | `/charts/{ticker_symbol}/triangles` | GET | Triangle events for ticker overlays |
 | `/screener/triangles` | GET | Market-level triangle screener |
+| `/detectors` | GET | Registered signal detectors, maturity labels, and measured track records |
+| `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
+| `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
+| `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -986,6 +990,189 @@ Known legacy deviation:
 
 ---
 
+## 12. Signal History, Audit Stats & Detector Registry
+
+Read-only endpoints over persisted `signal_events`, `signal_outcomes`, and `signal_bucket_stats` (see `SIGNAL_HISTORY.md` and `DB_DESIGN.md` v1.4.0).
+
+Shared `AuditStats` shape:
+```json
+{
+  "n": 42,
+  "hits": 22,
+  "misses": 14,
+  "invalidated": 6,
+  "pending": 2,
+  "win_rate": 0.5238,
+  "expectancy_pct": 0.85,
+  "ci_low": -0.12,
+  "ci_high": 1.84,
+  "win_rate_ci_low": 0.38,
+  "win_rate_ci_high": 0.67,
+  "avg_mfe_pct": 4.2,
+  "avg_mae_pct": -2.1,
+  "invalidation_rate": 0.1429,
+  "baseline_excess_pct": 0.41,
+  "low_sample": false,
+  "horizon": 20
+}
+```
+`low_sample` is `true` when `n < 30`. `expectancy_pct` is mean `exit_return_pct` across resolved signals (invalidated signals are booked at the close of their invalidation bar, net of round-trip `fee_bps`).
+
+### GET /detectors
+
+Returns all registered signal detector plugins with per-detector and per-strategy `maturity` (`stable` | `experimental`) and their latest measured `track_record` sourced from `signal_bucket_stats` (`scope="ALL"`). No numbers are hardcoded; `track_record` is `null` before backfill.
+
+- Divergence strategies `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` are marked `experimental`; `BULLISH_CONFIRMED` and triangle `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` are `stable`.
+
+**Response:**
+```json
+{
+  "detectors": [
+    {
+      "id": "divergence",
+      "name": "Bullish RSI divergence",
+      "version": "1.0.0",
+      "description": "Detects bullish regular and hidden RSI(14) divergences stamped at the confirming bar (invalidation at p1.low per #72).",
+      "maturity": "stable",
+      "directions": ["bullish"],
+      "sub_types": ["regular", "hidden"],
+      "horizons": [5, 10, 20, 60],
+      "default_horizon": 20,
+      "bucket_keys": ["sub_type", "grade"],
+      "overlay_kind": "lines",
+      "default_params": {},
+      "track_record": {
+        "source": "signal_bucket_stats",
+        "detector_version": "1.0.0",
+        "evaluated_at": "2026-12-09T10:00:00+00:00",
+        "horizons": { "20": "<AuditStats>" }
+      },
+      "strategies": [
+        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "track_record": null },
+        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "track_record": null },
+        { "id": "BULLISH_EMERGING", "maturity": "experimental", "track_record": null }
+      ]
+    }
+  ]
+}
+```
+
+### GET /tickers/{symbol}/signals/history
+
+Returns persisted historical signal events, per-horizon graded outcomes, and ticker/view/similar audit summaries for one ticker (current detector version).
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| detector_id | string | null | Optional CSV of registered detector IDs (default: all) |
+| start_date | date | null | View range start (`YYYY-MM-DD`) |
+| end_date | date | null | View range end (`YYYY-MM-DD`) |
+| horizon | int | 20 | Primary grading horizon (`5`, `10`, `20`, `60`) |
+| include_pending | bool | true | Include events whose outcome at `horizon` is `pending` |
+
+**Errors:** `404` unknown ticker or detector; `400` invalid `horizon` or `start_date > end_date`.
+
+**Response:**
+```json
+{
+  "symbol": "BBNI",
+  "horizon": 20,
+  "events": [
+    {
+      "id": 123,
+      "detector_id": "triangle",
+      "detector_version": "1.0.0",
+      "signal_date": "2026-03-02",
+      "direction": "bullish",
+      "sub_type": "symmetrical",
+      "entry_price": 4410.0,
+      "invalidation_level": 4300.0,
+      "target_level": 4700.0,
+      "bucket": { "direction": "bullish", "confidence_tier": "high", "volume_tier": "high" },
+      "geometry": {},
+      "context": {},
+      "maturity": "stable",
+      "outcomes": {
+        "20": {
+          "status": "hit",
+          "raw_return_pct": 4.4,
+          "net_return_pct": 4.0,
+          "exit_return_pct": 4.0,
+          "exit_bar": 20,
+          "fee_bps": 40.0,
+          "mfe_pct": 5.2,
+          "mae_pct": -0.3,
+          "bars_to_invalidation": null,
+          "target_hit": true,
+          "bars_to_target": 12
+        }
+      }
+    }
+  ],
+  "ticker_summary": { "triangle": "<AuditStats>" },
+  "view_summary": { "triangle": "<AuditStats>" },
+  "similar_summary": { "triangle": "<AuditStats + matched_keys>" }
+}
+```
+
+### GET /signals/summary
+
+Returns market-wide `AuditStats` for a detector and optional bucket filters (from `signal_bucket_stats` for full/no bucket filters, or aggregated on demand for partial bucket filters).
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| detector_id | string | required | Registered detector ID |
+| horizon | int | 20 | Grading horizon (`5`, `10`, `20`, `60`) |
+| index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
+| sub_type | string | null | Bucket filter (divergence) |
+| grade | string | null | Bucket filter (divergence) |
+| direction | string | null | Bucket filter (triangle) |
+| confidence_tier | string | null | Bucket filter (triangle) |
+| volume_tier | string | null | Bucket filter (triangle) |
+| bucket_filter | string | null | Generic CSV `key=value` bucket filters |
+
+**Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key.
+
+### GET /signals/{event_id}/similar
+
+Returns the event's similarity-bucket `AuditStats` and recent historical examples from the same bucket (excluding `event_id`).
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| horizon | int | 20 | Grading horizon (`5`, `10`, `20`, `60`) |
+| index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
+| limit | int | 10 | Max `recent_examples` rows (`1`-`50`) |
+
+**Errors:** `404` unknown `event_id` or `index_code`; `400` invalid `horizon`.
+
+**Response:**
+```json
+{
+  "event_id": 123,
+  "detector_id": "triangle",
+  "detector_version": "1.0.0",
+  "horizon": 20,
+  "scope": "ALL",
+  "matched_keys": { "direction": "bullish", "confidence_tier": "high", "volume_tier": "high" },
+  "stats": "<AuditStats>",
+  "recent_examples": [
+    {
+      "event_id": 99,
+      "symbol": "BBCA",
+      "signal_date": "2026-02-15",
+      "entry_price": 9100.0,
+      "net_return_pct": 3.4,
+      "exit_return_pct": 3.4,
+      "status": "hit"
+    }
+  ]
+}
+```
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1031,6 +1218,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |
 | 1.2.10 | 2026-12-09 | `GET /sync/progress` now returns `200 {"status": "idle"}` (no job fields) when `sync_id` is omitted and no sync job is active, instead of `404` (#126). Explicit unknown `sync_id` still returns `404`. |
 | 1.2.9 | 2026-12-09 | Added optional `min_traded_value` query parameter (20-day median `close * volume`) to `GET /screener/divergences` and `GET /screener/triangles` (#128). |
 | 1.2.8 | 2026-12-09 | Input length validation (#54): `POST /indexes`, `PATCH /indexes/{index_id}`, and `POST /sync/init-index` now enforce `max_length` matching the DB columns (`code` <= 20, `name` <= 255, `yfinance_suffix` <= 10) and return `422` instead of `500` on over-length strings; `routers/sync.py` writes aware UTC `completed_at` timestamps. |

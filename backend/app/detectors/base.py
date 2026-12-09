@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from app.evaluation.evaluator import EvalBar
 
 Direction = Literal["bullish", "bearish"]
+Maturity = Literal["stable", "experimental"]
 DEFAULT_HORIZONS: tuple[int, ...] = (5, 10, 20, 60)
 DEFAULT_HORIZON: int = 20
 MAX_BUCKET_KEYS: int = 3

@@ -55,6 +55,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/detectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Detectors
+         * @description List all registered signal detectors with maturity labels and measured track records.
+         */
+        get: operations["get_detectors_api_v1_detectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/indexes": {
         parameters: {
             query?: never;
@@ -273,6 +293,46 @@ export interface paths {
         };
         /** Get Triangle Screener */
         get: operations["get_triangle_screener_api_v1_screener_triangles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/signals/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Signals Summary
+         * @description Return market-wide AuditStats for a detector and optional bucket filters.
+         */
+        get: operations["get_signals_summary_api_v1_signals_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/signals/{event_id}/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Similar Signals
+         * @description Return bucket AuditStats and recent similar historical examples for one signal event.
+         */
+        get: operations["get_similar_signals_api_v1_signals__event_id__similar_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -527,6 +587,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tickers/{symbol}/signals/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ticker Signal History
+         * @description Return persisted historical signals, graded outcomes, and audit summaries for one ticker.
+         */
+        get: operations["get_ticker_signal_history_api_v1_tickers__symbol__signals_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -554,6 +634,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AuditStatsResponse
+         * @description Summary grading statistics for a set of signals at one horizon.
+         */
+        AuditStatsResponse: {
+            /** Avg Mae Pct */
+            avg_mae_pct: number | null;
+            /** Avg Mfe Pct */
+            avg_mfe_pct: number | null;
+            /** Baseline Excess Pct */
+            baseline_excess_pct: number | null;
+            /** Ci High */
+            ci_high: number | null;
+            /** Ci Low */
+            ci_low: number | null;
+            /** Expectancy Pct */
+            expectancy_pct: number | null;
+            /** Hits */
+            hits: number;
+            /** Horizon */
+            horizon: number;
+            /** Invalidated */
+            invalidated: number;
+            /** Invalidation Rate */
+            invalidation_rate: number | null;
+            /** Low Sample */
+            low_sample: boolean;
+            /** Misses */
+            misses: number;
+            /** N */
+            n: number;
+            /** Pending */
+            pending: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Win Rate Ci High */
+            win_rate_ci_high: number | null;
+            /** Win Rate Ci Low */
+            win_rate_ci_low: number | null;
+        };
         /** AvailableIndicatorTypesResponse */
         AvailableIndicatorTypesResponse: {
             /** Indicator Types */
@@ -611,6 +731,66 @@ export interface components {
             range: string;
             /** Symbol */
             symbol: string;
+        };
+        /**
+         * DetectorRegistryItemResponse
+         * @description Public metadata for one registered detector plugin.
+         */
+        DetectorRegistryItemResponse: {
+            /** Bucket Keys */
+            bucket_keys: string[];
+            /** Default Horizon */
+            default_horizon: number;
+            /** Default Params */
+            default_params: {
+                [key: string]: unknown;
+            };
+            /** Description */
+            description: string;
+            /** Directions */
+            directions: string[];
+            /** Horizons */
+            horizons: number[];
+            /** Id */
+            id: string;
+            /**
+             * Maturity
+             * @enum {string}
+             */
+            maturity: "stable" | "experimental";
+            /** Name */
+            name: string;
+            /** Overlay Kind */
+            overlay_kind: string;
+            /** Strategies */
+            strategies: components["schemas"]["DetectorStrategyResponse"][];
+            /** Sub Types */
+            sub_types: string[];
+            track_record: components["schemas"]["StrategyTrackRecordResponse"] | null;
+            /** Version */
+            version: string;
+        };
+        /**
+         * DetectorStrategyResponse
+         * @description Per-strategy maturity label and measured track record.
+         */
+        DetectorStrategyResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Maturity
+             * @enum {string}
+             */
+            maturity: "stable" | "experimental";
+            track_record: components["schemas"]["StrategyTrackRecordResponse"] | null;
+        };
+        /**
+         * DetectorsListResponse
+         * @description Response envelope for GET /api/v1/detectors.
+         */
+        DetectorsListResponse: {
+            /** Detectors */
+            detectors: components["schemas"]["DetectorRegistryItemResponse"][];
         };
         /** DiscoverResponse */
         DiscoverResponse: {
@@ -1060,6 +1240,194 @@ export interface components {
             /** Symbol */
             symbol: string;
         };
+        /**
+         * SignalHistoryEventResponse
+         * @description One persisted historical signal event with its chart geometry and graded outcomes.
+         */
+        SignalHistoryEventResponse: {
+            /** Bucket */
+            bucket: {
+                [key: string]: string;
+            };
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "bullish" | "bearish";
+            /** Entry Price */
+            entry_price: number;
+            /** Geometry */
+            geometry: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: number;
+            /** Invalidation Level */
+            invalidation_level: number | null;
+            /**
+             * Maturity
+             * @enum {string}
+             */
+            maturity: "stable" | "experimental";
+            /** Outcomes */
+            outcomes: {
+                [key: string]: components["schemas"]["SignalOutcomeResponse"];
+            };
+            /** Signal Date */
+            signal_date: string;
+            /** Sub Type */
+            sub_type: string;
+            /** Target Level */
+            target_level: number | null;
+        };
+        /**
+         * SignalOutcomeResponse
+         * @description Graded forward outcome for one signal event at one horizon.
+         */
+        SignalOutcomeResponse: {
+            /** Bars To Invalidation */
+            bars_to_invalidation: number | null;
+            /** Bars To Target */
+            bars_to_target: number | null;
+            /** Exit Bar */
+            exit_bar: number | null;
+            /** Exit Return Pct */
+            exit_return_pct: number | null;
+            /** Fee Bps */
+            fee_bps: number;
+            /** Mae Pct */
+            mae_pct: number | null;
+            /** Mfe Pct */
+            mfe_pct: number | null;
+            /** Net Return Pct */
+            net_return_pct: number | null;
+            /** Raw Return Pct */
+            raw_return_pct: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "hit" | "miss" | "invalidated";
+            /** Target Hit */
+            target_hit: boolean | null;
+        };
+        /**
+         * SignalSummaryResponse
+         * @description Response envelope for GET /api/v1/signals/summary.
+         */
+        SignalSummaryResponse: {
+            /** Bucket */
+            bucket: {
+                [key: string]: string;
+            };
+            /** Computed At */
+            computed_at: string | null;
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Scope */
+            scope: string;
+            stats: components["schemas"]["AuditStatsResponse"];
+        };
+        /**
+         * SimilarAuditStatsResponse
+         * @description Market-wide bucket stats plus the bucket key-values that were matched.
+         */
+        SimilarAuditStatsResponse: {
+            /** Avg Mae Pct */
+            avg_mae_pct: number | null;
+            /** Avg Mfe Pct */
+            avg_mfe_pct: number | null;
+            /** Baseline Excess Pct */
+            baseline_excess_pct: number | null;
+            /** Ci High */
+            ci_high: number | null;
+            /** Ci Low */
+            ci_low: number | null;
+            /** Expectancy Pct */
+            expectancy_pct: number | null;
+            /** Hits */
+            hits: number;
+            /** Horizon */
+            horizon: number;
+            /** Invalidated */
+            invalidated: number;
+            /** Invalidation Rate */
+            invalidation_rate: number | null;
+            /** Low Sample */
+            low_sample: boolean;
+            /** Matched Keys */
+            matched_keys: {
+                [key: string]: string;
+            };
+            /** Misses */
+            misses: number;
+            /** N */
+            n: number;
+            /** Pending */
+            pending: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Win Rate Ci High */
+            win_rate_ci_high: number | null;
+            /** Win Rate Ci Low */
+            win_rate_ci_low: number | null;
+        };
+        /**
+         * SimilarExampleResponse
+         * @description One recent historical signal from the same similarity bucket.
+         */
+        SimilarExampleResponse: {
+            /** Entry Price */
+            entry_price: number;
+            /** Event Id */
+            event_id: number;
+            /** Exit Return Pct */
+            exit_return_pct: number | null;
+            /** Net Return Pct */
+            net_return_pct: number | null;
+            /** Signal Date */
+            signal_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "hit" | "miss" | "invalidated";
+            /** Symbol */
+            symbol: string;
+        };
+        /**
+         * SimilarSignalsResponse
+         * @description Response envelope for GET /api/v1/signals/{event_id}/similar.
+         */
+        SimilarSignalsResponse: {
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Event Id */
+            event_id: number;
+            /** Horizon */
+            horizon: number;
+            /** Matched Keys */
+            matched_keys: {
+                [key: string]: string;
+            };
+            /** Recent Examples */
+            recent_examples: components["schemas"]["SimilarExampleResponse"][];
+            /** Scope */
+            scope: string;
+            stats: components["schemas"]["AuditStatsResponse"];
+        };
         /** StatsIndex */
         StatsIndex: {
             /** Code */
@@ -1083,6 +1451,22 @@ export interface components {
             total_indexes: number;
             /** Total Tickers */
             total_tickers: number;
+        };
+        /**
+         * StrategyTrackRecordResponse
+         * @description Measured track record sourced from persisted signal_bucket_stats (no hardcoded numbers).
+         */
+        StrategyTrackRecordResponse: {
+            /** Detector Version */
+            detector_version: string;
+            /** Evaluated At */
+            evaluated_at: string;
+            /** Horizons */
+            horizons: {
+                [key: string]: components["schemas"]["AuditStatsResponse"];
+            };
+            /** Source */
+            source: string;
         };
         /** SyncIdleResponse */
         SyncIdleResponse: {
@@ -1201,6 +1585,30 @@ export interface components {
             data: components["schemas"]["TickerListItem"][];
             /** Total */
             total: number;
+        };
+        /**
+         * TickerSignalHistoryResponse
+         * @description Response envelope for GET /api/v1/tickers/{symbol}/signals/history.
+         */
+        TickerSignalHistoryResponse: {
+            /** Events */
+            events: components["schemas"]["SignalHistoryEventResponse"][];
+            /** Horizon */
+            horizon: number;
+            /** Similar Summary */
+            similar_summary: {
+                [key: string]: components["schemas"]["SimilarAuditStatsResponse"];
+            };
+            /** Symbol */
+            symbol: string;
+            /** Ticker Summary */
+            ticker_summary: {
+                [key: string]: components["schemas"]["AuditStatsResponse"];
+            };
+            /** View Summary */
+            view_summary: {
+                [key: string]: components["schemas"]["AuditStatsResponse"];
+            };
         };
         /** TickerTrianglesResponse */
         TickerTrianglesResponse: {
@@ -1503,6 +1911,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_detectors_api_v1_detectors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectorsListResponse"];
                 };
             };
         };
@@ -2068,6 +2496,124 @@ export interface operations {
             };
         };
     };
+    get_signals_summary_api_v1_signals_summary_get: {
+        parameters: {
+            query: {
+                /** @description Registered detector ID (e.g. divergence, triangle) */
+                detector_id: string;
+                /** @description Grading horizon in trading bars (5, 10, 20, 60) */
+                horizon?: number;
+                /** @description Optional index scope (e.g. JCI); omit for ALL markets */
+                index_code?: string | null;
+                sub_type?: string | null;
+                grade?: string | null;
+                direction?: string | null;
+                confidence_tier?: string | null;
+                volume_tier?: string | null;
+                /** @description Optional generic bucket filters as CSV key=value pairs */
+                bucket_filter?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalSummaryResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_similar_signals_api_v1_signals__event_id__similar_get: {
+        parameters: {
+            query?: {
+                /** @description Grading horizon in trading bars (5, 10, 20, 60) */
+                horizon?: number;
+                /** @description Optional index scope (e.g. JCI); omit for ALL markets */
+                index_code?: string | null;
+                /** @description Maximum number of recent similar examples to return */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Persisted signal_events.id */
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarSignalsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_platform_stats_api_v1_stats_get: {
         parameters: {
             query?: never;
@@ -2535,6 +3081,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticker_signal_history_api_v1_tickers__symbol__signals_history_get: {
+        parameters: {
+            query?: {
+                /** @description CSV of detector IDs to include (default: all registered detectors) */
+                detector_id?: string | null;
+                /** @description View range start date (YYYY-MM-DD) */
+                start_date?: string | null;
+                /** @description View range end date (YYYY-MM-DD) */
+                end_date?: string | null;
+                /** @description Primary grading horizon in trading bars (5, 10, 20, 60) */
+                horizon?: number;
+                /** @description Include signals whose outcome at the requested horizon is still pending */
+                include_pending?: boolean;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TickerSignalHistoryResponse"];
                 };
             };
             /** @description Bad Request */

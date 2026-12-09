@@ -82,7 +82,7 @@ Further notes:
 - **Updates:** a one-time backfill CLI, chunked and streaming per ticker, runs under the guarded job wrapper (#138). After each sync, an incremental pass rescans each ticker's trailing `lookback_bars` window, writes new events, and grades matured `pending` rows.
 - **Size estimate for JCI:** about 62k events and 250k outcome rows, below 100 MB.
 
-## 4. API (#133)
+## 4. API (#133 — shipped in `API_CONTRACT.md` v1.3.0)
 
 All endpoints are read-only and live under `/api/v1`.
 
