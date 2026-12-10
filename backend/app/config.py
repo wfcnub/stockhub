@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # Re-fetch this many calendar days before the last stored bar, so late revisions by the
     # data source are picked up by the upsert.
     SYNC_REFETCH_DAYS: int = 7
+    # Macro and cross-asset series (#143): first-sync start and revision window.
+    MACRO_DEFAULT_START_DATE: str = "2015-01-01"
+    MACRO_REFETCH_DAYS: int = Field(default=10, ge=0)
     # Today's daily bar is only stored after this local time in Asia/Jakarta (WIB, UTC+7).
     # The IDX closing auction and post-trading end before this; the margin covers feed delay.
     SYNC_BAR_FINAL_AFTER: str = "17:00"

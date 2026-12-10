@@ -34,6 +34,7 @@ const HEALTH: DataHealthResponse = {
       detail: 'Zero close on 2026-12-09.',
     },
     { id: 'split_adjustments', status: 'ok', count: 0, threshold: { warn: 1, fail: 2 }, sample_tickers: [] },
+    { id: 'sync_missed', status: 'warn', count: 3, threshold: { warn: 1, fail: 3 }, sample_tickers: ['LQ45'] },
   ],
 };
 
@@ -61,6 +62,7 @@ describe('DataHealthCard (#193)', () => {
     expect(rows.map((row) => row.querySelector('p')?.textContent)).toEqual([
       'Zero or empty prices',
       'Stale prices',
+      'Missed syncs',
       'Missing sessions',
       'split adjustments',
     ]);
@@ -74,6 +76,11 @@ describe('DataHealthCard (#193)', () => {
     expect(within(rows[0]).getByText('+4 more')).toBeInTheDocument();
     expect(within(rows[1]).getByText('+2 more')).toBeInTheDocument();
     expect(screen.getByText(/last sync 10 Dec 2026, 17:45 WIB/)).toBeInTheDocument();
+
+    // sync_missed samples are index codes: plain text, no ticker link, no "+N more" (count is days).
+    expect(within(rows[2]).getByText('LQ45')).toBeInTheDocument();
+    expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(rows[2]).queryByText(/more$/)).not.toBeInTheDocument();
   });
 
   it('says the checks are not available yet when the backend has no /health/data', async () => {

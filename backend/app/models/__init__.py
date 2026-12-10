@@ -4,6 +4,7 @@ from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.journal import JournalTrade
 from app.models.key_metric import KeyMetric
+from app.models.macro import MacroObservation, MacroSeries
 from app.models.price import DailyPrice, SyncStatus
 from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
 from app.models.sync_job import SyncJob
@@ -30,6 +31,8 @@ __all__ = [
     "Watchlist",
     "WatchlistItem",
     "JournalTrade",
+    "MacroSeries",
+    "MacroObservation",
     "ApiKey",
     "WebhookSubscription",
     "WebhookDelivery",

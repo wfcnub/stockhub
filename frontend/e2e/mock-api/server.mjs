@@ -1292,6 +1292,149 @@ function writeWatchlists(method, p, body) {
   return [405, { detail: 'Method not allowed' }];
 }
 
+/** Confluence ranking (#151, #220). Bullish rows have no proven edge (the usual state, #187); one bearish row does. */
+const CONFLUENCE_WEIGHTS = { edge: 0.4, agreement: 0.2, freshness: 0.2, liquidity: 0.1, fundamentals: 0.1 };
+
+function confluenceSignal(eventId, detectorId, strategyId, direction, signalDate, ageBars, edgeStatus, edgeWindow) {
+  return {
+    event_id: eventId,
+    detector_id: detectorId,
+    detector_version: '1.0.0',
+    strategy_id: strategyId,
+    direction,
+    sub_type: 'regular',
+    signal_date: signalDate,
+    age_bars: ageBars,
+    edge_status: edgeStatus,
+    edge_window_bars: edgeWindow,
+    half_edge_bars: edgeWindow === null ? null : edgeWindow / 2,
+  };
+}
+
+function confluenceItem(
+  symbol,
+  indexCode,
+  sector,
+  components,
+  medianTradedValue,
+  signals,
+  missing,
+  lowSample,
+  experimental,
+) {
+  const score =
+    Object.entries(CONFLUENCE_WEIGHTS).reduce((sum, [key, weight]) => sum + weight * components[key], 0) * 100;
+  return {
+    symbol,
+    index_code: indexCode,
+    sector,
+    score: Math.round(score * 10) / 10,
+    components,
+    median_traded_value_20d: medianTradedValue,
+    signals,
+    missing,
+    low_sample: lowSample,
+    experimental,
+  };
+}
+
+const CONFLUENCE_ITEMS = {
+  bullish: [
+    confluenceItem(
+      'BBCA',
+      'LQ45',
+      'Financials',
+      { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
+      1.25e12,
+      [
+        confluenceSignal(9001, 'divergence', 'BULLISH_CONFIRMED', 'bullish', '2026-12-08', 2, 'unproven', null),
+        confluenceSignal(9002, 'triangle', 'BREAKOUT_UP', 'bullish', '2026-12-04', 4, 'unproven', null),
+      ],
+      [],
+      false,
+      false,
+    ),
+    confluenceItem(
+      'ADRO',
+      'LQ45',
+      'Energy',
+      { edge: 0, agreement: 0.5, freshness: 0, liquidity: 0.8, fundamentals: 0.5 },
+      3.1e11,
+      [confluenceSignal(9003, 'divergence', 'BULLISH_AGGRESSIVE', 'bullish', '2026-12-09', 1, 'unproven', null)],
+      ['roe', 'pbv'],
+      true,
+      false,
+    ),
+    confluenceItem(
+      'ANTM',
+      'JCI',
+      'Basic Materials',
+      { edge: 0, agreement: 0, freshness: 0, liquidity: 0, fundamentals: 0.41 },
+      null,
+      [
+        confluenceSignal(9004, 'triangle', 'BREAKOUT_UP', 'bullish', '2026-12-01', 7, 'unproven', null),
+        confluenceSignal(9005, 'divergence', 'BEARISH_CONFIRMED', 'bearish', '2026-12-03', 5, 'unproven', null),
+      ],
+      ['liquidity'],
+      false,
+      false,
+    ),
+    confluenceItem(
+      'GOTO',
+      'LQ45',
+      'Technology',
+      { edge: 0, agreement: 0.5, freshness: 0, liquidity: 1, fundamentals: 0.2 },
+      6.4e11,
+      [confluenceSignal(9006, 'divergence', 'BULLISH_HIDDEN', 'bullish', '2026-12-05', 3, 'no_edge', null)],
+      [],
+      false,
+      true,
+    ),
+  ],
+  bearish: [
+    confluenceItem(
+      'TLKM',
+      'LQ45',
+      'Communication Services',
+      { edge: 1, agreement: 0.5, freshness: 0.85, liquidity: 1, fundamentals: 0.55 },
+      4.2e11,
+      [confluenceSignal(9101, 'divergence', 'BEARISH_CONFIRMED', 'bearish', '2026-12-07', 3, 'edge', 20)],
+      [],
+      false,
+      false,
+    ),
+  ],
+};
+
+function confluence(q) {
+  const direction = q.get('direction') || 'bullish';
+  if (direction !== 'bullish' && direction !== 'bearish')
+    return [422, { detail: 'direction must be bullish or bearish' }];
+  const indexCode = (q.get('index_code') || '').toUpperCase();
+  if (indexCode && !indexes.some((x) => x.code === indexCode))
+    return [404, { detail: `Index '${indexCode}' not found` }];
+  const minTraded = Number(q.get('min_traded_value') || 0);
+  const experimental = ['1', 'true'].includes((q.get('include_experimental') || '').toLowerCase());
+  const limit = Number(q.get('limit') || 50);
+  const offset = Number(q.get('offset') || 0);
+  const rows = CONFLUENCE_ITEMS[direction]
+    .filter((x) => experimental || !x.experimental)
+    .filter((x) => !indexCode || indexCode === 'JCI' || x.index_code === indexCode)
+    .filter((x) => !minTraded || (x.median_traded_value_20d ?? 0) >= minTraded)
+    .sort((a, b) => b.score - a.score || a.symbol.localeCompare(b.symbol))
+    .map(({ experimental: _experimental, ...rest }) => rest);
+  return {
+    as_of: '2026-12-10',
+    direction,
+    horizon_bars: 20,
+    weights: CONFLUENCE_WEIGHTS,
+    total: rows.length,
+    limit,
+    offset,
+    items: rows.slice(offset, offset + limit),
+  };
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
@@ -1299,6 +1442,7 @@ function handle(url) {
   const watchlistResult = readWatchlists(p);
   if (watchlistResult !== null) return watchlistResult;
   if (p === '/detectors') return DETECTORS_FIXTURE;
+  if (p === '/signals/confluence') return confluence(q);
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
     const horizon = Number(q.get('horizon') || 20);
@@ -1424,6 +1568,14 @@ function handle(url) {
         threshold: { warn: 1, fail: 10 },
         sample_tickers: [],
         detail: 'Closes changed by more than 2% after storage.',
+      },
+      {
+        id: 'sync_missed',
+        status: 'warn',
+        count: 2,
+        threshold: { warn: 1, fail: 3 },
+        sample_tickers: [index || 'LQ45'],
+        detail: 'No finished sync on 2026-12-08 and 2026-12-09.',
       },
     ];
     return {

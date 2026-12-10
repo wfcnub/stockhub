@@ -8,6 +8,7 @@ import {
   getIndexes,
   getJournalSummary,
   getJournalTrades,
+  getConfluence,
   getSignalSummary,
   getSimilarSignals,
   getStats,
@@ -33,6 +34,7 @@ import type {
   TickerSignalHistoryParams,
   TickersQueryParams,
   TriangleConfigParams,
+  ConfluenceParams,
 } from '@/types';
 
 /**
@@ -68,6 +70,7 @@ export const queryKeys = {
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
     ['ticker-signal-history', symbol, params] as const,
   signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
+  confluence: (params: ConfluenceParams) => ['confluence', params] as const,
   similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
   // Prefix used to invalidate the list and every detail after a watchlist write.
   watchlistsAll: () => ['watchlists'] as const,
@@ -193,6 +196,13 @@ export const signalSummaryQuery = (params: SignalSummaryParams) =>
   queryOptions({
     queryKey: queryKeys.signalSummary(params),
     queryFn: ({ signal }) => getSignalSummary(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+export const confluenceQuery = (params: ConfluenceParams) =>
+  queryOptions({
+    queryKey: queryKeys.confluence(params),
+    queryFn: ({ signal }) => getConfluence(params, { signal }),
     staleTime: SLOW_STALE_TIME,
   });
 

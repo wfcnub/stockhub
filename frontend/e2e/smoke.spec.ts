@@ -85,6 +85,8 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/\/tickers$/);
     await page.getByRole('link', { name: 'Screener', exact: true }).click();
     await expect(page).toHaveURL(/\/screener$/);
+    await page.getByRole('link', { name: 'Confluence', exact: true }).click();
+    await expect(page).toHaveURL(/\/confluence$/);
     await page.getByRole('link', { name: 'Watchlists', exact: true }).click();
     await expect(page).toHaveURL(/\/watchlists$/);
     await page.getByRole('link', { name: 'Journal', exact: true }).click();
@@ -111,14 +113,47 @@ test.describe('navigation', () => {
   });
 });
 
+test.describe('confluence (#220)', () => {
+  test('ranks tickers, shows the ranking-aid label and keeps filters in the URL', async ({ page, problems }) => {
+    await page.goto('/confluence');
+    await expect(page.getByRole('note', { name: 'Ranking aid, not a trade recommendation' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: '20-day median traded value' })).toBeVisible();
+    const rows = page.getByTestId('confluence-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await expect(rows.first().getByText('Fundamentals')).toBeVisible();
+    await expect(page.getByText(/every edge score is 0/)).toBeVisible();
+    await expect(page.getByTestId('confluence-missing').first()).toContainText('ROE, P/BV');
+    await expect(page.getByTestId('confluence-low-sample')).toHaveCount(1);
+
+    await page.getByRole('switch', { name: 'Include experimental signals' }).click();
+    await expect(page).toHaveURL(/include_experimental=true/);
+    await expect(rows).toHaveCount(4);
+
+    await page.getByRole('radio', { name: 'Bearish' }).click();
+    await expect(page).toHaveURL(/direction=bearish/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('[data-edge-status="edge"]')).toBeVisible();
+    await expect(page.getByText(/every edge score is 0/)).toHaveCount(0);
+
+    await page.goto('/confluence?min_traded_value=1000000000000');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('data health (#193)', () => {
   test('the dashboard card shows the worst status, check samples and narrows by index', async ({ page, problems }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/');
     const card = page.getByRole('region', { name: 'Data health' });
     const checks = card.getByRole('list', { name: 'Data checks' });
-    await expect(checks.getByTestId('data-health-check')).toHaveCount(4);
+    await expect(checks.getByTestId('data-health-check')).toHaveCount(5);
     await expect(checks.getByTestId('data-health-check').first()).toContainText('Stale prices');
+    // sync_missed samples are index codes: shown as text, never as a /tickers link.
+    await expect(checks.getByTestId('data-health-check').nth(1)).toContainText('Missed syncs');
+    await expect(checks.getByRole('link', { name: 'LQ45' })).toHaveCount(0);
     await expect(card.locator('[data-health-status="warn"]').first()).toHaveText('Warning');
     await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveAttribute('href', '/tickers/GOTO');
 

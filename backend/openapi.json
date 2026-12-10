@@ -1600,6 +1600,68 @@
         "title": "FundamentalsScreenerResponse",
         "type": "object"
       },
+      "FxRatesResponse": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oldest observation date used for any rate (YYYY-MM-DD)",
+            "title": "As Of"
+          },
+          "base": {
+            "description": "Base currency (ISO 4217)",
+            "title": "Base",
+            "type": "string"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requested date (YYYY-MM-DD); null means the latest stored rates",
+            "title": "Date"
+          },
+          "dates": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Observation date behind each rate (the older of its two USD legs)",
+            "title": "Dates",
+            "type": "object"
+          },
+          "rates": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Units of each quote currency for 1 unit of the base currency",
+            "title": "Rates",
+            "type": "object"
+          },
+          "source": {
+            "const": "yahoo",
+            "default": "yahoo",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base",
+          "rates",
+          "dates"
+        ],
+        "title": "FxRatesResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3295,6 +3357,174 @@
           "ma_type"
         ],
         "title": "MacdPoint",
+        "type": "object"
+      },
+      "MacroObservationItem": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "value"
+        ],
+        "title": "MacroObservationItem",
+        "type": "object"
+      },
+      "MacroSeriesListResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/MacroSeriesSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "data"
+        ],
+        "title": "MacroSeriesListResponse",
+        "type": "object"
+      },
+      "MacroSeriesObservationsResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/MacroObservationItem"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "series": {
+            "$ref": "#/components/schemas/MacroSeriesSummary"
+          }
+        },
+        "required": [
+          "series",
+          "data",
+          "count"
+        ],
+        "title": "MacroSeriesObservationsResponse",
+        "type": "object"
+      },
+      "MacroSeriesSummary": {
+        "properties": {
+          "code": {
+            "description": "Series code, e.g. USDIDR",
+            "title": "Code",
+            "type": "string"
+          },
+          "frequency": {
+            "enum": [
+              "daily",
+              "monthly"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Error of the last failed run, if any",
+            "title": "Last Error"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "latest_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Newest stored observation (YYYY-MM-DD)",
+            "title": "Latest Date"
+          },
+          "latest_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Value"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "observation_count": {
+            "title": "Observation Count",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "yahoo",
+              "fred"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_symbol": {
+            "description": "Symbol or series id at the source, e.g. IDR=X, DGS10",
+            "title": "Source Symbol",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "source",
+          "source_symbol",
+          "unit",
+          "frequency",
+          "is_active",
+          "observation_count"
+        ],
+        "title": "MacroSeriesSummary",
         "type": "object"
       },
       "MigrateMacdResponse": {
@@ -6398,6 +6628,114 @@
         ]
       }
     },
+    "/api/v1/fx/rates": {
+      "get": {
+        "description": "Cross rates between USD, IDR, SGD, HKD, MYR and JPY from the daily Yahoo FX closes.",
+        "operationId": "get_fx_rates_api_v1_fx_rates_get",
+        "parameters": [
+          {
+            "description": "Base currency, e.g. IDR",
+            "in": "query",
+            "name": "base",
+            "required": false,
+            "schema": {
+              "default": "USD",
+              "description": "Base currency, e.g. IDR",
+              "maxLength": 3,
+              "pattern": "^[^\\x00]*$",
+              "title": "Base",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated quote currencies (default: every supported one)",
+            "in": "query",
+            "name": "quotes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated quote currencies (default: every supported one)",
+              "title": "Quotes"
+            }
+          },
+          {
+            "description": "Rates as of this date (YYYY-MM-DD); default latest",
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rates as of this date (YYYY-MM-DD); default latest",
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FxRatesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Fx Rates",
+        "tags": [
+          "fx",
+          "fx"
+        ]
+      }
+    },
     "/api/v1/indexes": {
       "get": {
         "description": "List all indexes with optional filtering.\n\nReturns list of indexes with their details.",
@@ -7244,6 +7582,121 @@
         "tags": [
           "journal",
           "journal"
+        ]
+      }
+    },
+    "/api/v1/macro/series": {
+      "get": {
+        "description": "Tracked macro series with their newest observation. Empty until the first macro sync.",
+        "operationId": "list_macro_series_api_v1_macro_series_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MacroSeriesListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Macro Series",
+        "tags": [
+          "macro",
+          "macro"
+        ]
+      }
+    },
+    "/api/v1/macro/series/{code}": {
+      "get": {
+        "description": "Observations of one series, oldest first. Codes are case-insensitive.",
+        "operationId": "get_macro_series_api_v1_macro_series__code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First date (YYYY-MM-DD), inclusive",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First date (YYYY-MM-DD), inclusive",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Last date (YYYY-MM-DD), inclusive",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last date (YYYY-MM-DD), inclusive",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MacroSeriesObservationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Macro Series",
+        "tags": [
+          "macro",
+          "macro"
         ]
       }
     },

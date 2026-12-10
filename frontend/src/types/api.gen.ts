@@ -92,6 +92,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fx/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fx Rates
+         * @description Cross rates between USD, IDR, SGD, HKD, MYR and JPY from the daily Yahoo FX closes.
+         */
+        get: operations["get_fx_rates_api_v1_fx_rates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/indexes": {
         parameters: {
             query?: never;
@@ -293,6 +313,46 @@ export interface paths {
          * @description Edit, close (set exit_date and exit_price) or reopen (clear both) a trade.
          */
         patch: operations["update_trade_api_v1_journal_trades__trade_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/macro/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Macro Series
+         * @description Tracked macro series with their newest observation. Empty until the first macro sync.
+         */
+        get: operations["list_macro_series_api_v1_macro_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/macro/series/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Macro Series
+         * @description Observations of one series, oldest first. Codes are case-insensitive.
+         */
+        get: operations["get_macro_series_api_v1_macro_series__code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/prices/{symbol}": {
@@ -1452,6 +1512,44 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** FxRatesResponse */
+        FxRatesResponse: {
+            /**
+             * As Of
+             * @description Oldest observation date used for any rate (YYYY-MM-DD)
+             */
+            as_of?: string | null;
+            /**
+             * Base
+             * @description Base currency (ISO 4217)
+             */
+            base: string;
+            /**
+             * Date
+             * @description Requested date (YYYY-MM-DD); null means the latest stored rates
+             */
+            date?: string | null;
+            /**
+             * Dates
+             * @description Observation date behind each rate (the older of its two USD legs)
+             */
+            dates: {
+                [key: string]: string;
+            };
+            /**
+             * Rates
+             * @description Units of each quote currency for 1 unit of the base currency
+             */
+            rates: {
+                [key: string]: number;
+            };
+            /**
+             * Source
+             * @default yahoo
+             * @constant
+             */
+            source: "yahoo";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1960,6 +2058,73 @@ export interface components {
             signal: number | null;
             /** Value */
             value: number;
+        };
+        /** MacroObservationItem */
+        MacroObservationItem: {
+            /** Date */
+            date: string;
+            /** Value */
+            value: number;
+        };
+        /** MacroSeriesListResponse */
+        MacroSeriesListResponse: {
+            /** Data */
+            data: components["schemas"]["MacroSeriesSummary"][];
+            /** Total */
+            total: number;
+        };
+        /** MacroSeriesObservationsResponse */
+        MacroSeriesObservationsResponse: {
+            /** Count */
+            count: number;
+            /** Data */
+            data: components["schemas"]["MacroObservationItem"][];
+            series: components["schemas"]["MacroSeriesSummary"];
+        };
+        /** MacroSeriesSummary */
+        MacroSeriesSummary: {
+            /**
+             * Code
+             * @description Series code, e.g. USDIDR
+             */
+            code: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "daily" | "monthly";
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Last Error
+             * @description Error of the last failed run, if any
+             */
+            last_error?: string | null;
+            /** Last Synced At */
+            last_synced_at?: string | null;
+            /**
+             * Latest Date
+             * @description Newest stored observation (YYYY-MM-DD)
+             */
+            latest_date?: string | null;
+            /** Latest Value */
+            latest_value?: number | null;
+            /** Name */
+            name: string;
+            /** Observation Count */
+            observation_count: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "yahoo" | "fred";
+            /**
+             * Source Symbol
+             * @description Symbol or series id at the source, e.g. IDR=X, DGS10
+             */
+            source_symbol: string;
+            /** Unit */
+            unit: string;
         };
         /**
          * MigrateMacdResponse
@@ -3076,6 +3241,60 @@ export interface operations {
             };
         };
     };
+    get_fx_rates_api_v1_fx_rates_get: {
+        parameters: {
+            query?: {
+                /** @description Base currency, e.g. IDR */
+                base?: string;
+                /** @description Comma-separated quote currencies (default: every supported one) */
+                quotes?: string | null;
+                /** @description Rates as of this date (YYYY-MM-DD); default latest */
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FxRatesResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_indexes_api_v1_indexes_get: {
         parameters: {
             query?: {
@@ -3599,6 +3818,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_macro_series_api_v1_macro_series_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacroSeriesListResponse"];
+                };
+            };
+        };
+    };
+    get_macro_series_api_v1_macro_series__code__get: {
+        parameters: {
+            query?: {
+                /** @description First date (YYYY-MM-DD), inclusive */
+                start_date?: string | null;
+                /** @description Last date (YYYY-MM-DD), inclusive */
+                end_date?: string | null;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacroSeriesObservationsResponse"];
                 };
             };
             /** @description Not Found */
