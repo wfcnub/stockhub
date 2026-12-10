@@ -18,6 +18,35 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
   }
 }
 
+test.describe('market filters (#148)', () => {
+  test('exchange and asset class filters narrow the list and live in the URL', async ({ page, problems }) => {
+    await page.goto('/tickers');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+
+    await page.getByRole('combobox', { name: 'Exchange' }).click();
+    await page.getByRole('option', { name: 'NASDAQ', exact: true }).click();
+    await expect(page).toHaveURL(/exchange=NASDAQ/);
+    await expect(page.getByRole('link', { name: 'AAPL' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'BBCA' })).toHaveCount(0);
+
+    await page.getByRole('combobox', { name: 'Asset class' }).click();
+    await page.getByRole('option', { name: 'ETFs' }).click();
+    await expect(page).toHaveURL(/asset_class=etf/);
+    await expect(page.getByText('No tickers match these filters.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/tickers$/);
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('an unknown exchange in the URL is ignored', async ({ page }) => {
+    await page.goto('/tickers?exchange=LSE');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await expect(page).toHaveURL(/\/tickers$/);
+  });
+});
+
 test.describe('navigation', () => {
   test('the sidebar links open the main pages on desktop', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
