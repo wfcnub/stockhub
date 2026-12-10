@@ -93,6 +93,8 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/\/screener$/);
     await page.getByRole('link', { name: 'Confluence', exact: true }).click();
     await expect(page).toHaveURL(/\/confluence$/);
+    await page.getByRole('link', { name: 'Versions', exact: true }).click();
+    await expect(page).toHaveURL(/\/detectors\/compare$/);
     await page.getByRole('link', { name: 'Watchlists', exact: true }).click();
     await expect(page).toHaveURL(/\/watchlists$/);
     await page.getByRole('link', { name: 'Journal', exact: true }).click();
@@ -146,6 +148,31 @@ test.describe('confluence (#220)', () => {
     await expect(rows).toHaveCount(1);
     await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
     expect(problems).toEqual([]);
+  });
+});
+
+test.describe('detector version compare (#188)', () => {
+  test('compares divergence 1.0.0 with 1.1.0 per horizon and keeps the pick in the URL', async ({ page, problems }) => {
+    await page.goto('/detectors/compare');
+    await expect(page.getByRole('heading', { name: 'Bullish RSI divergence: 1.0.0 vs 1.1.0' })).toBeVisible();
+    await expect(page.getByRole('region', { name: /trading days$/ })).toHaveCount(4);
+    const h20 = page.getByRole('region', { name: '+20 trading days' });
+    await expect(h20.locator('[data-verdict="b_better"]')).toBeVisible();
+    await expect(h20.getByRole('row', { name: /Win rate/ })).toContainText('+7.0 pp');
+    const h60 = page.getByRole('region', { name: '+60 trading days' });
+    await expect(h60.locator('[data-verdict="low_sample"]')).toBeVisible();
+    await expect(h60.getByText('Low sample')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Swap versions A and B' }).click();
+    await expect(page).toHaveURL(/detector=divergence&a=1\.1\.0&b=1\.0\.0/);
+    await expect(page.getByRole('heading', { name: 'Bullish RSI divergence: 1.1.0 vs 1.0.0' })).toBeVisible();
+    await expect(h20.locator('[data-verdict="a_better"]')).toBeVisible();
+
+    // Triangle has one version: the page says so instead of showing an empty table.
+    await page.goto('/detectors/compare?detector=triangle');
+    await expect(page.getByText('Nothing to compare', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: /trading days$/ })).toHaveCount(0);
+    expect(problems.filter((problem) => !/signals\/compare\?detector_id=triangle/.test(problem))).toEqual([]);
   });
 });
 

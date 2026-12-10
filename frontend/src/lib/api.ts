@@ -1,5 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import type {
+  VersionCompareParams,
+  VersionCompareResponse,
   ChartDataResponse,
   DataHealthResponse,
   ChartQueryParams,
@@ -463,6 +465,14 @@ export function getSignalSummary(
 
 export function getConfluence(params: ConfluenceParams, options: RequestOptions = {}): Promise<ConfluenceResponse> {
   return request(client.get<ConfluenceResponse>('/signals/confluence', withSignal({ params }, options)));
+}
+
+/** `GET /signals/compare`: per-horizon stats of two versions of one detector (#188). */
+export function getVersionCompare(
+  params: VersionCompareParams,
+  options: RequestOptions = {},
+): Promise<VersionCompareResponse> {
+  return request(client.get<VersionCompareResponse>('/signals/compare', withSignal({ params }, options)));
 }
 
 export function getSimilarSignals(
