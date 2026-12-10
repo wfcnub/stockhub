@@ -165,6 +165,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 - IDX symbols always need the `.JK` suffix: bare codes such as `META`, `POOL` and `TECH` are other companies on foreign markets.
 - Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
 - Today's bar is stored only after the listing's close on its own IANA clock (#141): IDX `SYNC_BAR_FINAL_AFTER` (default 17:00 WIB), other markets `MARKET_BAR_FINAL_AFTER` (JSON override); `crypto`/`fx` wait for the local day to end. The 17:00 IDX figure and the non-IDX default cutoffs are assumptions, not yet checked against official exchange sources.
+- Macro series (#143): `python -m app.macro sync|list` fills `macro_series` / `macro_observations` from the registry in `app/macro/series.py` (Yahoo, FRED CSV without a key). `GET /fx/rates` derives cross rates from the `USDxxx` series. Settings `MACRO_DEFAULT_START_DATE` (2015-01-01), `MACRO_REFETCH_DAYS` (10). Futures/VIX cutoff 17:15 New York is an assumption.
 - The worker CLI does not create the index row; create it first through `POST /indexes` or `POST /sync/init-index`.
 
 ### Environment facts (codenv dev host)
