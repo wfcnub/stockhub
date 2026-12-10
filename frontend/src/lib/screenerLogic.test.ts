@@ -29,6 +29,7 @@ import {
   toMode,
   toSignalFilter,
   toStrategyFilter,
+  liquidityPresets,
   triangleTickerHref,
   updateDivergenceWindow,
 } from './screenerLogic';
@@ -580,6 +581,20 @@ describe('paging and summaries', () => {
         triangleItem({ breakout_direction: 'bearish', confidence_level: 'high' }),
       ]),
     ).toEqual({ potential: 1, breakout: 2, bullish: 1, bearish: 1, highConfidence: 2 });
+  });
+});
+
+describe('liquidityPresets (#148)', () => {
+  it('has presets per listing currency and falls back to IDR', () => {
+    expect(liquidityPresets('IDR').map((p) => p.label)).toEqual(['500M', '1B', '5B']);
+    expect(liquidityPresets('usd').map((p) => p.value)).toEqual([1_000_000, 10_000_000, 50_000_000]);
+    expect(liquidityPresets('XYZ')).toBe(liquidityPresets('IDR'));
+  });
+
+  it('accepts a currency prefix on the typed amount', () => {
+    expect(parseLiquidityInput('USD 10M')).toEqual({ status: 'valid', value: 10_000_000 });
+    expect(parseLiquidityInput('US$1M')).toEqual({ status: 'valid', value: 1_000_000 });
+    expect(parseLiquidityInput('Rp 500M')).toEqual({ status: 'valid', value: 500_000_000 });
   });
 });
 

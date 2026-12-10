@@ -60,12 +60,55 @@ export const DEFAULT_TRIANGLE_MIN_CONFIDENCE = 0;
 /** Matches the backend `le=1e18` limit on `min_traded_value`. */
 export const MAX_MIN_TRADED_VALUE = 1e18;
 
+export interface LiquidityPreset {
+  label: string;
+  value: number;
+}
+
 /** Quick IDR presets for the 20-day minimum traded value filter. */
-export const LIQUIDITY_PRESETS = [
+export const LIQUIDITY_PRESETS: readonly LiquidityPreset[] = [
   { label: '500M', value: 500_000_000 },
   { label: '1B', value: 1_000_000_000 },
   { label: '5B', value: 5_000_000_000 },
-] as const;
+];
+
+/**
+ * Presets in other listing currencies: roughly the same liquidity tiers as the IDR ones, rounded
+ * to amounts people type. Converting with `/fx/rates` comes with the base-currency toggle (#148).
+ */
+const LIQUIDITY_PRESETS_BY_CURRENCY: Readonly<Record<string, readonly LiquidityPreset[]>> = {
+  IDR: LIQUIDITY_PRESETS,
+  USD: [
+    { label: '1M', value: 1_000_000 },
+    { label: '10M', value: 10_000_000 },
+    { label: '50M', value: 50_000_000 },
+  ],
+  SGD: [
+    { label: '1M', value: 1_000_000 },
+    { label: '5M', value: 5_000_000 },
+    { label: '20M', value: 20_000_000 },
+  ],
+  MYR: [
+    { label: '1M', value: 1_000_000 },
+    { label: '5M', value: 5_000_000 },
+    { label: '20M', value: 20_000_000 },
+  ],
+  HKD: [
+    { label: '10M', value: 10_000_000 },
+    { label: '50M', value: 50_000_000 },
+    { label: '200M', value: 200_000_000 },
+  ],
+  JPY: [
+    { label: '100M', value: 100_000_000 },
+    { label: '1B', value: 1_000_000_000 },
+    { label: '5B', value: 5_000_000_000 },
+  ],
+};
+
+/** Presets for the min traded value filter in a currency; IDR's for unknown currencies. */
+export function liquidityPresets(currency: string): readonly LiquidityPreset[] {
+  return LIQUIDITY_PRESETS_BY_CURRENCY[currency.toUpperCase()] ?? LIQUIDITY_PRESETS;
+}
 
 export type LiquidityParseResult =
   | { status: 'empty'; value: null }
@@ -107,7 +150,7 @@ export function parseLiquidityInput(raw: string): LiquidityParseResult {
     return { status: 'empty', value: null };
   }
 
-  const normalized = trimmed.replace(/^(?:idr|rp)\s*/i, '');
+  const normalized = trimmed.replace(/^(?:idr|rp|usd|us\$|sgd|s\$|myr|rm|hkd|hk\$|jpy|¥)\s*/i, '');
   if (normalized === '' || isPartialLiquidityInput(normalized)) {
     return { status: 'partial', value: null };
   }

@@ -50,6 +50,9 @@ test.describe('market filters (#148)', () => {
     await page.getByRole('combobox', { name: 'Exchange' }).click();
     await page.getByRole('option', { name: 'NASDAQ', exact: true }).click();
     await expect(page).toHaveURL(/exchange=NASDAQ/);
+    // One exchange: the min traded value is typed in its currency, with presets for it.
+    await expect(page.getByText('20-day median daily traded value in USD', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: '10M' })).toBeVisible();
     const aapl = page.getByRole('link', { name: 'AAPL' });
     await expect(aapl).toBeVisible();
     await expect(aapl).toHaveAttribute('href', '/tickers/NASDAQ%3AAAPL?mode=divergence');

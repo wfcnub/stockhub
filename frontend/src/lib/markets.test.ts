@@ -5,6 +5,7 @@ import {
   EXCHANGE_OPTIONS,
   applyMarketParams,
   hasMarketFilter,
+  liquidityCurrency,
   marketQueryParams,
   parseAssetClass,
   parseExchange,
@@ -72,5 +73,21 @@ describe('market filter (#148)', () => {
     expect(marketQueryParams({ exchange: 'SGX', assetClass: '' })).toEqual({ exchange: 'SGX' });
     expect(hasMarketFilter(ANY_MARKET)).toBe(false);
     expect(hasMarketFilter({ exchange: '', assetClass: 'fx' })).toBe(true);
+  });
+});
+
+describe('liquidityCurrency (#148)', () => {
+  it('uses the selected exchange currency, else IDR applied per listing', () => {
+    expect(liquidityCurrency({ exchange: 'NASDAQ', assetClass: '' })).toEqual({ currency: 'USD', mixed: false });
+    expect(liquidityCurrency({ exchange: 'IDX', assetClass: 'equity' })).toEqual({ currency: 'IDR', mixed: false });
+    expect(liquidityCurrency({ exchange: 'TSE', assetClass: '' })).toEqual({ currency: 'JPY', mixed: false });
+    expect(liquidityCurrency(ANY_MARKET)).toEqual({ currency: 'IDR', mixed: true });
+    expect(liquidityCurrency({ exchange: '', assetClass: 'etf' })).toEqual({ currency: 'IDR', mixed: true });
+  });
+
+  it('knows a currency for every exchange option', () => {
+    for (const option of EXCHANGE_OPTIONS) {
+      expect(liquidityCurrency({ exchange: option.value, assetClass: '' }).mixed).toBe(false);
+    }
   });
 });

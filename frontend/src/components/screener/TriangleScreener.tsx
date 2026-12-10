@@ -67,6 +67,8 @@ export interface TriangleScreenerProps {
   onLookbackDaysChange: (value: number) => void;
   minTradedValue: number | null;
   onMinTradedValueChange: (value: number | null) => void;
+  /** Currency of the min traded value input for the selected market (#148). */
+  liquidity?: { currency: string; mixed: boolean };
   itemsPerPage: number;
   onItemsPerPageChange: (value: number) => void;
   includePotential: boolean;
@@ -122,6 +124,7 @@ export function TriangleScreener({
   onLookbackDaysChange,
   minTradedValue,
   onMinTradedValueChange,
+  liquidity,
   itemsPerPage,
   onItemsPerPageChange,
   includePotential,
@@ -344,7 +347,12 @@ export function TriangleScreener({
           <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
         </div>
 
-        <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
+        <LiquidityField
+          value={minTradedValue}
+          onChange={onMinTradedValueChange}
+          currency={liquidity?.currency}
+          mixed={liquidity?.mixed}
+        />
 
         <div className="flex flex-wrap gap-x-8 gap-y-3">
           <SwitchField

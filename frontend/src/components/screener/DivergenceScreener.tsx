@@ -62,6 +62,8 @@ export interface DivergenceScreenerProps {
   onLookbackDaysChange: (value: number) => void;
   minTradedValue: number | null;
   onMinTradedValueChange: (value: number | null) => void;
+  /** Currency of the min traded value input for the selected market (#148). */
+  liquidity?: { currency: string; mixed: boolean };
   itemsPerPage: number;
   onItemsPerPageChange: (value: number) => void;
   includeInvalidated: boolean;
@@ -98,6 +100,7 @@ export function DivergenceScreener({
   onLookbackDaysChange,
   minTradedValue,
   onMinTradedValueChange,
+  liquidity,
   itemsPerPage,
   onItemsPerPageChange,
   includeInvalidated,
@@ -360,7 +363,12 @@ export function DivergenceScreener({
           <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
         </div>
 
-        <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
+        <LiquidityField
+          value={minTradedValue}
+          onChange={onMinTradedValueChange}
+          currency={liquidity?.currency}
+          mixed={liquidity?.mixed}
+        />
 
         <SwitchField
           id="auditMode"

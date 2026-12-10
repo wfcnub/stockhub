@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { DetectorRegistryEntry } from '@/lib/chartPageState';
-import { marketQueryParams } from '@/lib/markets';
+import { liquidityCurrency, marketQueryParams, type MarketFilter } from '@/lib/markets';
 import { tickerHref } from '@/lib/symbols';
 import { formatAmountCompact, formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
 import {
@@ -104,6 +104,7 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
       <FundamentalsFilterForm
         key={formKey}
         filters={state.filters}
+        market={state.market}
         pageSize={state.pageSize}
         detectors={detectors}
         isUpdating={isUpdating}
@@ -145,6 +146,7 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
 
 function FundamentalsFilterForm({
   filters,
+  market,
   pageSize,
   detectors,
   isUpdating,
@@ -153,6 +155,7 @@ function FundamentalsFilterForm({
   onReset,
 }: {
   filters: FundamentalsFilters;
+  market: MarketFilter;
   pageSize: number;
   detectors: readonly DetectorRegistryEntry[];
   isUpdating: boolean;
@@ -334,7 +337,7 @@ function FundamentalsFilterForm({
           </div>
         </fieldset>
 
-        <LiquidityField value={minTradedValue} onChange={setMinTradedValue} />
+        <LiquidityField value={minTradedValue} onChange={setMinTradedValue} {...liquidityCurrency(market)} />
 
         <Separator />
 

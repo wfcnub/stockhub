@@ -75,6 +75,31 @@ export function marketQueryParams(market: MarketFilter): { exchange?: string; as
   };
 }
 
+/** The quote currency of each exchange's listings (what the API's traded value is measured in). */
+export const EXCHANGE_CURRENCY: Readonly<Record<string, string>> = {
+  IDX: 'IDR',
+  NYSE: 'USD',
+  NASDAQ: 'USD',
+  NYSEARCA: 'USD',
+  BATS: 'USD',
+  AMEX: 'USD',
+  US: 'USD',
+  SGX: 'SGD',
+  KLSE: 'MYR',
+  HKEX: 'HKD',
+  TSE: 'JPY',
+};
+
+/**
+ * The currency of the min traded value filter. The API compares it with close × volume in each
+ * listing's own currency, so with one exchange selected the input is in that exchange's currency;
+ * with any exchange it stays IDR and the UI says the threshold is applied per listing (`mixed`).
+ */
+export function liquidityCurrency(market: MarketFilter): { currency: string; mixed: boolean } {
+  const currency = market.exchange ? EXCHANGE_CURRENCY[market.exchange] : undefined;
+  return currency ? { currency, mixed: false } : { currency: 'IDR', mixed: true };
+}
+
 export function hasMarketFilter(market: MarketFilter): boolean {
   return Boolean(market.exchange || market.assetClass);
 }

@@ -268,6 +268,31 @@ describe('screener URL defaults', () => {
     expect(row.getByText('US$ 12,40 B')).toBeInTheDocument();
   });
 
+  it('labels min traded value in the selected exchange currency, else IDR per listing (#148)', async () => {
+    const { unmount } = renderScreener();
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/applied in each listing's own currency/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '500M' })).toBeInTheDocument();
+    unmount();
+
+    renderScreener('?exchange=NASDAQ');
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(/20-day median daily traded value in USD/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '500M' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: '10M' }));
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(3));
+    expect(api.getDivergenceScreener.mock.calls[2][1]).toMatchObject({
+      exchange: 'NASDAQ',
+      min_traded_value: 10_000_000,
+    });
+
+    // Back to any market: the USD threshold is not reused as rupiah.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Any market' }));
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(4));
+    expect(api.getDivergenceScreener.mock.calls[3][1].min_traded_value).toBeUndefined();
+    expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue('');
+  });
+
   it('does not write tri_right=0 (or any default) when switching to triangle mode', async () => {
     renderScreener();
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
