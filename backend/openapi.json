@@ -860,6 +860,338 @@
         "title": "ErrorDetail",
         "type": "object"
       },
+      "FundamentalsCoverageResponse": {
+        "properties": {
+          "active_tickers": {
+            "title": "Active Tickers",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FundamentalsFieldCoverage"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "index_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Code"
+          },
+          "newest_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest As Of"
+          },
+          "oldest_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest As Of"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "stale_after_days": {
+            "title": "Stale After Days",
+            "type": "integer"
+          },
+          "with_metrics": {
+            "title": "With Metrics",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index_code",
+          "active_tickers",
+          "with_metrics",
+          "stale",
+          "newest_as_of",
+          "oldest_as_of",
+          "stale_after_days",
+          "fields"
+        ],
+        "title": "FundamentalsCoverageResponse",
+        "type": "object"
+      },
+      "FundamentalsFieldCoverage": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "coverage_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Pct"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "available",
+          "coverage_pct"
+        ],
+        "title": "FundamentalsFieldCoverage",
+        "type": "object"
+      },
+      "FundamentalsRow": {
+        "properties": {
+          "active_signals": {
+            "description": "signal events still pending at the default horizon",
+            "title": "Active Signals",
+            "type": "integer"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "observation_date of the latest key_metrics row",
+            "title": "As Of"
+          },
+          "avg_traded_value_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Traded Value 20D"
+          },
+          "dividend_yield": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "percent",
+            "title": "Dividend Yield"
+          },
+          "eps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eps"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "last_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Close"
+          },
+          "last_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Date"
+          },
+          "market_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "quote currency",
+            "title": "Market Cap"
+          },
+          "missing": {
+            "description": "fundamental fields that are null in the latest row",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "pbv": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pbv"
+          },
+          "pe_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ratio"
+          },
+          "roe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "percent",
+            "title": "Roe"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "stale": {
+            "description": "as_of is missing or more than `stale_after_days` older than the newest as_of",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "sector",
+          "index_code",
+          "as_of",
+          "stale",
+          "pe_ratio",
+          "pbv",
+          "dividend_yield",
+          "roe",
+          "eps",
+          "market_cap",
+          "missing",
+          "last_date",
+          "last_close",
+          "avg_traded_value_20d",
+          "active_signals"
+        ],
+        "title": "FundamentalsRow",
+        "type": "object"
+      },
+      "FundamentalsScreenerResponse": {
+        "properties": {
+          "newest_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest As Of"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/FundamentalsRow"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "stale_after_days": {
+            "title": "Stale After Days",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "newest_as_of",
+          "stale_after_days",
+          "results"
+        ],
+        "title": "FundamentalsScreenerResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5295,6 +5627,497 @@
         "tags": [
           "divergences",
           "divergences"
+        ]
+      }
+    },
+    "/api/v1/screener/fundamentals": {
+      "get": {
+        "description": "Active tickers with their latest fundamentals. A range filter drops rows where that\nfield is missing; leave it unset to keep them.",
+        "operationId": "fundamentals_screener_api_v1_screener_fundamentals_get",
+        "parameters": [
+          {
+            "description": "Index code, e.g. JCI",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Index code, e.g. JCI",
+              "title": "Index Code"
+            }
+          },
+          {
+            "description": "Sector, case-insensitive",
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sector, case-insensitive",
+              "title": "Sector"
+            }
+          },
+          {
+            "description": "Minimum P/E",
+            "in": "query",
+            "name": "min_pe",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum P/E",
+              "title": "Min Pe"
+            }
+          },
+          {
+            "description": "Maximum P/E",
+            "in": "query",
+            "name": "max_pe",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum P/E",
+              "title": "Max Pe"
+            }
+          },
+          {
+            "description": "Minimum P/BV",
+            "in": "query",
+            "name": "min_pbv",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum P/BV",
+              "title": "Min Pbv"
+            }
+          },
+          {
+            "description": "Maximum P/BV",
+            "in": "query",
+            "name": "max_pbv",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum P/BV",
+              "title": "Max Pbv"
+            }
+          },
+          {
+            "description": "Minimum dividend yield, percent",
+            "in": "query",
+            "name": "min_dividend_yield",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum dividend yield, percent",
+              "title": "Min Dividend Yield"
+            }
+          },
+          {
+            "description": "Maximum dividend yield, percent",
+            "in": "query",
+            "name": "max_dividend_yield",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum dividend yield, percent",
+              "title": "Max Dividend Yield"
+            }
+          },
+          {
+            "description": "Minimum ROE, percent",
+            "in": "query",
+            "name": "min_roe",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum ROE, percent",
+              "title": "Min Roe"
+            }
+          },
+          {
+            "description": "Maximum ROE, percent",
+            "in": "query",
+            "name": "max_roe",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum ROE, percent",
+              "title": "Max Roe"
+            }
+          },
+          {
+            "description": "Minimum market cap, quote currency",
+            "in": "query",
+            "name": "min_market_cap",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum market cap, quote currency",
+              "title": "Min Market Cap"
+            }
+          },
+          {
+            "description": "Maximum market cap, quote currency",
+            "in": "query",
+            "name": "max_market_cap",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": -1000000000000000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Maximum market cap, quote currency",
+              "title": "Max Market Cap"
+            }
+          },
+          {
+            "description": "Minimum 20-day median close * volume",
+            "in": "query",
+            "name": "min_traded_value",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000000000000.0,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum 20-day median close * volume",
+              "title": "Min Traded Value"
+            }
+          },
+          {
+            "description": "true: only tickers with a pending signal; false: only without",
+            "in": "query",
+            "name": "has_active_signal",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: only tickers with a pending signal; false: only without",
+              "title": "Has Active Signal"
+            }
+          },
+          {
+            "description": "Count only this detector's signals for has_active_signal and active_signals",
+            "in": "query",
+            "name": "signal_detector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Count only this detector's signals for has_active_signal and active_signals",
+              "title": "Signal Detector"
+            }
+          },
+          {
+            "description": "Drop rows whose metrics are stale",
+            "in": "query",
+            "name": "exclude_stale",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Drop rows whose metrics are stale",
+              "title": "Exclude Stale",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Sort field; nulls always last",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "market_cap",
+              "description": "Sort field; nulls always last",
+              "enum": [
+                "symbol",
+                "pe_ratio",
+                "pbv",
+                "dividend_yield",
+                "roe",
+                "eps",
+                "market_cap",
+                "avg_traded_value_20d",
+                "as_of"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundamentalsScreenerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fundamentals Screener",
+        "tags": [
+          "fundamentals",
+          "fundamentals"
+        ]
+      }
+    },
+    "/api/v1/screener/fundamentals/coverage": {
+      "get": {
+        "description": "How many active tickers have each fundamental field in their latest metrics row.",
+        "operationId": "fundamentals_coverage_api_v1_screener_fundamentals_coverage_get",
+        "parameters": [
+          {
+            "description": "Index code, e.g. JCI",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Index code, e.g. JCI",
+              "title": "Index Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FundamentalsCoverageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fundamentals Coverage",
+        "tags": [
+          "fundamentals",
+          "fundamentals"
         ]
       }
     },
