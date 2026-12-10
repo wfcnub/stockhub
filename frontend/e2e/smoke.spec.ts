@@ -72,6 +72,34 @@ test.describe('screener', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the fundamentals tab filters and sorts on the server and keeps both in the URL', async ({ page, problems }) => {
+    await page.goto('/screener');
+    await page.getByRole('tab', { name: 'Fundamentals' }).click();
+    await expect(page).toHaveURL(/\/screener\?mode=fundamentals$/);
+    await expect(page.getByText('Showing 1 to 14 of 14 tickers')).toBeVisible();
+    await expect(page.getByTestId('fundamentals-row').first()).toContainText('BBCA');
+    await expect(page.getByTestId('fundamentals-stale-count')).toHaveText('1');
+
+    await page.getByLabel('Market cap minimum').fill('100T');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page).toHaveURL(/min_market_cap=100000000000000/);
+    await expect(page.getByText('Showing 1 to 6 of 6 tickers')).toBeVisible();
+
+    await page.getByRole('button', { name: 'P/E' }).click();
+    await expect(page).toHaveURL(/sort=pe_ratio/);
+    await expect(page.getByRole('columnheader', { name: /P\/E/ })).toHaveAttribute('aria-sort', 'descending');
+    await expect(page.getByTestId('fundamentals-row').first()).toContainText('BBCA');
+    await expect(page.getByTestId('fundamentals-row').last()).toContainText('ASII');
+
+    await page.getByLabel('P/BV minimum').fill('3');
+    await page.getByLabel('P/BV maximum').fill('1');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'P/BV' })).toHaveText(
+      'P/BV: the minimum is above the maximum.',
+    );
+    expect(problems).toEqual([]);
+  });
+
   test('a filter reaches the URL and narrows the table', async ({ page }) => {
     await page.goto('/screener?mode=triangle&tri_dir=bullish');
     await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
