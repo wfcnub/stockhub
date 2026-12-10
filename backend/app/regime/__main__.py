@@ -1,6 +1,9 @@
 """``python -m app.regime compute|validate`` (#144).
 
-compute   classify the full history of each index and store it (needs the index macro series)
+compute   classify the full history of each index and store it (needs the index macro series).
+          Without --index it runs every index in INDEX_SERIES that exists in ``indexes`` and skips
+          the rest with a warning (US indexes before onboarding); exit 1 only when one fails or
+          none computed. An explicit --index for an unknown code fails.
 validate  print the sign-off report as JSON; exit 1 when a distribution or flip gate fails
 """
 
@@ -12,7 +15,10 @@ import logging
 import sys
 from datetime import date
 
+from sqlalchemy import select
+
 from app.db.database import SessionLocal
+from app.models import Index
 from app.regime.classifier import CURRENT_VERSION
 from app.regime.service import INDEX_SERIES, RegimeError, compute, validate
 
@@ -39,14 +45,21 @@ def main(argv: list[str] | None = None) -> int:
 
     with SessionLocal() as db:
         if args.cmd == "compute":
-            failed = 0
-            for code in args.index_codes or sorted(INDEX_SERIES):
+            codes = args.index_codes
+            if not codes:
+                present = set(db.scalars(select(Index.code)).all())
+                codes = [c for c in sorted(INDEX_SERIES) if c in present]
+                for code in sorted(set(INDEX_SERIES) - present):
+                    logger.warning("%s: not in indexes yet, skipped", code)
+            failed = computed = 0
+            for code in codes:
                 try:
                     days = compute(db, code, args.version)
                 except RegimeError as exc:
                     logger.warning("%s: %s", code, exc)
                     failed += 1
                     continue
+                computed += 1
                 last = next((d for d in reversed(days) if d.state), None)
                 logger.info(
                     "%s: %d days, latest %s",
@@ -54,7 +67,9 @@ def main(argv: list[str] | None = None) -> int:
                     len(days),
                     f"{last.date} {last.state}" if last else "none",
                 )
-            return 1 if failed else 0
+            if not computed and not failed:
+                logger.error("no index to compute")
+            return 1 if failed or not computed else 0
         try:
             report = validate(db, args.index_code, args.version, args.since)
         except RegimeError as exc:
