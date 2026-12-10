@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -17,12 +17,14 @@ from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
 from app.models import Index, SignalBucketStats, SignalEvent, SignalOutcome, Ticker
 from app.schemas.common import INT64_MAX, NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signal_history import (
+    ConfluenceResponse,
     DetectorsListResponse,
     SignalSummaryResponse,
     SimilarSignalsResponse,
     TickerSignalHistoryResponse,
 )
 from app.services.ticker_lookup import find_ticker
+from app.signals.confluence import compute_confluence
 from app.signals.edge import UNPROVEN, edge_status_of, edge_status_of_row
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
 from app.signals.stats import (
@@ -565,6 +567,20 @@ def get_signals_summary(
         pattern=NO_NUL_PATTERN,
         description="Optional generic bucket filters as CSV key=value pairs",
     ),
+    liquidity_tier: Literal["low", "mid", "high", "unknown"] | None = Query(
+        None,
+        description=(
+            "Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded "
+            "value within the home exchange (#189)"
+        ),
+    ),
+    mcap_tier: Literal["low", "mid", "high", "unknown"] | None = Query(
+        None,
+        description=(
+            "Optional market-cap tier frozen at fire time: tercile within the home exchange, "
+            "'unknown' when no market cap was observed by then (#189)"
+        ),
+    ),
     db: Session = Depends(get_db),
 ):
     """Return market-wide AuditStats for a detector and optional bucket filters."""
@@ -585,8 +601,13 @@ def get_signals_summary(
         bucket_filter=bucket_filter,
     )
 
+    tiers = {k: v for k, v in (("liquidity_tier", liquidity_tier), ("mcap_tier", mcap_tier)) if v}
+
     # Full-bucket or no-filter lookup hits signal_bucket_stats by PK in O(1).
-    if not bucket_filters or set(bucket_filters.keys()) == set(detector.bucket_keys):
+    # Tier filters are not part of the bucket hash, so they always aggregate on demand.
+    if not tiers and (
+        not bucket_filters or set(bucket_filters.keys()) == set(detector.bucket_keys)
+    ):
         b_hash = compute_bucket_hash(bucket_filters) if bucket_filters else ALL_BUCKET_HASH
         row = db.get(
             SignalBucketStats,
@@ -598,6 +619,7 @@ def get_signals_summary(
                 "detector_version": detector.version,
                 "scope": scope,
                 "bucket": bucket_filters,
+                "tiers": tiers,
                 "stats": _stats_row_to_dict(row),
                 "computed_at": row.computed_at.isoformat(),
             }
@@ -606,6 +628,7 @@ def get_signals_summary(
             "detector_version": detector.version,
             "scope": scope,
             "bucket": bucket_filters,
+            "tiers": tiers,
             "stats": _empty_audit_stats(horizon),
             "computed_at": None,
         }
@@ -642,6 +665,10 @@ def get_signals_summary(
     )
     if scope != SCOPE_ALL:
         stmt = stmt.where(Index.code == scope)
+    if liquidity_tier:
+        stmt = stmt.where(SignalEvent.liquidity_tier == liquidity_tier)
+    if mcap_tier:
+        stmt = stmt.where(SignalEvent.mcap_tier == mcap_tier)
 
     raw_rows = db.execute(stmt).all()
     if not raw_rows:
@@ -650,6 +677,7 @@ def get_signals_summary(
             "detector_version": detector.version,
             "scope": scope,
             "bucket": bucket_filters,
+            "tiers": tiers,
             "stats": _empty_audit_stats(horizon),
             "computed_at": None,
         }
@@ -689,8 +717,53 @@ def get_signals_summary(
         "detector_version": detector.version,
         "scope": scope,
         "bucket": bucket_filters,
+        "tiers": tiers,
         "stats": _agg_to_dict(agg, horizon),
         "computed_at": None,
+    }
+
+
+@router.get(
+    "/signals/confluence",
+    response_model=ConfluenceResponse,
+    responses=errors(400, 404),
+)
+def get_signal_confluence(
+    direction: Literal["bullish", "bearish"] = Query(
+        "bullish", description="Rank tickers by pending signals in this direction"
+    ),
+    index_code: str | None = Query(
+        None,
+        max_length=20,
+        pattern=NO_NUL_PATTERN,
+        description="Optional index scope (e.g. JCI); omit for ALL markets",
+    ),
+    min_traded_value: float | None = Query(
+        None, ge=0, description="Drop tickers whose 20-day median close x volume is below this"
+    ),
+    include_experimental: bool = Query(
+        False, description="Include signals from experimental detectors and strategies"
+    ),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=INT64_MAX),
+    db: Session = Depends(get_db),
+):
+    """Rank tickers by the confluence of their live pending signals (#151). A ranking aid only."""
+    scope = _resolve_scope(db, index_code)
+    result = compute_confluence(
+        db,
+        direction=direction,
+        index_code=None if scope == SCOPE_ALL else scope,
+        min_traded_value=min_traded_value,
+        include_experimental=include_experimental,
+    )
+    items = result.pop("items")
+    return {
+        **result,
+        "total": len(items),
+        "limit": limit,
+        "offset": offset,
+        "items": items[offset : offset + limit],
     }
 
 

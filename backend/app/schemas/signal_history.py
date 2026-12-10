@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 MaturityLiteral = Literal["stable", "experimental"]
 DirectionLiteral = Literal["bullish", "bearish"]
@@ -140,6 +140,8 @@ class SignalSummaryResponse(BaseModel):
     detector_version: str
     scope: str
     bucket: dict[str, str]
+    # Fire-time tier filters applied (#189): liquidity_tier and/or mcap_tier.
+    tiers: dict[str, str] = Field(default_factory=dict)
     stats: AuditStatsResponse
     computed_at: str | None
 
@@ -167,3 +169,56 @@ class SimilarSignalsResponse(BaseModel):
     matched_keys: dict[str, str]
     stats: AuditStatsResponse
     recent_examples: list[SimilarExampleResponse]
+
+
+class ConfluenceComponentsResponse(BaseModel):
+    """Score components, each in [0, 1] (#151)."""
+
+    edge: float
+    agreement: float
+    freshness: float
+    liquidity: float
+    fundamentals: float
+
+
+class ConfluenceSignalResponse(BaseModel):
+    """One live pending signal behind a confluence row."""
+
+    event_id: int
+    detector_id: str
+    detector_version: str
+    strategy_id: str
+    direction: DirectionLiteral
+    sub_type: str
+    signal_date: str
+    age_bars: int
+    edge_status: EdgeStatusLiteral
+    edge_window_bars: int | None
+    half_edge_bars: float | None
+
+
+class ConfluenceItemResponse(BaseModel):
+    """One ticker's confluence score."""
+
+    symbol: str
+    index_code: str
+    sector: str | None
+    score: float
+    components: ConfluenceComponentsResponse
+    median_traded_value_20d: float | None
+    signals: list[ConfluenceSignalResponse]
+    missing: list[str]
+    low_sample: bool
+
+
+class ConfluenceResponse(BaseModel):
+    """Response envelope for GET /api/v1/signals/confluence."""
+
+    as_of: str | None
+    direction: DirectionLiteral
+    horizon_bars: int
+    weights: ConfluenceComponentsResponse
+    total: int
+    limit: int
+    offset: int
+    items: list[ConfluenceItemResponse]

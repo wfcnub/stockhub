@@ -438,6 +438,262 @@
         "title": "ChartResponse",
         "type": "object"
       },
+      "ConfluenceComponentsResponse": {
+        "description": "Score components, each in [0, 1] (#151).",
+        "properties": {
+          "agreement": {
+            "title": "Agreement",
+            "type": "number"
+          },
+          "edge": {
+            "title": "Edge",
+            "type": "number"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "number"
+          },
+          "fundamentals": {
+            "title": "Fundamentals",
+            "type": "number"
+          },
+          "liquidity": {
+            "title": "Liquidity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "edge",
+          "agreement",
+          "freshness",
+          "liquidity",
+          "fundamentals"
+        ],
+        "title": "ConfluenceComponentsResponse",
+        "type": "object"
+      },
+      "ConfluenceItemResponse": {
+        "description": "One ticker's confluence score.",
+        "properties": {
+          "components": {
+            "$ref": "#/components/schemas/ConfluenceComponentsResponse"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "low_sample": {
+            "title": "Low Sample",
+            "type": "boolean"
+          },
+          "median_traded_value_20d": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Traded Value 20D"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/ConfluenceSignalResponse"
+            },
+            "title": "Signals",
+            "type": "array"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "index_code",
+          "sector",
+          "score",
+          "components",
+          "median_traded_value_20d",
+          "signals",
+          "missing",
+          "low_sample"
+        ],
+        "title": "ConfluenceItemResponse",
+        "type": "object"
+      },
+      "ConfluenceResponse": {
+        "description": "Response envelope for GET /api/v1/signals/confluence.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "direction": {
+            "enum": [
+              "bullish",
+              "bearish"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "horizon_bars": {
+            "title": "Horizon Bars",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfluenceItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "weights": {
+            "$ref": "#/components/schemas/ConfluenceComponentsResponse"
+          }
+        },
+        "required": [
+          "as_of",
+          "direction",
+          "horizon_bars",
+          "weights",
+          "total",
+          "limit",
+          "offset",
+          "items"
+        ],
+        "title": "ConfluenceResponse",
+        "type": "object"
+      },
+      "ConfluenceSignalResponse": {
+        "description": "One live pending signal behind a confluence row.",
+        "properties": {
+          "age_bars": {
+            "title": "Age Bars",
+            "type": "integer"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "bullish",
+              "bearish"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "edge_status": {
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
+          "edge_window_bars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Window Bars"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "half_edge_bars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Half Edge Bars"
+          },
+          "signal_date": {
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "sub_type": {
+            "title": "Sub Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "detector_id",
+          "detector_version",
+          "strategy_id",
+          "direction",
+          "sub_type",
+          "signal_date",
+          "age_bars",
+          "edge_status",
+          "edge_window_bars",
+          "half_edge_bars"
+        ],
+        "title": "ConfluenceSignalResponse",
+        "type": "object"
+      },
       "DetectorRegistryItemResponse": {
         "description": "Public metadata for one registered detector plugin.",
         "properties": {
@@ -3964,6 +4220,13 @@
           },
           "stats": {
             "$ref": "#/components/schemas/AuditStatsResponse"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Tiers",
+            "type": "object"
           }
         },
         "required": [
@@ -8643,6 +8906,152 @@
         ]
       }
     },
+    "/api/v1/signals/confluence": {
+      "get": {
+        "description": "Rank tickers by the confluence of their live pending signals (#151). A ranking aid only.",
+        "operationId": "get_signal_confluence_api_v1_signals_confluence_get",
+        "parameters": [
+          {
+            "description": "Rank tickers by pending signals in this direction",
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "bullish",
+              "description": "Rank tickers by pending signals in this direction",
+              "enum": [
+                "bullish",
+                "bearish"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+              "title": "Index Code"
+            }
+          },
+          {
+            "description": "Drop tickers whose 20-day median close x volume is below this",
+            "in": "query",
+            "name": "min_traded_value",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drop tickers whose 20-day median close x volume is below this",
+              "title": "Min Traded Value"
+            }
+          },
+          {
+            "description": "Include signals from experimental detectors and strategies",
+            "in": "query",
+            "name": "include_experimental",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include signals from experimental detectors and strategies",
+              "title": "Include Experimental",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfluenceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Signal Confluence",
+        "tags": [
+          "signals",
+          "signals"
+        ]
+      }
+    },
     "/api/v1/signals/summary": {
       "get": {
         "description": "Return market-wide AuditStats for a detector and optional bucket filters.",
@@ -8804,6 +9213,54 @@
               ],
               "description": "Optional generic bucket filters as CSV key=value pairs",
               "title": "Bucket Filter"
+            }
+          },
+          {
+            "description": "Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded value within the home exchange (#189)",
+            "in": "query",
+            "name": "liquidity_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "mid",
+                    "high",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded value within the home exchange (#189)",
+              "title": "Liquidity Tier"
+            }
+          },
+          {
+            "description": "Optional market-cap tier frozen at fire time: tercile within the home exchange, 'unknown' when no market cap was observed by then (#189)",
+            "in": "query",
+            "name": "mcap_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "mid",
+                    "high",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional market-cap tier frozen at fire time: tercile within the home exchange, 'unknown' when no market cap was observed by then (#189)",
+              "title": "Mcap Tier"
             }
           }
         ],

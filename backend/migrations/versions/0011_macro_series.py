@@ -1,11 +1,10 @@
 """Add macro_series and macro_observations (#143). Expand-only.
 
 Revision ID: 0011
-Revises: 0008
+Revises: 0009
 Create Date: 2026-12-10
 
-0009 (#189) and 0010 (#193) are reserved; this revision is re-chained onto the newest one
-when it merges.
+Chained onto 0009 (#189). 0010 stays reserved for #193 (price_revisions).
 """
 
 from collections.abc import Sequence
@@ -14,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0011"
-down_revision: str | Sequence[str] | None = "0008"
+down_revision: str | Sequence[str] | None = "0009"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -27,6 +27,7 @@ from app.db.database import Base
 
 SIGNAL_DIRECTION_VALUES = ("bullish", "bearish")
 SIGNAL_OUTCOME_STATUS_VALUES = ("pending", "hit", "miss", "invalidated")
+SIGNAL_TIER_VALUES = ("low", "mid", "high", "unknown")
 
 
 class SignalEvent(Base):
@@ -57,11 +58,26 @@ class SignalEvent(Base):
     bucket: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
+    # Frozen at fire time from data on or before signal_date (#189); NULL = not tiered yet.
+    liquidity_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    mcap_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
     __table_args__ = (
+        CheckConstraint(
+            "liquidity_tier IS NULL OR liquidity_tier IN ("
+            + ", ".join(f"'{v}'" for v in SIGNAL_TIER_VALUES)
+            + ")",
+            name="liquidity_tier_valid",
+        ),
+        CheckConstraint(
+            "mcap_tier IS NULL OR mcap_tier IN ("
+            + ", ".join(f"'{v}'" for v in SIGNAL_TIER_VALUES)
+            + ")",
+            name="mcap_tier_valid",
+        ),
         UniqueConstraint(
             "ticker_id",
             "detector_id",

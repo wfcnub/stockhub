@@ -4,6 +4,8 @@ uv run python -m app.signals backfill --index JCI --chunk-size 25
 uv run python -m app.signals update --index JCI
 uv run python -m app.signals rebuild-stats
 uv run python -m app.signals walkforward --index JCI --out-json wf.json --out-md wf.md
+uv run python -m app.signals assign-tiers
+uv run python -m app.signals tier-breakdown --detectors triangle,divergence --horizon 20 --index JCI
 """
 
 from __future__ import annotations
@@ -62,6 +64,19 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--seed", type=int, default=42, help="bootstrap RNG seed")
     wf.add_argument("--out-json", default=None, help="write the full report as JSON")
     wf.add_argument("--out-md", default=None, help="write the Markdown summary")
+
+    sub.add_parser(
+        "assign-tiers", help="freeze liquidity/market-cap tiers on untiered events (#189)"
+    )
+
+    tb = sub.add_parser(
+        "tier-breakdown", help="Markdown outcome breakdown by liquidity/market-cap tier (#189)"
+    )
+    tb.add_argument("--detectors", default="triangle,divergence", help="comma-separated ids")
+    tb.add_argument("--horizon", type=int, default=20, help="grading horizon in bars")
+    tb.add_argument("--index", dest="index_code", default=None, help="index code, e.g. JCI")
+    tb.add_argument("--bootstrap", type=int, default=1000, help="bootstrap resamples")
+    tb.add_argument("--seed", type=int, default=42, help="bootstrap RNG seed")
 
     return parser
 
@@ -123,6 +138,28 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "walkforward":
         return _run_walkforward(args)
+
+    if args.command in ("assign-tiers", "tier-breakdown"):
+        from app.db.database import SessionLocal as _Session
+        from app.signals.tiers import assign_event_tiers, tier_breakdown
+
+        with _Session() as db:
+            if args.command == "assign-tiers":
+                n = assign_event_tiers(db)
+                db.commit()
+                print(f"assign-tiers events={n}")
+                return 0
+            print(
+                tier_breakdown(
+                    db,
+                    detector_ids=_csv_list(args.detectors) or [],
+                    horizon=args.horizon,
+                    index_code=args.index_code,
+                    n_bootstrap=args.bootstrap,
+                    seed=args.seed,
+                )
+            )
+        return 0
 
     from app.db.database import SessionLocal
     from app.signals.pipeline import backfill_signals, run_incremental_signal_update

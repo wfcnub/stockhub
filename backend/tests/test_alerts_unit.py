@@ -176,3 +176,97 @@ def test_post_pinned_connects_to_vetted_ip_and_verifies_original_host(monkeypatc
     assert connected == [("93.184.216.34", 443)]  # never re-resolves the hostname
     assert wrapped == ["hook.example.com"]
     assert result.status == 302  # redirects are returned, not followed
+
+
+LAN_HOST = "https://hooks.lan:8443/x"
+
+
+@pytest.mark.parametrize("address", ["192.168.100.54", "10.0.0.5", "172.16.0.1", "fc00::1"])
+def test_allow_listed_host_may_use_lan_addresses(address: str) -> None:
+    target = vet_url(LAN_HOST, resolver=_resolver(address), allowed_targets=["hooks.lan"])
+    assert (target.host, target.port, target.ip) == ("hooks.lan", 8443, address)
+
+
+def test_allow_list_is_off_by_default_and_exact() -> None:
+    with pytest.raises(UnsafeUrlError):
+        vet_url(LAN_HOST, resolver=_resolver("192.168.100.54"), allowed_targets=[])
+    for other in ("https://sub.hooks.lan/x", "https://hooks.lan.evil.com/x", "https://lan/x"):
+        with pytest.raises(UnsafeUrlError):
+            vet_url(other, resolver=_resolver("192.168.100.54"), allowed_targets=["hooks.lan"])
+
+
+def test_allow_list_matching_is_case_insensitive_and_ignores_port() -> None:
+    target = vet_url(
+        "https://Hooks.LAN./x", resolver=_resolver("10.1.2.3"), allowed_targets=["HOOKS.lan"]
+    )
+    assert target.ip == "10.1.2.3"
+
+
+def test_allow_listed_ip_literal() -> None:
+    target = vet_url(
+        "https://192.168.100.54:9443/hook",
+        resolver=_resolver("192.168.100.54"),
+        allowed_targets=["192.168.100.54"],
+    )
+    assert (target.ip, target.port) == ("192.168.100.54", 9443)
+    with pytest.raises(UnsafeUrlError):
+        vet_url(
+            "https://192.168.100.55/hook",
+            resolver=_resolver("192.168.100.55"),
+            allowed_targets=["192.168.100.54"],
+        )
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1",
+        "::1",
+        "169.254.169.254",
+        "fe80::1",
+        "fd00:ec2::254",
+        "100.100.100.200",
+        "0.0.0.0",
+        "224.0.0.1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+    ],
+)
+def test_allow_listed_target_still_blocks_dangerous_addresses(address: str) -> None:
+    with pytest.raises(UnsafeUrlError):
+        vet_url(LAN_HOST, resolver=_resolver(address), allowed_targets=["hooks.lan"])
+    with pytest.raises(UnsafeUrlError):
+        vet_url(
+            f"https://[{address}]/x" if ":" in address else f"https://{address}/x",
+            resolver=_resolver(address),
+            allowed_targets=[address],
+        )
+
+
+def test_allow_listed_target_blocked_when_any_address_is_dangerous() -> None:
+    with pytest.raises(UnsafeUrlError):
+        vet_url(
+            LAN_HOST, resolver=_resolver("192.168.1.5", "127.0.0.1"), allowed_targets=["hooks.lan"]
+        )
+
+
+def test_allow_list_uses_settings_by_default(monkeypatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "ALERT_WEBHOOK_ALLOWED_TARGETS", ["hooks.lan"])
+    assert vet_url(LAN_HOST, resolver=_resolver("192.168.100.54")).ip == "192.168.100.54"
+
+
+def test_allowed_targets_setting_parses_and_rejects_patterns(monkeypatch) -> None:
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    monkeypatch.setenv("ALERT_WEBHOOK_ALLOWED_TARGETS", "Hooks.LAN, 192.168.100.54 ,fd00::5")
+    assert Settings().ALERT_WEBHOOK_ALLOWED_TARGETS == ["hooks.lan", "192.168.100.54", "fd00::5"]
+    for bad in ("*.lan", "10.0.0.0/24", "https://hooks.lan", "hooks.lan:8443"):
+        monkeypatch.setenv("ALERT_WEBHOOK_ALLOWED_TARGETS", bad)
+        with pytest.raises(ValidationError):
+            Settings()
+    monkeypatch.delenv("ALERT_WEBHOOK_ALLOWED_TARGETS")
+    assert Settings().ALERT_WEBHOOK_ALLOWED_TARGETS == []

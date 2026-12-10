@@ -17,11 +17,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatInteger } from '@/lib/format';
+import { HOME_EXCHANGE, tickerHref } from '@/lib/symbols';
+import { ASSET_CLASS_OPTIONS, EXCHANGE_OPTIONS, parseAssetClass, parseExchange } from '@/lib/markets';
 
 const DEFAULT_ITEMS_PER_PAGE = 10;
 const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
-// Radix Select items cannot have an empty value, so "all indexes" uses a sentinel.
-const ALL_INDEXES = '__all__';
+// Radix Select items cannot have an empty value, so the "all" options use a sentinel.
+const ALL = '__all__';
 
 type SortField = 'symbol' | 'name';
 type SortOrder = 'asc' | 'desc';
@@ -43,6 +45,8 @@ function TickersContent() {
 
   const initialSearch = searchParams.get('search') || '';
   const initialIndex = searchParams.get('index') || '';
+  const initialExchange = parseExchange(searchParams.get('exchange'));
+  const initialAssetClass = parseAssetClass(searchParams.get('asset_class'));
   const initialPageSizeValue = Number(searchParams.get('page_size'));
   const initialItemsPerPage = ITEMS_PER_PAGE_OPTIONS.some((size) => size === initialPageSizeValue)
     ? initialPageSizeValue
@@ -55,6 +59,8 @@ function TickersContent() {
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [searchInput, setSearchInput] = useState(initialSearch);
   const [selectedIndex, setSelectedIndex] = useState(initialIndex);
+  const [selectedExchange, setSelectedExchange] = useState(initialExchange);
+  const [selectedAssetClass, setSelectedAssetClass] = useState(initialAssetClass);
   const [itemsPerPage, setItemsPerPage] = useState(initialItemsPerPage);
   const [sortBy, setSortBy] = useState<SortField>(initialSortBy);
   const [sortOrder, setSortOrder] = useState<SortOrder>(initialSortOrder);
@@ -66,6 +72,8 @@ function TickersContent() {
       limit: itemsPerPage,
       search: searchQuery || undefined,
       index: selectedIndex || undefined,
+      exchange: selectedExchange || undefined,
+      asset_class: selectedAssetClass || undefined,
       sort_by: sortBy,
       sort_order: sortOrder,
     }),
@@ -92,6 +100,8 @@ function TickersContent() {
     const params = new URLSearchParams();
     if (searchQuery) params.set('search', searchQuery);
     if (selectedIndex) params.set('index', selectedIndex);
+    if (selectedExchange) params.set('exchange', selectedExchange);
+    if (selectedAssetClass) params.set('asset_class', selectedAssetClass);
     if (itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(itemsPerPage));
     if (page > 0) params.set('page', String(page + 1));
     if (sortBy !== 'symbol') params.set('sort_by', sortBy);
@@ -105,7 +115,18 @@ function TickersContent() {
     }
 
     router.replace(`/tickers${queryString ? `?${queryString}` : ''}`, { scroll: false });
-  }, [searchQuery, selectedIndex, itemsPerPage, page, sortBy, sortOrder, router, searchParams]);
+  }, [
+    searchQuery,
+    selectedIndex,
+    selectedExchange,
+    selectedAssetClass,
+    itemsPerPage,
+    page,
+    sortBy,
+    sortOrder,
+    router,
+    searchParams,
+  ]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,6 +136,27 @@ function TickersContent() {
 
   const handleIndexChange = (index: string) => {
     setSelectedIndex(index);
+    setPage(0);
+  };
+
+  const handleExchangeChange = (exchange: string) => {
+    setSelectedExchange(exchange);
+    setPage(0);
+  };
+
+  const handleAssetClassChange = (assetClass: string) => {
+    setSelectedAssetClass(assetClass);
+    setPage(0);
+  };
+
+  const hasFilters = Boolean(searchQuery || selectedIndex || selectedExchange || selectedAssetClass);
+
+  const clearFilters = () => {
+    setSearchInput('');
+    setSearchQuery('');
+    setSelectedIndex('');
+    setSelectedExchange('');
+    setSelectedAssetClass('');
     setPage(0);
   };
 
@@ -149,7 +191,7 @@ function TickersContent() {
       actionLabel="Open the screener"
       actionHref="/screener"
     >
-      <div className="flex flex-col gap-3 md:flex-row md:items-center">
+      <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center">
         <form onSubmit={handleSearch} className="flex flex-1 gap-2" role="search">
           <div className="relative flex-1">
             <Search
@@ -169,15 +211,40 @@ function TickersContent() {
         </form>
 
         <div className="grid grid-cols-2 gap-2 md:flex">
-          <Select
-            value={selectedIndex || ALL_INDEXES}
-            onValueChange={(v) => handleIndexChange(v === ALL_INDEXES ? '' : v)}
-          >
+          <Select value={selectedExchange || ALL} onValueChange={(v) => handleExchangeChange(v === ALL ? '' : v)}>
+            <SelectTrigger className="w-full md:w-44" aria-label="Exchange">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All exchanges</SelectItem>
+              {EXCHANGE_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={selectedAssetClass || ALL} onValueChange={(v) => handleAssetClassChange(v === ALL ? '' : v)}>
+            <SelectTrigger className="w-full md:w-40" aria-label="Asset class">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All asset classes</SelectItem>
+              {ASSET_CLASS_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={selectedIndex || ALL} onValueChange={(v) => handleIndexChange(v === ALL ? '' : v)}>
             <SelectTrigger className="w-full md:w-44" aria-label="Index">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL_INDEXES}>All indexes</SelectItem>
+              <SelectItem value={ALL}>All indexes</SelectItem>
               {indexes.map((index) => (
                 <SelectItem key={index.id} value={index.code}>
                   {index.code}
@@ -201,9 +268,16 @@ function TickersContent() {
         </div>
       </div>
 
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        {isLoading ? 'Loading symbols...' : `${formatInteger(total)} symbols`}
-      </p>
+      <div className="flex items-center gap-3">
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {isLoading ? 'Loading symbols...' : `${formatInteger(total)} ${total === 1 ? 'symbol' : 'symbols'}`}
+        </p>
+        {hasFilters ? (
+          <Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        ) : null}
+      </div>
 
       {error ? <ErrorNotice title="Failed to load tickers" message={error} /> : null}
 
@@ -263,24 +337,27 @@ function TickersContent() {
               ) : tickers.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
                   <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
-                    No tickers match this search.
+                    No tickers match these filters.
                   </TableCell>
                 </TableRow>
               ) : (
                 tickers.map((ticker) => (
                   <TableRow
-                    key={ticker.symbol}
+                    key={ticker.canonical_id ?? ticker.symbol}
                     className="h-12 cursor-pointer"
-                    onClick={() => router.push(`/tickers/${ticker.symbol}`)}
+                    onClick={() => router.push(tickerHref(ticker))}
                   >
                     <TableCell className="pl-5">
                       <Link
-                        href={`/tickers/${ticker.symbol}`}
+                        href={tickerHref(ticker)}
                         className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
                         onClick={(event) => event.stopPropagation()}
                       >
                         {ticker.symbol}
                       </Link>
+                      {ticker.exchange && ticker.exchange.toUpperCase() !== HOME_EXCHANGE ? (
+                        <span className="ml-2 text-xs text-muted-foreground">{ticker.exchange.toUpperCase()}</span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="max-w-[16rem] truncate">{ticker.name}</TableCell>
                     <TableCell className="hidden text-muted-foreground md:table-cell">{ticker.sector || '-'}</TableCell>
@@ -288,7 +365,11 @@ function TickersContent() {
                       {ticker.industry || '-'}
                     </TableCell>
                     <TableCell className="pr-5 text-right">
-                      <Badge variant="secondary">{ticker.index}</Badge>
+                      {ticker.index ? (
+                        <Badge variant="secondary">{ticker.index}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))
