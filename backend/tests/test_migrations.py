@@ -29,6 +29,7 @@ APP_TABLES = {
     "signal_bucket_stats",
     "watchlists",
     "watchlist_items",
+    "index_tickers",
 }
 
 

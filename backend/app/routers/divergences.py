@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models import Ticker
 from app.schemas.common import NoNulStr, errors
 from app.schemas.signals import DivergenceScreenerResponse, TickerDivergencesResponse
 from app.services.divergence_detector import (
@@ -12,6 +11,7 @@ from app.services.divergence_detector import (
     DivergenceConfig,
     DivergenceDetectorService,
 )
+from app.services.ticker_lookup import find_ticker
 
 router = APIRouter(tags=["divergences"])
 
@@ -96,14 +96,7 @@ def get_ticker_divergences(
     ),
     db: Session = Depends(get_db),
 ):
-    ticker = (
-        db.query(Ticker)
-        .filter(
-            Ticker.symbol == ticker_symbol.upper(),
-            Ticker.is_active,
-        )
-        .first()
-    )
+    ticker = find_ticker(db, ticker_symbol, active_only=True)
 
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")

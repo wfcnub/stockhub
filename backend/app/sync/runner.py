@@ -23,7 +23,7 @@ from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
-from app.models import Index, SyncJob, Ticker
+from app.models import Index, SyncJob, Ticker, in_index
 from app.services.data_sync import DataSyncService
 
 logger = logging.getLogger(__name__)
@@ -190,7 +190,7 @@ def create_job(db: Session, index: Index) -> SyncJob:
     total = db.scalar(
         select(func.count())
         .select_from(Ticker)
-        .where(Ticker.index_id == index.id, Ticker.is_active.is_(True))
+        .where(in_index(index.id), Ticker.is_active.is_(True))
     )
     job = SyncJob(
         sync_id=new_sync_id(), index_id=index.id, status="pending", total_tickers=total or 0
@@ -306,7 +306,7 @@ def run_job(
 
         tickers = db.execute(
             select(Ticker.id, Ticker.symbol)
-            .where(Ticker.index_id == index.id, Ticker.is_active.is_(True))
+            .where(in_index(index.id), Ticker.is_active.is_(True))
             .order_by(Ticker.symbol)
         ).all()
         job.total_tickers = len(tickers)

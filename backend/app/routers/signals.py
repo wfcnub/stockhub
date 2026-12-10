@@ -22,6 +22,7 @@ from app.schemas.signal_history import (
     SimilarSignalsResponse,
     TickerSignalHistoryResponse,
 )
+from app.services.ticker_lookup import find_ticker
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
 from app.signals.stats import (
     DEFAULT_BOOTSTRAP_SEED,
@@ -296,7 +297,7 @@ def get_ticker_signal_history(
     detectors = _resolve_detectors_csv(detector_id)
     detector_by_id = {d.id: d for d in detectors}
 
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")
 

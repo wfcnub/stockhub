@@ -1232,15 +1232,68 @@
       },
       "IndexCreate": {
         "properties": {
+          "asset_class": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Default equity.",
+            "title": "Asset Class"
+          },
           "code": {
             "maxLength": 20,
             "title": "Code",
             "type": "string"
           },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults from the exchange.",
+            "title": "Currency"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Listing exchange of the index members (#140), default IDX; fixed after creation.",
+            "title": "Exchange"
+          },
           "name": {
             "maxLength": 255,
             "title": "Name",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IANA name; defaults from the exchange.",
+            "title": "Timezone"
           },
           "yfinance_suffix": {
             "anyOf": [
@@ -1331,6 +1384,10 @@
       },
       "IndexResponse": {
         "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -1345,6 +1402,14 @@
               }
             ],
             "title": "Created At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
           },
           "id": {
             "title": "Id",
@@ -1373,6 +1438,10 @@
             "title": "Ticker Count",
             "type": "integer"
           },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
           "yfinance_suffix": {
             "title": "Yfinance Suffix",
             "type": "string"
@@ -1383,6 +1452,10 @@
           "code",
           "name",
           "yfinance_suffix",
+          "exchange",
+          "currency",
+          "timezone",
+          "asset_class",
           "ticker_count",
           "is_active",
           "last_synced_at",
@@ -1393,6 +1466,18 @@
       },
       "IndexUpdate": {
         "properties": {
+          "asset_class": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Class"
+          },
           "code": {
             "anyOf": [
               {
@@ -1404,6 +1489,19 @@
               }
             ],
             "title": "Code"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
           },
           "is_active": {
             "anyOf": [
@@ -1427,6 +1525,18 @@
               }
             ],
             "title": "Name"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "yfinance_suffix": {
             "anyOf": [
@@ -3166,6 +3276,23 @@
       },
       "TickerDetail": {
         "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "canonical_id": {
+            "description": "EXCHANGE:SYMBOL, e.g. IDX:BBCA (#140).",
+            "title": "Canonical Id",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
+          },
           "index": {
             "anyOf": [
               {
@@ -3175,6 +3302,7 @@
                 "type": "null"
               }
             ],
+            "description": "Home index code.",
             "title": "Index"
           },
           "industry": {
@@ -3223,6 +3351,10 @@
           "symbol": {
             "title": "Symbol",
             "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
           }
         },
         "required": [
@@ -3231,6 +3363,11 @@
           "sector",
           "industry",
           "index",
+          "exchange",
+          "currency",
+          "asset_class",
+          "timezone",
+          "canonical_id",
           "key_metrics"
         ],
         "title": "TickerDetail",
@@ -3264,6 +3401,23 @@
       },
       "TickerListItem": {
         "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "canonical_id": {
+            "description": "EXCHANGE:SYMBOL, e.g. IDX:BBCA (#140).",
+            "title": "Canonical Id",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
+          },
           "index": {
             "anyOf": [
               {
@@ -3273,6 +3427,7 @@
                 "type": "null"
               }
             ],
+            "description": "Home index code.",
             "title": "Index"
           },
           "industry": {
@@ -3311,6 +3466,10 @@
           "symbol": {
             "title": "Symbol",
             "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
           }
         },
         "required": [
@@ -3318,7 +3477,12 @@
           "name",
           "sector",
           "industry",
-          "index"
+          "index",
+          "exchange",
+          "currency",
+          "asset_class",
+          "timezone",
+          "canonical_id"
         ],
         "title": "TickerListItem",
         "type": "object"
@@ -6804,6 +6968,20 @@
               "maxLength": 10,
               "pattern": "^[^\\x00]*$",
               "title": "Yfinance Suffix",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Listing exchange of the members (#140); sets currency and timezone.",
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "default": "IDX",
+              "description": "Listing exchange of the members (#140); sets currency and timezone.",
+              "maxLength": 16,
+              "pattern": "^[^\\x00]*$",
+              "title": "Exchange",
               "type": "string"
             }
           }

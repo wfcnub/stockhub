@@ -2,12 +2,13 @@
 Index management router - CRUD operations for market indexes
 """
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.markets import exchange_defaults
 from app.models import Index, Ticker
 from app.schemas.common import INT32_MAX, errors
 from app.schemas.market import (
@@ -19,6 +20,23 @@ from app.schemas.market import (
 )
 
 router = APIRouter(prefix="/indexes", tags=["indexes"])
+
+
+def _index_payload(index: Index) -> dict[str, Any]:
+    return {
+        "id": index.id,
+        "code": index.code,
+        "name": index.name,
+        "yfinance_suffix": index.yfinance_suffix or "",
+        "exchange": index.exchange,
+        "currency": index.currency,
+        "timezone": index.timezone,
+        "asset_class": index.asset_class,
+        "ticker_count": index.ticker_count,
+        "is_active": index.is_active,
+        "last_synced_at": index.last_synced_at.isoformat() if index.last_synced_at else None,
+        "created_at": index.created_at.isoformat() if index.created_at else None,
+    }
 
 
 @router.get("", response_model=IndexListResponse)
@@ -40,19 +58,7 @@ def list_indexes(
 
     return {
         "total": len(indexes),
-        "data": [
-            {
-                "id": idx.id,
-                "code": idx.code,
-                "name": idx.name,
-                "yfinance_suffix": idx.yfinance_suffix or "",
-                "ticker_count": idx.ticker_count,
-                "is_active": idx.is_active,
-                "last_synced_at": idx.last_synced_at.isoformat() if idx.last_synced_at else None,
-                "created_at": idx.created_at.isoformat() if idx.created_at else None,
-            }
-            for idx in indexes
-        ],
+        "data": [_index_payload(idx) for idx in indexes],
     }
 
 
@@ -71,16 +77,7 @@ def get_index(
     if not index:
         raise HTTPException(status_code=404, detail=f"Index with id {index_id} not found")
 
-    return {
-        "id": index.id,
-        "code": index.code,
-        "name": index.name,
-        "yfinance_suffix": index.yfinance_suffix or "",
-        "ticker_count": index.ticker_count,
-        "is_active": index.is_active,
-        "last_synced_at": index.last_synced_at.isoformat() if index.last_synced_at else None,
-        "created_at": index.created_at.isoformat() if index.created_at else None,
-    }
+    return _index_payload(index)
 
 
 @router.post("", response_model=IndexResponse, responses=errors(400))
@@ -96,26 +93,23 @@ def create_index(index_data: IndexCreate, db: Session = Depends(get_db)):
             status_code=400, detail=f"Index with code '{index_data.code}' already exists"
         )
 
+    market = exchange_defaults(index_data.exchange or "IDX")
+    assert market is not None  # validated by IndexCreate
     index = Index(
         code=index_data.code.upper(),
         name=index_data.name,
         yfinance_suffix=index_data.yfinance_suffix or "",
+        exchange=market.code,
+        currency=(index_data.currency or market.currency).upper(),
+        timezone=index_data.timezone or market.timezone,
+        asset_class=index_data.asset_class or "equity",
         is_active=True,
     )
     db.add(index)
     db.commit()
     db.refresh(index)
 
-    return {
-        "id": index.id,
-        "code": index.code,
-        "name": index.name,
-        "yfinance_suffix": index.yfinance_suffix or "",
-        "ticker_count": index.ticker_count,
-        "is_active": index.is_active,
-        "last_synced_at": index.last_synced_at.isoformat() if index.last_synced_at else None,
-        "created_at": index.created_at.isoformat() if index.created_at else None,
-    }
+    return _index_payload(index)
 
 
 @router.patch("/{index_id}", response_model=IndexResponse, responses=errors(400, 404))
@@ -153,20 +147,17 @@ def update_index(
         index.is_active = index_data.is_active
     if index_data.yfinance_suffix is not None:
         index.yfinance_suffix = index_data.yfinance_suffix
+    if index_data.asset_class is not None:
+        index.asset_class = index_data.asset_class
+    if index_data.currency is not None:
+        index.currency = index_data.currency.upper()
+    if index_data.timezone is not None:
+        index.timezone = index_data.timezone
 
     db.commit()
     db.refresh(index)
 
-    return {
-        "id": index.id,
-        "code": index.code,
-        "name": index.name,
-        "yfinance_suffix": index.yfinance_suffix or "",
-        "ticker_count": index.ticker_count,
-        "is_active": index.is_active,
-        "last_synced_at": index.last_synced_at.isoformat() if index.last_synced_at else None,
-        "created_at": index.created_at.isoformat() if index.created_at else None,
-    }
+    return _index_payload(index)
 
 
 @router.delete(

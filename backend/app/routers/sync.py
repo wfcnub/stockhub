@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import get_db
-from app.models import Index, SyncJob, Ticker
+from app.markets import exchange_defaults
+from app.models import Index, SyncJob, Ticker, in_index
 from app.schemas.common import NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.sync import (
     DiscoverResponse,
@@ -22,6 +23,7 @@ from app.schemas.sync import (
     SyncStopResponse,
 )
 from app.services.data_sync import DataSyncService
+from app.services.ticker_lookup import find_ticker
 from app.sync.runner import ACTIVE_STATUSES, create_job, recover_stale_jobs
 
 logger = logging.getLogger(__name__)
@@ -255,6 +257,12 @@ def init_index(
         pattern=NO_NUL_PATTERN,
         description="Yahoo Finance suffix (e.g., .JK for IDX)",
     ),
+    exchange: str = Query(
+        "IDX",
+        max_length=16,
+        pattern=NO_NUL_PATTERN,
+        description="Listing exchange of the members (#140); sets currency and timezone.",
+    ),
     db: Session = Depends(get_db),
 ):
     """
@@ -266,7 +274,18 @@ def init_index(
     if existing:
         raise HTTPException(status_code=400, detail=f"Index {code} already exists")
 
-    index = Index(code=code.upper(), name=name, yfinance_suffix=yfinance_suffix, is_active=True)
+    market = exchange_defaults(exchange)
+    if market is None:
+        raise HTTPException(status_code=400, detail=f"Unknown exchange {exchange}")
+    index = Index(
+        code=code.upper(),
+        name=name,
+        yfinance_suffix=yfinance_suffix,
+        exchange=market.code,
+        currency=market.currency,
+        timezone=market.timezone,
+        is_active=True,
+    )
     db.add(index)
     db.commit()
     db.refresh(index)
@@ -301,7 +320,7 @@ def discover_tickers(index_code: NoNulStr, db: Session = Depends(get_db)):
         result = sync_service.sync_index_ticker_list(index)
 
         index.ticker_count = (
-            db.query(Ticker).filter(Ticker.index_id == index.id, Ticker.is_active == True).count()
+            db.query(Ticker).filter(in_index(index.id), Ticker.is_active.is_(True)).count()
         )
         db.commit()
 
@@ -320,7 +339,7 @@ def discover_tickers(index_code: NoNulStr, db: Session = Depends(get_db)):
 @router.get("/status/{symbol}", response_model=SyncStatusResponse, responses=errors(404))
 def get_sync_status(symbol: NoNulStr, db: Session = Depends(get_db)):
     """Get last sync status for a ticker"""
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")
 

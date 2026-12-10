@@ -21,10 +21,10 @@ from app.detectors import (
     list_detectors,
     stream_ticker_bars,
 )
+from app.markets import FeeProfile, resolve_fee_profile
 from app.models.signal import SignalEvent, SignalOutcome
 from app.signals.grader import (
     GradedOutcome,
-    get_market_fee_bps,
     grade_signal_horizon,
     grade_signal_horizons,
 )
@@ -66,7 +66,7 @@ def _upsert_events_and_grade(
     db: Session,
     *,
     ticker_id: int,
-    index_code: str | None,
+    fee: FeeProfile,
     bars: Sequence[MarketBar],
     detector: SignalDetector,
     signals: Sequence[DetectedSignal],
@@ -79,7 +79,7 @@ def _upsert_events_and_grade(
     if not signals:
         return (0, 0, 0)
 
-    fee_bps = get_market_fee_bps(index_code)
+    fee_bps = fee.round_trip_bps
     horizons = detector.grading_config.horizons
     invalidation_rule = detector.grading_config.invalidation_rule
 
@@ -137,7 +137,7 @@ def _upsert_events_and_grade(
             invalidation_rule=invalidation_rule,
             now=now,
         )
-        ins, res = _persist_outcomes(db, event_id=event_id, graded=graded)
+        ins, res = _persist_outcomes(db, event_id=event_id, graded=graded, fee_profile=fee.name)
         outcomes_inserted += ins
         outcomes_resolved += res
 
@@ -149,6 +149,7 @@ def _persist_outcomes(
     *,
     event_id: int,
     graded: Sequence[GradedOutcome],
+    fee_profile: str | None = None,
 ) -> tuple[int, int]:
     """Insert missing outcome rows and update ONLY ``pending`` rows when resolved."""
     existing_by_h = {
@@ -173,6 +174,7 @@ def _persist_outcomes(
                     exit_return_pct=g.exit_return_pct,
                     exit_bar=g.exit_bar,
                     fee_bps=g.fee_bps,
+                    fee_profile=fee_profile,
                     mfe_pct=g.mfe_pct,
                     mae_pct=g.mae_pct,
                     bars_to_invalidation=g.bars_to_invalidation,
@@ -191,6 +193,7 @@ def _persist_outcomes(
             existing.exit_return_pct = g.exit_return_pct
             existing.exit_bar = g.exit_bar
             existing.fee_bps = g.fee_bps
+            existing.fee_profile = fee_profile
             existing.mfe_pct = g.mfe_pct
             existing.mae_pct = g.mae_pct
             existing.bars_to_invalidation = g.bars_to_invalidation
@@ -206,7 +209,7 @@ def _grade_pending_for_ticker(
     db: Session,
     *,
     ticker_id: int,
-    index_code: str | None,
+    fee: FeeProfile,
     bars: Sequence[MarketBar],
     detectors_by_id: dict[str, SignalDetector],
     now: datetime,
@@ -227,7 +230,7 @@ def _grade_pending_for_ticker(
         return 0
 
     date_to_idx: dict[date, int] = {b.date: idx for idx, b in enumerate(bars)}
-    fee_bps = get_market_fee_bps(index_code)
+    fee_bps = fee.round_trip_bps
     resolved_count = 0
 
     for outcome, event in pending_rows:
@@ -257,6 +260,7 @@ def _grade_pending_for_ticker(
             outcome.exit_return_pct = g.exit_return_pct
             outcome.exit_bar = g.exit_bar
             outcome.fee_bps = g.fee_bps
+            outcome.fee_profile = fee.name
             outcome.mfe_pct = g.mfe_pct
             outcome.mae_pct = g.mae_pct
             outcome.bars_to_invalidation = g.bars_to_invalidation
@@ -309,7 +313,7 @@ def backfill_signals(
                     ev_ins, out_ins, out_res = _upsert_events_and_grade(
                         write_db,
                         ticker_id=batch.ticker_id,
-                        index_code=batch.index_code,
+                        fee=resolve_fee_profile(batch.exchange, batch.asset_class),
                         bars=batch.bars,
                         detector=det,
                         signals=signals,
@@ -404,7 +408,7 @@ def run_incremental_signal_update(
                     ev_ins, out_ins, out_res = _upsert_events_and_grade(
                         write_db,
                         ticker_id=batch.ticker_id,
-                        index_code=batch.index_code,
+                        fee=resolve_fee_profile(batch.exchange, batch.asset_class),
                         bars=batch.bars,
                         detector=det,
                         signals=signals,
@@ -417,7 +421,7 @@ def run_incremental_signal_update(
                 outcomes_resolved += _grade_pending_for_ticker(
                     write_db,
                     ticker_id=batch.ticker_id,
-                    index_code=batch.index_code,
+                    fee=resolve_fee_profile(batch.exchange, batch.asset_class),
                     bars=batch.bars,
                     detectors_by_id=detectors_by_id,
                     now=now,

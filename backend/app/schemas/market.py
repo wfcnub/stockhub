@@ -2,9 +2,29 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.markets import ASSET_CLASSES, EXCHANGES
 from app.schemas.common import NoNulStr
+
+
+def _check_exchange(value: str | None) -> str | None:
+    if value is None:
+        return None
+    code = value.strip().upper()
+    if code not in EXCHANGES:
+        raise ValueError(f"unknown exchange {value!r}; known: {', '.join(sorted(EXCHANGES))}")
+    return code
+
+
+def _check_asset_class(value: str | None) -> str | None:
+    if value is None:
+        return None
+    code = value.strip().lower()
+    if code not in ASSET_CLASSES:
+        known = ", ".join(sorted(ASSET_CLASSES))
+        raise ValueError(f"unknown asset_class {value!r}; known: {known}")
+    return code
 
 
 # --- stats and screener -------------------------------------------------------------------------
@@ -48,6 +68,22 @@ class IndexCreate(BaseModel):
     code: NoNulStr = Field(..., max_length=20)
     name: NoNulStr = Field(..., max_length=255)
     yfinance_suffix: NoNulStr | None = Field(default="", max_length=10)
+    exchange: NoNulStr | None = Field(
+        default=None,
+        max_length=16,
+        description="Listing exchange of the index members (#140), default IDX; fixed after "
+        "creation.",
+    )
+    asset_class: NoNulStr | None = Field(default=None, max_length=16, description="Default equity.")
+    currency: NoNulStr | None = Field(
+        default=None, min_length=3, max_length=3, description="Defaults from the exchange."
+    )
+    timezone: NoNulStr | None = Field(
+        default=None, max_length=64, description="IANA name; defaults from the exchange."
+    )
+
+    _exchange = field_validator("exchange")(_check_exchange)
+    _asset_class = field_validator("asset_class")(_check_asset_class)
 
 
 class IndexUpdate(BaseModel):
@@ -55,6 +91,11 @@ class IndexUpdate(BaseModel):
     name: NoNulStr | None = Field(default=None, max_length=255)
     is_active: bool | None = None
     yfinance_suffix: NoNulStr | None = Field(default=None, max_length=10)
+    asset_class: NoNulStr | None = Field(default=None, max_length=16)
+    currency: NoNulStr | None = Field(default=None, min_length=3, max_length=3)
+    timezone: NoNulStr | None = Field(default=None, max_length=64)
+
+    _asset_class = field_validator("asset_class")(_check_asset_class)
 
 
 class IndexResponse(BaseModel):
@@ -62,6 +103,10 @@ class IndexResponse(BaseModel):
     code: str
     name: str
     yfinance_suffix: str
+    exchange: str
+    currency: str
+    timezone: str
+    asset_class: str
     ticker_count: int
     is_active: bool
     last_synced_at: str | None
@@ -90,7 +135,12 @@ class TickerListItem(BaseModel):
     name: str | None
     sector: str | None
     industry: str | None
-    index: str | None
+    index: str | None = Field(description="Home index code.")
+    exchange: str
+    currency: str
+    asset_class: str
+    timezone: str
+    canonical_id: str = Field(description="EXCHANGE:SYMBOL, e.g. IDX:BBCA (#140).")
 
 
 class TickerListResponse(BaseModel):

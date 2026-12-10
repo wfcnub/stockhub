@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 from sqlalchemy.orm import Session
 
-from app.models import DailyPrice, Ticker
+from app.models import DailyPrice, Ticker, in_index
 from app.services._coerce import as_int
 from app.services.liquidity import fetch_ticker_median_traded_values
 
@@ -882,7 +882,7 @@ class TriangleDetectorService:
             Ticker.is_active
         )
         if index_id is not None:
-            tickers_query = tickers_query.filter(Ticker.index_id == index_id)
+            tickers_query = tickers_query.filter(in_index(index_id))
 
         tickers = tickers_query.all()
         medians: Dict[int, float] = {}

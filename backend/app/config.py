@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     # after a ticker's prices (one extra request per synced ticker; failures never fail a ticker).
     SYNC_COMPANY_INFO: bool = True
 
+    # Per-market grading cost profile overrides (#140), JSON {"MARKET": "profile"}, e.g.
+    # {"US_EQ": "us_zero_commission"}. Empty = each market's signed-off default
+    # (see app/markets.py). Validated at startup.
+    MARKET_FEE_PROFILES: Annotated[dict[str, str], NoDecode] = {}
+
     # Moving average windows (as specified)
     MA_WINDOWS: Annotated[list[int], NoDecode] = [5, 10, 15, 20, 50, 100, 200]
 
@@ -78,6 +83,21 @@ class Settings(BaseSettings):
     @classmethod
     def _split_lists(cls, value: Any) -> Any:
         return _parse_list(value)
+
+    @field_validator("MARKET_FEE_PROFILES", mode="before")
+    @classmethod
+    def _parse_fee_profiles(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            text = value.strip()
+            return json.loads(text) if text else {}
+        return value
+
+    @field_validator("MARKET_FEE_PROFILES")
+    @classmethod
+    def _check_fee_profiles(cls, value: dict[str, str]) -> dict[str, str]:
+        from app.markets import validate_fee_overrides
+
+        return validate_fee_overrides(value)
 
     @field_validator("DATABASE_URL")
     @classmethod

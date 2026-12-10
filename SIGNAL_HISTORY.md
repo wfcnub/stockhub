@@ -44,7 +44,7 @@ Approved by Aditya on 2026-12-09 (Revised Joint Plan v2). Quant rules signed off
 | Item | Rule |
 |---|---|
 | Horizons | 5, 10, 20 (default), 60 trading bars after `signal_date` |
-| Fee | Round-trip `fee_bps` per market; JCI 40 bps. Per-market config (Phase 2: US/ETF ~10, Asia ~30-40, FX/crypto ~10-20) |
+| Fee | Round-trip `fee_bps` from the ticker's cost profile (#140, signed off by Mirabel): IDX `idx` 40 bps; US equities and ETFs `id_retail` 70 bps (default, Indonesian retail app) or `us_zero_commission` 25 bps; SGX/KLSE/HKEX/TSE and unknown markets `placeholder` 70 bps. Pick a non-default profile per market with `MARKET_FEE_PROFILES` (JSON, e.g. `{"US_EQ": "us_zero_commission"}`). FX conversion is not part of grading. The profile name is stored in `signal_outcomes.fee_profile` |
 | Returns | `raw_return_pct` = close at bar H vs `entry_price`, signed by direction (bearish signals gain when price falls); `net_return_pct = raw_return_pct - fee_bps / 100` (both in percent) |
 | `pending` | Fewer than H bars elapsed and not invalidated |
 | `invalidated` | A **close** beyond `invalidation_level` on or before bar H (below for bullish, above for bearish). Wicks do not invalidate |
@@ -73,7 +73,7 @@ Signals are persisted, not computed per request. A full-history scan costs about
 | Table | Key | Content |
 |---|---|---|
 | `signal_events` | PK `id` BIGSERIAL; UNIQUE `(ticker_id, detector_id, detector_version, params_hash, dedup_key)` | `signal_date`, `direction`, `sub_type`, `entry_price`, `invalidation_level`, `target_level`, `geometry` JSONB, `context` JSONB, `bucket` JSONB, `created_at`. Immutable once written |
-| `signal_outcomes` | PK `(event_id, horizon_bars)` | `status`, `raw_return_pct`, `net_return_pct` (bar H), `exit_return_pct`, `exit_bar`, `fee_bps`, `mfe_pct`, `mae_pct`, `bars_to_invalidation`, `target_hit`, `bars_to_target`, `resolved_at`. Only `pending` rows are updated; a resolved row is final |
+| `signal_outcomes` | PK `(event_id, horizon_bars)` | `status`, `raw_return_pct`, `net_return_pct` (bar H), `exit_return_pct`, `exit_bar`, `fee_bps`, `fee_profile`, `mfe_pct`, `mae_pct`, `bars_to_invalidation`, `target_hit`, `bars_to_target`, `resolved_at`. Only `pending` rows are updated; a resolved row is final |
 | `signal_bucket_stats` | PK `(detector_id, detector_version, bucket_hash, horizon_bars, scope)` | `bucket` JSONB, `n`, `hits`, `misses`, `invalidated`, `win_rate`, `expectancy_pct`, CI bounds, `avg_mfe_pct`, `avg_mae_pct`, `baseline_excess_pct`, `low_sample`, `computed_at`. Rebuilt after each grading run |
 
 Further notes:

@@ -13,7 +13,7 @@ from sqlalchemy import and_, text
 from sqlalchemy.orm import Session
 
 from app.evaluation.evaluator import EvalBar
-from app.models import DailyPrice, Index, TechnicalIndicator, Ticker
+from app.models import DailyPrice, Index, TechnicalIndicator, Ticker, in_index
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
 
 
@@ -80,9 +80,7 @@ def load_bars_with_metadata(
     if active_only:
         ticker_query = ticker_query.filter(Ticker.is_active.is_(True))
     if index_code is not None:
-        ticker_query = ticker_query.join(Index, Index.id == Ticker.index_id).filter(
-            Index.code == index_code.upper()
-        )
+        ticker_query = ticker_query.filter(in_index(index_code, active_only=active_only))
     if symbols:
         normalized = _normalize_requested_symbols(db, symbols, index_code=index_code)
         ticker_query = ticker_query.filter(Ticker.symbol.in_(normalized))

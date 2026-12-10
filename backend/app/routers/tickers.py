@@ -6,9 +6,21 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker
+from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker, in_index
 from app.schemas.common import INT32_MAX, NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.market import ChartResponse, TickerDetail, TickerListResponse
+from app.services.ticker_lookup import find_ticker
+
+
+def _market_fields(t: Ticker) -> dict[str, Any]:
+    return {
+        "exchange": t.exchange,
+        "currency": t.currency,
+        "asset_class": t.asset_class,
+        "timezone": t.timezone,
+        "canonical_id": t.canonical_id,
+    }
+
 
 router = APIRouter(prefix="/tickers", tags=["tickers"])
 
@@ -40,7 +52,7 @@ def get_tickers(
     if index:
         index_obj = db.query(Index).filter(Index.code == index.upper()).first()
         if index_obj:
-            query = query.filter(Ticker.index_id == index_obj.id)
+            query = query.filter(in_index(index_obj.id))
 
     if sector:
         query = query.filter(Ticker.sector.ilike(f"%{sector}%"))
@@ -85,6 +97,7 @@ def get_tickers(
                 "sector": t.sector,
                 "industry": t.industry,
                 "index": t.index.code if t.index else None,
+                **_market_fields(t),
             }
             for t in tickers
         ],
@@ -98,7 +111,7 @@ def get_ticker(symbol: NoNulStr, db: Session = Depends(get_db)):
 
     Includes the most recent fundamental metrics.
     """
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")
 
@@ -119,6 +132,7 @@ def get_ticker(symbol: NoNulStr, db: Session = Depends(get_db)):
         "sector": ticker.sector,
         "industry": ticker.industry,
         "index": index.code if index else None,
+        **_market_fields(ticker),
     }
 
     # Add key metrics if available
@@ -164,7 +178,7 @@ def get_ticker_chart(
     """
     from datetime import date, timedelta
 
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")
 

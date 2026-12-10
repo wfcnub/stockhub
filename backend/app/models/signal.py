@@ -103,6 +103,8 @@ class SignalOutcome(Base):
     exit_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     exit_bar: Mapped[int | None] = mapped_column(Integer, nullable=True)
     fee_bps: Mapped[float] = mapped_column(Float, nullable=False)
+    # Cost profile behind fee_bps (#140), e.g. "idx", "id_retail"; NULL for rows graded before.
+    fee_profile: Mapped[str | None] = mapped_column(String(32), nullable=True)
     mfe_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     mae_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     bars_to_invalidation: Mapped[int | None] = mapped_column(Integer, nullable=True)

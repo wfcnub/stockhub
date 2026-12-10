@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.5.0)
+# StockHub API Contract (v1.7.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -73,6 +73,10 @@ Returns aggregate data for the landing page hero section.
       "code": "JCI",
       "name": "Jakarta Composite Index",
       "yfinance_suffix": ".JK",
+      "exchange": "IDX",
+      "currency": "IDR",
+      "timezone": "Asia/Jakarta",
+      "asset_class": "equity",
       "ticker_count": 850,
       "last_sync": "2026-04-01T10:30:00+00:00"
     }
@@ -176,9 +180,13 @@ Creates a new index.
 {
   "code": "LQ45",
   "name": "LQ45 Index",
-  "yfinance_suffix": ".JK"
+  "yfinance_suffix": ".JK",
+  "exchange": "IDX",
+  "asset_class": "equity"
 }
 ```
+
+`exchange` (default `IDX`) is one of `IDX`, `NYSE`, `NASDAQ`, `NYSEARCA`, `BATS`, `AMEX`, `US`, `SGX`, `KLSE`, `HKEX`, `TSE` (case-insensitive) and cannot be changed later. `currency` and `timezone` are optional and default from the exchange. `asset_class` (default `equity`) is one of `equity`, `etf`, `index`, `fx`, `crypto`, `rate`, `commodity`. Unknown values return `422`. Tickers the sync adds to the index inherit these four fields.
 
 **Error (400 duplicate):**
 ```json
@@ -194,6 +202,7 @@ Partially updates index fields.
 - `name?: string`
 - `yfinance_suffix?: string`
 - `is_active?: boolean`
+- `asset_class?: string`, `currency?: string` (3 letters), `timezone?: string` (#140; `exchange` is fixed at creation)
 
 ### DELETE /indexes/{index_id}
 
@@ -257,11 +266,18 @@ Lists tickers with filtering, sorting, and pagination.
       "name": "Bank Central Asia Tbk",
       "sector": "Financials",
       "industry": "Banks",
-      "index": "JCI"
+      "index": "JCI",
+      "exchange": "IDX",
+      "currency": "IDR",
+      "asset_class": "equity",
+      "timezone": "Asia/Jakarta",
+      "canonical_id": "IDX:BBCA"
     }
   ]
 }
 ```
+
+`index` filters by membership (`index_tickers`, #140), so a ticker listed in several indexes shows up under each. The `index` field in each row is the ticker's home index.
 
 ### GET /tickers/{symbol}
 
@@ -275,6 +291,11 @@ Returns ticker profile and latest key metrics (if available).
   "sector": "Financials",
   "industry": "Banks",
   "index": "JCI",
+  "exchange": "IDX",
+  "currency": "IDR",
+  "asset_class": "equity",
+  "timezone": "Asia/Jakarta",
+  "canonical_id": "IDX:BBCA",
   "key_metrics": {
     "market_cap": 950000000000000,
     "pe_ratio": 25.5,
@@ -288,6 +309,7 @@ Returns ticker profile and latest key metrics (if available).
 ```
 
 Notes:
+- Ticker references (#140): every `{symbol}` / `{ticker_symbol}` path parameter in this API, and `symbol` in watchlist bodies, accepts the canonical `EXCHANGE:SYMBOL` (e.g. `IDX:BBCA`, `NASDAQ:AAPL`, case-insensitive) or a bare `SYMBOL`. A bare symbol listed on more than one exchange resolves to the active listing first, then the order of the `ACTIVE_EXCHANGES` setting, then the oldest row; clients that can meet such symbols should send `canonical_id`.
 - `name`, `sector` and `industry` come from Yahoo Finance's quote summary, filled by the sync worker (`name` is Yahoo's long name, e.g. `PT Bank Central Asia Tbk`; `sector`/`industry` use Yahoo's classification, e.g. `Financial Services` / `Banks - Regional`, not IDX-IC). They stay `null` until a sync has run for the ticker; a later empty answer never clears them.
 - `key_metrics` is the latest `key_metrics` row (one per ticker per sync day, `observation_date` in Asia/Jakarta). Units: `market_cap` in the quote currency (IDR), `pe_ratio` trailing, `pbv` and `eps` (trailing) as plain numbers, `dividend_yield` and `roe` in percent. Any field can be `null`; `key_metrics` is `null` when no row exists.
 
@@ -1343,6 +1365,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.7.0 | 2026-12-10 | Multi-market schema (#140). Additive: ticker list/detail rows gain `exchange`, `currency`, `asset_class`, `timezone`, `canonical_id`; index responses gain `exchange`, `currency`, `timezone`, `asset_class`; `POST /indexes` accepts them (`PATCH` all but `exchange`), `POST /sync/init-index` accepts `exchange`. Ticker path parameters accept `EXCHANGE:SYMBOL`. `GET /tickers?index=` filters by index membership. Signal outcomes are graded with a per-market cost profile (IDX 40 bps unchanged). |
 | 1.5.0 | 2026-12-10 | Added the fundamentals screener (#194): `GET /screener/fundamentals` and `GET /screener/fundamentals/coverage`. Additive only; `GET /screener` is unchanged. |
 | 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
