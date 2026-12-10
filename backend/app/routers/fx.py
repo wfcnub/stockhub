@@ -71,6 +71,14 @@ def get_fx_rates(
             description="Comma-separated quote currencies (default: every supported one)",
         ),
     ] = None,
+    quote: Annotated[
+        Optional[str],
+        Query(
+            max_length=100,
+            pattern=NO_NUL_PATTERN,
+            description="Alias of quotes (merged with it when both are given)",
+        ),
+    ] = None,
     on: Annotated[
         Optional[date],
         Query(alias="date", description="Rates as of this date (YYYY-MM-DD); default latest"),
@@ -82,7 +90,8 @@ def get_fx_rates(
     if len(base_codes) != 1:
         raise HTTPException(status_code=400, detail="base must be one currency code")
     b = base_codes[0]
-    wanted = _codes(quotes, "quote") if quotes else [c for c in FX_CURRENCIES if c != b]
+    raw_quotes = ",".join(q for q in (quotes, quote) if q)
+    wanted = _codes(raw_quotes, "quote") if raw_quotes else [c for c in FX_CURRENCIES if c != b]
     if not wanted:
         raise HTTPException(status_code=400, detail="quotes is empty")
 
@@ -109,15 +118,17 @@ def get_fx_rates(
     b_value, b_date = per_usd(b)
     rates: dict[str, float] = {}
     dates: dict[str, str] = {}
+    newest: list[date] = []
     for q in wanted:
         q_value, q_date = per_usd(q)
         rates[q] = q_value / b_value
         leg_dates = [d for d in (b_date, q_date) if d is not None]
         if leg_dates:
             dates[q] = min(leg_dates).isoformat()
+            newest.extend(leg_dates)
     return {
         "base": b,
-        "date": on.isoformat() if on else None,
+        "date": on.isoformat() if on else (max(newest).isoformat() if newest else None),
         "as_of": min(dates.values()) if dates else None,
         "source": "yahoo",
         "rates": rates,

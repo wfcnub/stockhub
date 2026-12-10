@@ -246,7 +246,8 @@ def test_fx_rates_cross_and_dates(client: TestClient, db_session: Session) -> No
     )
 
     body = client.get("/api/v1/fx/rates", params={"base": "idr", "quotes": "USD,SGD"}).json()
-    assert body["base"] == "IDR" and body["source"] == "yahoo" and body["date"] is None
+    assert body["base"] == "IDR" and body["source"] == "yahoo"
+    assert body["date"] == "2026-11-13"  # newest observation used (#247)
     assert body["rates"]["USD"] == pytest.approx(1 / 16_200)
     assert body["rates"]["SGD"] == pytest.approx(1.25 / 16_200)
     assert body["dates"] == {"USD": "2026-11-13", "SGD": "2026-11-12"}
@@ -270,3 +271,14 @@ def test_fx_rates_cross_and_dates(client: TestClient, db_session: Session) -> No
     assert client.get("/api/v1/fx/rates", params={"base": "EUR"}).status_code == 400
     assert client.get("/api/v1/fx/rates", params={"quotes": "USD,XXX"}).status_code == 400
     assert client.get("/api/v1/fx/rates", params={"quotes": " , "}).status_code == 400
+
+    # #247: quote= is an alias of quotes= (merged), not silently ignored.
+    one = client.get("/api/v1/fx/rates", params={"base": "USD", "quote": "IDR"}).json()
+    assert one["rates"] == {"IDR": 16_200.0} and one["date"] == "2026-11-13"
+    both = client.get(
+        "/api/v1/fx/rates", params={"base": "IDR", "quotes": "USD", "quote": "SGD,usd"}
+    ).json()
+    assert set(both["rates"]) == {"USD", "SGD"}
+    assert client.get("/api/v1/fx/rates", params={"quote": "XXX"}).status_code == 400
+    same = client.get("/api/v1/fx/rates", params={"base": "USD", "quote": "USD"}).json()
+    assert same["rates"] == {"USD": 1.0} and same["date"] is None
