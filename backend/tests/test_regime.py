@@ -10,13 +10,14 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.database import get_db
 from app.main import app
 from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.regime import MarketRegime
 from app.models.signal import SignalEvent, SignalOutcome
+from app.regime import __main__ as regime_cli
 from app.regime.classifier import RegimeParams, classify, confirm, flips_per_year, raw_state
 from app.regime.report import (
     MIN_EPISODES,
@@ -172,6 +173,30 @@ def test_compute_errors(db_session: Session) -> None:
         compute(db_session, "JCI")
     with pytest.raises(RegimeError, match="regime_version"):
         compute(db_session, "JCI", "9.9.9")
+
+
+def test_cli_compute_skips_indexes_not_onboarded(
+    migrated_url: str, db_session: Session, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
+    """Default run: NDX/SP500 absent from ``indexes`` are skipped, JCI computes, exit 0."""
+    engine = create_engine(migrated_url)
+    monkeypatch.setattr(regime_cli, "SessionLocal", sessionmaker(bind=engine))
+    try:
+        assert regime_cli.main(["compute"]) == 1  # nothing onboarded: none computed
+        seed_index(db_session, trend(100, 300))
+        with caplog.at_level("WARNING", logger="app.regime"):
+            assert regime_cli.main(["compute"]) == 0
+        assert "NDX: not in indexes yet, skipped" in caplog.text
+        assert "SP500: not in indexes yet, skipped" in caplog.text
+        assert db_session.query(MarketRegime).count() == 400
+        assert regime_cli.main(["compute", "--index", "NDX"]) == 1  # explicit unknown fails
+        assert regime_cli.main(["compute", "--index", "JCI"]) == 0
+        # A real failure of an onboarded index still fails the default run.
+        db_session.add(Index(code="SP500", name="SP500", yfinance_suffix=""))
+        db_session.commit()
+        assert regime_cli.main(["compute"]) == 1  # SP500 has no SPX observations
+    finally:
+        engine.dispose()
 
 
 def test_validate_splits_breadth_and_applies_gates_to_covered_period(db_session: Session) -> None:

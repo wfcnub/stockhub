@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.18.1)
+# StockHub API Contract (v1.18.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1614,15 +1614,15 @@ Query: `start_date`, `end_date` (YYYY-MM-DD, inclusive). `code` is case-insensit
 
 ### GET /fx/rates
 
-Query: `base` (default `USD`), `quotes` (comma-separated, default every other supported currency), `date` (YYYY-MM-DD; default the newest stored rates). Supported: `USD`, `IDR`, `SGD`, `HKD`, `MYR`, `JPY`; case-insensitive.
+Query: `base` (default `USD`), `quotes` (comma-separated, default every other supported currency; `quote` is an alias and is merged with it), `date` (YYYY-MM-DD; default the newest stored rates). Supported: `USD`, `IDR`, `SGD`, `HKD`, `MYR`, `JPY`; case-insensitive.
 
 ```json
-{"base": "IDR", "date": null, "as_of": "2026-12-09", "source": "yahoo",
+{"base": "IDR", "date": "2026-12-09", "as_of": "2026-12-09", "source": "yahoo",
  "rates": {"USD": 0.0000544, "SGD": 0.0000704}, "dates": {"USD": "2026-12-09", "SGD": "2026-12-09"}}
 ```
 
 - `rates[Q]` is how many units of Q one unit of `base` buys (convert a base-currency amount by multiplying). Cross rates go through USD: `per_usd[Q] / per_usd[base]`.
-- Each leg is the newest daily close on or before `date`; `dates[Q]` is the older of its two legs, `as_of` the oldest of all. A quote equal to the base is `1.0` with no date.
+- `date` is the requested date, else the newest observation used (null only when every quote equals a USD base). Each leg is the newest daily close on or before `date`; `dates[Q]` is the older of its two legs, `as_of` the oldest of all. A quote equal to the base is `1.0` with no date.
 - `400` unknown currency or empty `quotes`; `404` when a needed currency has no stored rate (on or before `date`).
 
 ---
@@ -1750,6 +1750,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.18.2 | 2026-12-11 | `GET /fx/rates` (#247): `quote` is accepted as an alias of `quotes` (it was silently ignored, so all pairs came back), and `date` without a requested date is now the newest observation used instead of `null`. Same fields. |
 | 1.18.1 | 2026-12-10 | Data health `stale_bars`: tickers with zero volume on their last 20 bars (suspended-like) are no longer counted, only named in `detail`. On prod, 74 of the 87 IDX tickers behind on 2026-12-10 were such names, whose flat filler bars the source posts a day late. Response shape unchanged. |
 | 1.18.0 | 2026-12-10 | Market regime (#144), additive: `GET /market/regime` (section 19); macro series gain the index levels `JKSE`, `SPX`, `NDX100`. |
 | 1.17.0 | 2026-12-10 | Added `GET /tickers/{symbol}/actions` (#192): stored dividends and splits, with a per-split `history` check of the stored price scale. Additive only. |
