@@ -382,7 +382,7 @@ Outbound signal webhook targets (#155).
 | id | SERIAL | PK |
 | name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_webhook_subscriptions_name`) |
 | url | VARCHAR(500) | NOT NULL, https only |
-| secret_ref | VARCHAR(64) | NOT NULL: NAME of an env var; the secret is never stored |
+| secret_ref | VARCHAR(64) | NOT NULL: NAME of an env var matching `STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}`; the secret is never stored |
 | filters | JSONB | NOT NULL, DEFAULT `{}`: `index_codes`, `detector_ids`, `edge_statuses`, `include_experimental` |
 | active | BOOLEAN | NOT NULL, DEFAULT true |
 | cursor_event_id | BIGINT | NOT NULL, DEFAULT 0: highest `signal_events.id` already considered |

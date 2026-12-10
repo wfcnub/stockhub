@@ -52,7 +52,7 @@ Errors: `401` missing, wrong or revoked key (`WWW-Authenticate: Bearer`); `403` 
 ## Push: signed webhooks
 
 A subscription is a URL, the **name** of an environment variable holding the signing secret
-(`secret_ref`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
+(`secret_ref`, which must match `STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}` so it can never name an unrelated variable such as `POSTGRES_PASSWORD`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
 `include_experimental`). The database never holds the secret, and logs never print it or any
 signature.
 
@@ -105,7 +105,7 @@ python -m app.alerts keys create --name openbot      # prints the key ONCE: stor
 python -m app.alerts keys list
 python -m app.alerts keys revoke --name openbot
 python -m app.alerts subs add --name hook --url https://example.com/in \
-    --secret-ref STOCKHUB_WEBHOOK_SECRET_HOOK --index JCI
+    --secret-ref STOCKHUB_WEBHOOK_HOOK --index JCI
 python -m app.alerts subs list | disable --name hook | enable --name hook
 python -m app.alerts deliver
 ```

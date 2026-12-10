@@ -208,7 +208,7 @@ def _subscription(db: Session, cursor: int = 0, **filters) -> WebhookSubscriptio
     sub = WebhookSubscription(
         name="hook",
         url="https://hook.example.com/in",
-        secret_ref="TEST_HOOK_SECRET",
+        secret_ref="STOCKHUB_WEBHOOK_TEST",
         filters=filters,
         cursor_event_id=cursor,
     )
@@ -237,7 +237,7 @@ def test_enqueue_skips_backfill_and_history(db_session: Session, market: Ticker)
 def test_delivery_signs_and_marks_delivered(
     db_session: Session, market: Ticker, monkeypatch
 ) -> None:
-    monkeypatch.setenv("TEST_HOOK_SECRET", "topsecret")
+    monkeypatch.setenv("STOCKHUB_WEBHOOK_TEST", "topsecret")
     ev = _event(market, TODAY, key="x")
     db_session.add(ev)
     db_session.commit()
@@ -267,7 +267,7 @@ def test_delivery_signs_and_marks_delivered(
 def test_failure_retries_next_run_then_fails(
     db_session: Session, market: Ticker, monkeypatch
 ) -> None:
-    monkeypatch.setenv("TEST_HOOK_SECRET", "topsecret")
+    monkeypatch.setenv("STOCKHUB_WEBHOOK_TEST", "topsecret")
     db_session.add(_event(market, TODAY, key="x"))
     db_session.commit()
     _subscription(db_session)
@@ -307,7 +307,7 @@ def test_unsafe_url_and_missing_secret_are_failed_attempts(
     d = db_session.execute(select(WebhookDelivery)).scalar_one()
     assert d.last_error == "secret env var is not set" and d.attempts == 1
 
-    monkeypatch.setenv("TEST_HOOK_SECRET", "s")
+    monkeypatch.setenv("STOCKHUB_WEBHOOK_TEST", "s")
 
     def bad(url):
         raise UnsafeUrlError("host resolves to a non-public address")
@@ -320,7 +320,7 @@ def test_unsafe_url_and_missing_secret_are_failed_attempts(
 
 
 def test_budget_limits_attempts(db_session: Session, market: Ticker, monkeypatch) -> None:
-    monkeypatch.setenv("TEST_HOOK_SECRET", "s")
+    monkeypatch.setenv("STOCKHUB_WEBHOOK_TEST", "s")
     db_session.add_all([_event(market, TODAY, key=str(i), sub_type=f"t{i}") for i in range(3)])
     db_session.commit()
     _subscription(db_session)
@@ -341,3 +341,36 @@ def test_delivery_module_does_not_log_secrets() -> None:
 
     src = inspect.getsource(delivery)
     assert "logger" in src and "secret}" not in src
+
+
+def test_secret_ref_restricted_to_webhook_prefix(
+    db_session: Session, market: Ticker, monkeypatch
+) -> None:
+    from app.alerts.delivery import SECRET_REF_PATTERN
+
+    for good in ("STOCKHUB_WEBHOOK_X", "STOCKHUB_WEBHOOK_OPENBOT_1"):
+        assert SECRET_REF_PATTERN.fullmatch(good)
+    for bad in (
+        "POSTGRES_PASSWORD",
+        "STOCKHUB_WEBHOOK_",
+        "STOCKHUB_WEBHOOK_x",
+        "STOCKHUB_WEBHOOK_A\n",
+        "STOCKHUB_WEBHOOK_" + "A" * 47,
+    ):
+        assert not SECRET_REF_PATTERN.fullmatch(bad)
+
+    # A row that bypassed the CLI is still refused at delivery time and never reads the env var.
+    monkeypatch.setenv("POSTGRES_PASSWORD", "dbpass")
+    db_session.add(_event(market, TODAY, key="x"))
+    db_session.commit()
+    sub = _subscription(db_session)
+    sub.secret_ref = "POSTGRES_PASSWORD"
+    db_session.commit()
+    enqueue_new_alerts(db_session)
+
+    def poster(*_a):  # pragma: no cover - must not be reached
+        raise AssertionError("must not post")
+
+    deliver_pending(db_session, vetter=_vet, poster=poster)
+    d = db_session.execute(select(WebhookDelivery)).scalar_one()
+    assert d.last_error == "secret_ref is not an allowed variable name"
