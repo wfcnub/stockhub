@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.12.0)
+# StockHub API Contract (v1.16.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -32,6 +32,7 @@
 | `/detectors` | GET | Registered signal detectors, maturity labels, and measured track records |
 | `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
 | `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
+| `/signals/compare` | GET | Two versions of one detector side by side, per horizon (#188) |
 | `/signals/confluence` | GET | Per-ticker confluence score over live pending signals (ranking aid) |
 | `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
 | `/watchlists` | GET | List watchlists with item counts |
@@ -1200,6 +1201,42 @@ Tier filters are not bucket keys (bucket hashes and `signal_bucket_stats` are un
 
 **Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key; `422` invalid tier value.
 
+### GET /signals/compare
+
+Compares two versions of one detector per grading horizon (#188), using the all-bucket rows of `signal_bucket_stats`. First use: divergence `1.0.0` vs `1.1.0` (#187).
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| detector_id | string | required | Registered detector ID |
+| version_a | string | detector's default version | Baseline version |
+| version_b | string | newest other version | Candidate version |
+| index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
+
+```json
+{
+  "detector_id": "divergence",
+  "scope": "ALL",
+  "version_a": "1.0.0",
+  "version_b": "1.1.0",
+  "default_version": "1.0.0",
+  "versions": ["1.0.0", "1.1.0"],
+  "horizons": [
+    {"horizon": 20, "a": {"n": 500, "win_rate": 0.52, "baseline_excess_pct": 0.4, "...": "AuditStats"},
+     "b": {"n": 480, "win_rate": 0.55, "baseline_excess_pct": 1.0, "...": "AuditStats"},
+     "baseline_excess_diff_pct": 0.6, "win_rate_diff": 0.03}
+  ],
+  "computed_at": "2026-12-10T00:00:00+00:00"
+}
+```
+
+- `a` and `b` are the full `AuditStats` (n, win rate with CI, expectancy with CI, baseline excess with its bootstrap CI, invalidation rate, MFE/MAE, `low_sample`, `edge_status`). A version without stats at a horizon gets the empty stats (`n` 0, nulls).
+- `horizons` always lists 5, 10, 20 and 60 (plus any other stored horizon), ascending.
+- `baseline_excess_diff_pct` and `win_rate_diff` are `b - a`, or null when either side is null. A difference is not a significance test: compare the two CIs, and treat `low_sample` rows as unproven.
+- `versions` lists the registered versions plus any version with stored stats, in version order.
+
+**Errors:** `404` unknown `detector_id`, version or `index_code`; `400` `version_a` equals `version_b`, or the detector has only one version.
+
 ### GET /signals/confluence
 
 Ranks tickers by the confluence of their **live pending** signals at the 20-bar default horizon (#151). It is a ranking aid, not a recommendation; the UI must say so. Read-only, no schema change.
@@ -1606,6 +1643,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
 | 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
 | 1.10.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |
