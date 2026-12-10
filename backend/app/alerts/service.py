@@ -22,27 +22,12 @@ from sqlalchemy.orm import Session
 
 from app.detectors import get_detector
 from app.models import DailyPrice, Index, SignalBucketStats, SignalEvent, Ticker
+from app.signals.edge import edge_status_of_row
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash, extract_strategy_id
 
 EdgeStatus = Literal["edge", "no_edge", "unproven"]
 EDGE_STATUSES: tuple[str, ...] = ("edge", "no_edge", "unproven")
 _SESSION_LOOKBACK_DAYS = 30
-
-
-def derive_edge_status(
-    *, low_sample: bool, ci_low: float | None, ci_high: float | None
-) -> EdgeStatus:
-    """Edge rule of #186: the baseline-excess CI must lie fully above (or below) zero.
-
-    Duplicates ``app.signals.edge.derive_edge_status``; swap for an import once #186 is merged.
-    """
-    if low_sample or ci_low is None or ci_high is None:
-        return "unproven"
-    if ci_low > 0.0:
-        return "edge"
-    if ci_high < 0.0:
-        return "no_edge"
-    return "unproven"
 
 
 @dataclass(frozen=True)
@@ -152,12 +137,7 @@ def _audit_by_event(
             }
             continue
         result[event_id] = {
-            "edge_status": derive_edge_status(
-                low_sample=bool(row.low_sample),
-                # Columns arrive with #186; until then every alert is honestly "unproven".
-                ci_low=getattr(row, "baseline_excess_ci_low", None),
-                ci_high=getattr(row, "baseline_excess_ci_high", None),
-            ),
+            "edge_status": edge_status_of_row(row),
             "audit": {
                 "horizon_bars": horizon,
                 "n": row.n,

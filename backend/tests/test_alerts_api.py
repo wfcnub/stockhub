@@ -21,12 +21,14 @@ from app.models import (
     ApiKey,
     DailyPrice,
     Index,
+    SignalBucketStats,
     SignalEvent,
     Ticker,
     WebhookDelivery,
     WebhookSubscription,
 )
 from app.routers import alerts as alerts_router
+from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash
 
 TODAY = date(2026, 12, 10)  # latest session; "yesterday" is the previous session
 
@@ -168,40 +170,52 @@ def test_backfill_guard_and_cursor(
     assert [i["event_id"] for i in allr["items"]] == [old.id, fresh.id, prev.id]
 
 
-def test_no_edge_excluded_by_default(
-    client: TestClient, api_key: str, market: Ticker, db_session: Session, monkeypatch
+def _stats(db: Session, sub_type: str, *, ci_low: float, ci_high: float, low_sample=False) -> None:
+    db.add(
+        SignalBucketStats(
+            detector_id="divergence",
+            detector_version="1.0.0",
+            bucket_hash=compute_strategy_bucket_hash(sub_type),
+            horizon_bars=20,
+            scope=SCOPE_ALL,
+            bucket={},
+            n=100,
+            low_sample=low_sample,
+            baseline_excess_ci_low=ci_low,
+            baseline_excess_ci_high=ci_high,
+        )
+    )
+
+
+def test_edge_gate_uses_real_bucket_stats(
+    client: TestClient, api_key: str, market: Ticker, db_session: Session
 ) -> None:
-    keep = _event(market, TODAY, "keep", key="k")
-    lose = _event(market, TODAY, "lose", key="l")
-    db_session.add_all([keep, lose])
+    won = _event(market, TODAY, "won", key="w")
+    lost = _event(market, TODAY, "lost", key="l")
+    unknown = _event(market, TODAY, "unknown", key="u")
+    thin = _event(market, TODAY, "thin", key="t")
+    db_session.add_all([won, lost, unknown, thin])
+    _stats(db_session, "won", ci_low=0.2, ci_high=1.5)
+    _stats(db_session, "lost", ci_low=-1.5, ci_high=-0.2)
+    _stats(db_session, "thin", ci_low=0.2, ci_high=1.5, low_sample=True)
     db_session.commit()
-    from app.alerts import service
 
-    statuses = {"keep": "unproven", "lose": "no_edge"}
-    real_audit = service._audit_by_event
+    def get(**params):
+        r = client.get("/api/v1/alerts/signals", params=params, headers=_auth(api_key))
+        assert r.status_code == 200
+        return r.json()
 
-    def fake_audit(db, rows):
-        out = real_audit(db, rows)
-        for event, _t, _i in rows:
-            out[event.id]["edge_status"] = statuses[event.sub_type]
-        return out
-
-    # Edge columns arrive with #186; force statuses through the audit map until then.
-    monkeypatch.setattr(service, "_audit_by_event", fake_audit)
-
-    default = client.get("/api/v1/alerts/signals", headers=_auth(api_key)).json()
-    assert [i["sub_type"] for i in default["items"]] == ["keep"]
-    assert default["next_cursor"] == lose.id  # the cursor still moves past filtered rows
-    exp = client.get(
-        "/api/v1/alerts/signals",
-        params={"include_experimental": "true"},
-        headers=_auth(api_key),
-    ).json()
-    assert {i["sub_type"] for i in exp["items"]} == {"keep", "lose"}
-    only = client.get(
-        "/api/v1/alerts/signals", params={"edge_status": "no_edge"}, headers=_auth(api_key)
-    ).json()
-    assert [i["sub_type"] for i in only["items"]] == ["lose"]
+    default = get()
+    assert {i["sub_type"]: i["edge_status"] for i in default["items"]} == {
+        "won": "edge",
+        "unknown": "unproven",
+        "thin": "unproven",  # low_sample wins over a positive CI
+    }
+    assert default["next_cursor"] == thin.id  # the cursor moves past the filtered no_edge row
+    everything = get(include_experimental="true")
+    assert {i["sub_type"] for i in everything["items"]} == {"won", "lost", "unknown", "thin"}
+    assert [i["sub_type"] for i in get(edge_status="no_edge")["items"]] == ["lost"]
+    assert [i["sub_type"] for i in get(edge_status="edge")["items"]] == ["won"]
 
 
 def _subscription(db: Session, cursor: int = 0, **filters) -> WebhookSubscription:
