@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.9.0)
+# StockHub API Contract (v1.9.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -861,7 +861,7 @@ Notes:
 - `sync_id` format: `sync_<UTC YYYYMMDD_HHMMSS>_<8 hex chars>`, unique per job.
 - API returns `in_progress` immediately. The DB row is created as `pending` and the worker moves it on.
 - One sync per index at a time (PostgreSQL advisory lock). A job whose worker is gone is marked `failed` on the next worker or API start; a fresh `pending` job gets a grace period (`SYNC_PENDING_GRACE_SECONDS`, default 300).
-- Today's bar is stored only once it is final, after `SYNC_BAR_FINAL_AFTER` (default 17:00 Asia/Jakarta). Each run re-fetches the last `SYNC_REFETCH_DAYS` (default 7) days so source revisions are applied.
+- Today's bar is stored only once it is final, judged on the listing's own clock (`tickers.timezone`, #141): IDX after `SYNC_BAR_FINAL_AFTER` (default 17:00 Asia/Jakarta); other exchanges after their `MARKET_BAR_FINAL_AFTER` local cutoff (daylight saving follows the IANA zone); `crypto` and `fx` listings, and markets without a cutoff, only after their local day has ended. Each run re-fetches the last `SYNC_REFETCH_DAYS` (default 7) days so source revisions are applied.
 - A job is `failed` only if every ticker failed; otherwise it is `completed` and `progress.failed_tickers` counts the failures (details per ticker in `sync_status.error_message`).
 - A ticker for which the source returns no bars at all on its first sync (no stored prices) or on a `--full` run counts as failed, with `sync_status.error_message` starting `NoPriceDataError:` (typically a long IDX suspension or a delisting). An empty answer on an incremental run is normal (holiday) and not a failure.
 - After a ticker's prices and indicators are stored, the worker refreshes its `name`/`sector`/`industry` and today's `key_metrics` row (`SYNC_COMPANY_INFO`, default on; skipped when an incremental run brought no new or revised bar). This step is best effort and never fails the ticker.
@@ -1473,6 +1473,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.9.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |
 | 1.9.0 | 2026-12-10 | Multi-market schema (#140). Additive: ticker list/detail rows gain `exchange`, `currency`, `asset_class`, `timezone`, `canonical_id`; index responses gain `exchange`, `currency`, `timezone`, `asset_class`; `POST /indexes` accepts them (`PATCH` all but `exchange`), `POST /sync/init-index` accepts `exchange`. Ticker path parameters accept `EXCHANGE:SYMBOL`. `GET /tickers?index=` filters by index membership; new `exchange` and `asset_class` list filters. Signal outcomes are graded with a per-market cost profile (IDX 40 bps unchanged). |
 | 1.7.0 | 2026-12-10 | Added the authenticated agent endpoint `GET /alerts/signals` (#155). Additive only; webhook payloads are documented in docs/ALERTS_API.md. |
 | 1.6.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |

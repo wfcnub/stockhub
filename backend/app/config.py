@@ -1,8 +1,22 @@
 import json
+from datetime import time
 from typing import Annotated, Any
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Default same-day cutoffs per market (#141): official close + margin, local wall-clock time.
+# Assumptions to recheck against each exchange's published hours before that market goes live:
+# NYSE/Nasdaq close 16:00 ET; SGX 17:00 (+closing routine); Bursa 17:00; HKEX 16:00 (+closing
+# auction to ~16:10); TSE 15:30 (since Nov 2024).
+DEFAULT_MARKET_BAR_FINAL_AFTER: dict[str, str] = {
+    "US_EQ": "16:30",
+    "US_ETF": "16:30",
+    "SGX": "17:30",
+    "KLSE": "17:30",
+    "HKEX": "16:40",
+    "TSE": "16:00",
+}
 
 
 def _parse_list(value: Any) -> Any:
@@ -56,6 +70,14 @@ class Settings(BaseSettings):
     # Today's daily bar is only stored after this local time in Asia/Jakarta (WIB, UTC+7).
     # The IDX closing auction and post-trading end before this; the margin covers feed delay.
     SYNC_BAR_FINAL_AFTER: str = "17:00"
+    # Same cutoff for other markets (#141), JSON {"MARKET": "HH:MM"} in the listing's local
+    # time (DST-aware). Defaults are the official close plus a margin for the closing auction
+    # and feed delay. A market not listed here, and crypto/fx, use the 24-hour rule: today's
+    # bar is stored only after the local day ended. An "IDX" entry overrides
+    # SYNC_BAR_FINAL_AFTER. Given entries are merged over the defaults.
+    MARKET_BAR_FINAL_AFTER: Annotated[dict[str, str], NoDecode] = dict(
+        DEFAULT_MARKET_BAR_FINAL_AFTER
+    )
     # A job still `pending` this long after creation, with no worker holding its lock,
     # is treated as abandoned.
     SYNC_PENDING_GRACE_SECONDS: int = 300
@@ -107,6 +129,28 @@ class Settings(BaseSettings):
         from app.markets import validate_fee_overrides
 
         return validate_fee_overrides(value)
+
+    @field_validator("MARKET_BAR_FINAL_AFTER", mode="before")
+    @classmethod
+    def _parse_bar_cutoffs(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            text = value.strip()
+            value = json.loads(text) if text else {}
+        if isinstance(value, dict):
+            return {**DEFAULT_MARKET_BAR_FINAL_AFTER, **value}
+        return value
+
+    @field_validator("MARKET_BAR_FINAL_AFTER")
+    @classmethod
+    def _check_bar_cutoffs(cls, value: dict[str, str]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for market, raw in value.items():
+            try:
+                time.fromisoformat(raw)
+            except ValueError as exc:
+                raise ValueError(f"MARKET_BAR_FINAL_AFTER[{market}]: {raw!r} is not HH:MM") from exc
+            out[market.strip().upper()] = raw
+        return out
 
     @field_validator("DATABASE_URL")
     @classmethod
