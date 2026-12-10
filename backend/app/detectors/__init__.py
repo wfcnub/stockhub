@@ -5,6 +5,9 @@ from app.detectors import (  # noqa: F401  (registers non-default v1.1.0, #187)
     divergence_v11 as _divergence_v11,
 )
 from app.detectors import triangle as _triangle  # noqa: F401  (registers plugin)
+from app.detectors import (  # noqa: F401  (registers plugin, #150)
+    volatility_squeeze as _volatility_squeeze,
+)
 from app.detectors.base import (
     DEFAULT_HORIZON,
     DEFAULT_HORIZONS,
