@@ -1,3 +1,4 @@
+import ipaddress
 import json
 from typing import Annotated, Any
 
@@ -15,6 +16,14 @@ def _parse_list(value: Any) -> Any:
             return json.loads(text)
         return [part.strip() for part in text.split(",") if part.strip()]
     return value
+
+
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _normalize_database_url(url: str) -> str:
@@ -76,6 +85,10 @@ class Settings(BaseSettings):
     ALERT_DELIVERY_BUDGET_SECONDS: float = 60.0
     ALERT_DELIVERY_MAX_ATTEMPTS: int = 5
     ALERT_MAX_RESPONSE_BYTES: int = 65536
+    # Opt-in LAN receivers (#218): exact hostnames or IP addresses (no CIDR, no wildcards), comma
+    # separated. Empty by default. A listed target may resolve to a private address; loopback,
+    # link-local, metadata, unspecified and multicast addresses stay blocked even when listed.
+    ALERT_WEBHOOK_ALLOWED_TARGETS: Annotated[list[str], NoDecode] = []
 
     # Signal confluence score weights (#151, signed off by Mirabel). Normalised by their sum;
     # kept in config so the #187 walk-forward can test alternatives.
@@ -96,7 +109,29 @@ class Settings(BaseSettings):
     MACD_SLOW: int = 26
     MACD_SIGNAL: int = 9
 
-    @field_validator("CORS_ORIGINS", "ACTIVE_EXCHANGES", "MA_WINDOWS", mode="before")
+    @field_validator("ALERT_WEBHOOK_ALLOWED_TARGETS")
+    @classmethod
+    def _exact_targets_only(cls, value: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in value:
+            item = raw.strip().lower()
+            if not item:
+                continue
+            if any(ch in item for ch in "*/:@?# ,") and not _is_ip(item):
+                raise ValueError(
+                    f"ALERT_WEBHOOK_ALLOWED_TARGETS entry {raw!r} must be an exact host or IP "
+                    "(no wildcards, CIDR, ports or URLs)"
+                )
+            out.append(item)
+        return out
+
+    @field_validator(
+        "CORS_ORIGINS",
+        "ACTIVE_EXCHANGES",
+        "MA_WINDOWS",
+        "ALERT_WEBHOOK_ALLOWED_TARGETS",
+        mode="before",
+    )
     @classmethod
     def _split_lists(cls, value: Any) -> Any:
         return _parse_list(value)
