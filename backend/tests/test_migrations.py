@@ -30,6 +30,9 @@ APP_TABLES = {
     "watchlists",
     "watchlist_items",
     "journal_trades",
+    "api_keys",
+    "webhook_subscriptions",
+    "webhook_deliveries",
 }
 
 

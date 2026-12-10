@@ -10,6 +10,7 @@ from app import __version__, get_version
 from app.config import settings
 from app.db.database import SessionLocal, engine
 from app.routers import (
+    alerts,
     divergences,
     fundamentals,
     indexes,
@@ -64,6 +65,7 @@ app.include_router(indicators.router, prefix="/api/v1", tags=["indicators"])
 app.include_router(divergences.router, prefix="/api/v1", tags=["divergences"])
 app.include_router(triangles.router, prefix="/api/v1", tags=["triangles"])
 app.include_router(signals.router, prefix="/api/v1", tags=["signals"])
+app.include_router(alerts.router, prefix="/api/v1", tags=["alerts"])
 app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 app.include_router(watchlists.router, prefix="/api/v1", tags=["watchlists"])
 app.include_router(fundamentals.router, prefix="/api/v1", tags=["fundamentals"])

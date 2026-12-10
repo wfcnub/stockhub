@@ -48,6 +48,7 @@
 | `/journal/trades/{trade_id}` | PATCH | Edit, close or reopen a trade |
 | `/journal/trades/{trade_id}` | DELETE | Delete a journal trade |
 | `/journal/summary` | GET | Win rate, average R and signal agreement over closed trades |
+| `/alerts/signals` | GET | New signal events for agents (bearer API key, scope `signals:read`) |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -1384,6 +1385,36 @@ Over closed trades only. `wins` have `net_pnl > 0`, `losses` `net_pnl < 0`; brea
 
 ---
 
+## 16. Signal alerts
+
+Authenticated agent feed of new signal events (#155). Webhook delivery and signing: [docs/ALERTS_API.md](docs/ALERTS_API.md).
+
+### GET /alerts/signals
+
+Authenticated (bearer API key with scope `signals:read`), read-only, for agents. Full guide: [docs/ALERTS_API.md](docs/ALERTS_API.md).
+
+Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status` (`edge|no_edge|unproven`), `include_experimental` (default `false`), `include_backfill` (default `false`), `limit` (1 to 200, default 50).
+
+```json
+{
+  "items": [{
+    "event_id": 91, "symbol": "BBCA", "index_code": "JCI", "detector_id": "divergence", "detector_version": "1.0.0",
+    "signal_date": "2026-12-10", "direction": "bullish", "sub_type": "BULLISH_REGULAR",
+    "entry_price": 9800.0, "invalidation_level": 9500.0, "target_level": 10400.0,
+    "edge_status": "unproven",
+    "audit": {"horizon_bars": 20, "n": 12, "win_rate": 0.5, "expectancy_pct": 0.4, "baseline_excess_pct": 0.1, "low_sample": true}
+  }],
+  "next_cursor": 91
+}
+```
+
+- Only fresh signals (`signal_date` at most one session behind the index's latest session) unless `include_backfill=true`.
+- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` is `unproven` until #186 ships.
+- `next_cursor` is the highest id examined (also when everything was filtered out), `null` when nothing newer exists.
+- `401` missing/invalid/revoked key, `403` missing scope, `429` rate limit (60 requests per minute per key, `Retry-After` header).
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1436,6 +1467,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.8.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
+| 1.7.0 | 2026-12-10 | Added the authenticated agent endpoint `GET /alerts/signals` (#155). Additive only; webhook payloads are documented in docs/ALERTS_API.md. |
 | 1.6.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |
 | 1.6.0 | 2026-12-10 | Added the trade journal (#191): `GET/POST /journal/trades`, `GET/PATCH/DELETE /journal/trades/{trade_id}`, `GET /journal/summary`. Additive only. |
 | 1.5.0 | 2026-12-10 | Added the fundamentals screener (#194): `GET /screener/fundamentals` and `GET /screener/fundamentals/coverage`. Additive only; `GET /screener` is unchanged. |

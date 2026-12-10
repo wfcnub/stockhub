@@ -4,7 +4,7 @@ Expand-only: two nullable columns. Existing rows read as ``unproven`` until the
 next ``rebuild_bucket_stats`` run fills them.
 
 Revision ID: 0007
-Revises: 0005 (becomes 0006 once #207 lands)
+Revises: 0006
 Create Date: 2026-12-10
 """
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0007"
-down_revision: str | Sequence[str] | None = "0005"
+down_revision: str | Sequence[str] | None = "0006"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
