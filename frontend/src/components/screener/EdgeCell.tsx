@@ -25,9 +25,10 @@ export function EdgeCell({ symbol, stats, edgeStatus, expanded, onToggle }: Edge
         size="sm"
         className="h-8 gap-1.5 px-2 text-left font-normal"
         aria-expanded={expanded}
-        aria-label={`Inspect historical edge for ${symbol}`}
         onClick={onToggle}
       >
+        {/* Screen-reader prefix instead of aria-label, so the accessible name keeps the visible figures. */}
+        <span className="sr-only">Inspect historical edge for {symbol}: </span>
         {expanded ? (
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         ) : (
