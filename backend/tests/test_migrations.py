@@ -27,6 +27,8 @@ APP_TABLES = {
     "signal_events",
     "signal_outcomes",
     "signal_bucket_stats",
+    "watchlists",
+    "watchlist_items",
 }
 
 
