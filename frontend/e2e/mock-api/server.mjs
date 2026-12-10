@@ -1356,6 +1356,84 @@ function confluence(q) {
   };
 }
 
+// GET /signals/compare (#188): divergence has 1.0.0 (default) and 1.1.0; other detectors have one version.
+const COMPARE_VERSIONS = { divergence: ['1.0.0', '1.1.0'] };
+function compareStats(horizon, n, winRate, excess, ciHalf) {
+  const hits = Math.round(n * winRate);
+  const invalidated = Math.round(n * 0.12);
+  return {
+    horizon,
+    n,
+    hits,
+    misses: n - hits - invalidated,
+    invalidated,
+    pending: 3,
+    win_rate: winRate,
+    win_rate_ci_low: Math.max(0, winRate - 0.08),
+    win_rate_ci_high: Math.min(1, winRate + 0.08),
+    expectancy_pct: excess + 0.2,
+    ci_low: excess + 0.2 - ciHalf,
+    ci_high: excess + 0.2 + ciHalf,
+    avg_mfe_pct: 4.1 + excess,
+    avg_mae_pct: -3.4 + excess / 2,
+    invalidation_rate: n ? invalidated / n : null,
+    baseline_excess_pct: excess,
+    baseline_excess_ci_low: excess - ciHalf,
+    baseline_excess_ci_high: excess + ciHalf,
+    low_sample: n < 30,
+    edge_status: n < 30 || excess - ciHalf <= 0 ? (excess + ciHalf < 0 ? 'no_edge' : 'unproven') : 'edge',
+  };
+}
+const COMPARE_ROWS = {
+  '1.0.0': {
+    5: [180, 0.48, -0.1, 0.5],
+    10: [165, 0.49, -0.05, 0.6],
+    20: [142, 0.5, -0.05, 0.4],
+    60: [96, 0.52, 0.1, 1.2],
+  },
+  '1.1.0': { 5: [150, 0.51, 0.1, 0.5], 10: [140, 0.53, 0.3, 0.6], 20: [120, 0.57, 0.9, 0.4], 60: [18, 0.61, 1.5, 2.5] },
+};
+function versionCompare(q) {
+  const detectorId = q.get('detector_id') || '';
+  if (!DETECTORS_FIXTURE.detectors.some((d) => d.id === detectorId))
+    return [404, { detail: `Unknown detector: ${detectorId}` }];
+  const indexCode = (q.get('index_code') || '').toUpperCase();
+  if (indexCode && !indexes.some((x) => x.code === indexCode))
+    return [404, { detail: `Index '${indexCode}' not found` }];
+  const versions = COMPARE_VERSIONS[detectorId] || ['1.0.0'];
+  const a = q.get('version_a') || '1.0.0';
+  const b = q.get('version_b') || versions.filter((v) => v !== a).at(-1);
+  if (!b) return [400, { detail: `${detectorId} has only one version (${a}); nothing to compare` }];
+  const unknown = [a, b].filter((v) => !versions.includes(v));
+  if (unknown.length)
+    return [
+      404,
+      { detail: `Unknown version for ${detectorId}: ${unknown.join(', ')} (known: ${versions.join(', ')})` },
+    ];
+  if (a === b) return [400, { detail: 'version_a and version_b must differ' }];
+  const diff = (x, y) => (x === null || y === null ? null : Math.round((y - x) * 1e6) / 1e6);
+  return {
+    detector_id: detectorId,
+    scope: indexCode || 'ALL',
+    version_a: a,
+    version_b: b,
+    default_version: '1.0.0',
+    versions,
+    horizons: [5, 10, 20, 60].map((h) => {
+      const sa = compareStats(h, ...COMPARE_ROWS[a][h]);
+      const sb = compareStats(h, ...COMPARE_ROWS[b][h]);
+      return {
+        horizon: h,
+        a: sa,
+        b: sb,
+        baseline_excess_diff_pct: diff(sa.baseline_excess_pct, sb.baseline_excess_pct),
+        win_rate_diff: diff(sa.win_rate, sb.win_rate),
+      };
+    }),
+    computed_at: '2026-12-09T10:00:00+00:00',
+  };
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
@@ -1364,6 +1442,7 @@ function handle(url) {
   if (watchlistResult !== null) return watchlistResult;
   if (p === '/detectors') return DETECTORS_FIXTURE;
   if (p === '/signals/confluence') return confluence(q);
+  if (p === '/signals/compare') return versionCompare(q);
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
     const horizon = Number(q.get('horizon') || 20);

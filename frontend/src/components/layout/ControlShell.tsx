@@ -2,7 +2,16 @@
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import { Bookmark, ChartCandlestick, Layers, LayoutDashboard, ListFilter, NotebookPen, Settings } from 'lucide-react';
+import {
+  Bookmark,
+  ChartCandlestick,
+  GitCompareArrows,
+  Layers,
+  LayoutDashboard,
+  ListFilter,
+  NotebookPen,
+  Settings,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -24,7 +33,8 @@ import {
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { SettingsDialog } from './SettingsDialog';
 
-type SectionKey = 'dashboard' | 'tickers' | 'screener' | 'confluence' | 'watchlists' | 'journal' | 'analysis';
+type SectionKey =
+  'dashboard' | 'tickers' | 'screener' | 'confluence' | 'versions' | 'watchlists' | 'journal' | 'analysis';
 
 interface ControlShellProps {
   activeSection: SectionKey;
@@ -40,6 +50,7 @@ const navItems: Array<{ key: SectionKey; label: string; href: string; icon: Reac
   { key: 'tickers', label: 'Tickers', href: '/tickers', icon: <ChartCandlestick /> },
   { key: 'screener', label: 'Screener', href: '/screener', icon: <ListFilter /> },
   { key: 'confluence', label: 'Confluence', href: '/confluence', icon: <Layers /> },
+  { key: 'versions', label: 'Versions', href: '/detectors/compare', icon: <GitCompareArrows /> },
   { key: 'watchlists', label: 'Watchlists', href: '/watchlists', icon: <Bookmark /> },
   { key: 'journal', label: 'Journal', href: '/journal', icon: <NotebookPen /> },
 ];

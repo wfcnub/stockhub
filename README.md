@@ -142,6 +142,16 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Direction, index, minimum 20-day median traded value, experimental signals and page live in the URL under the API's
   own parameter names; no orders and no broker connection
 
+### Detector versions (`/detectors/compare`)
+
+- Two versions of one detector side by side from `GET /signals/compare`, one card per horizon (+5, +10, +20, +60
+  trading days): resolved signals, win rate, expectancy and excess over a random entry with their 95% CIs,
+  invalidation rate, average best and worst move, edge status and the B − A difference
+- Calls a winner only when both sides have at least 30 resolved signals and the bootstrap CIs of the excess do not
+  overlap; low samples are flagged and muted
+- Detector, versions and scope (all markets or one index) live in the URL (`?detector=&a=&b=&index=`); a detector with
+  one version says there is nothing to compare
+
 ### Watchlists (`/watchlists`)
 
 - Named lists of tickers (`GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{id}`, `POST/DELETE /watchlists/{id}/items`)

@@ -11,6 +11,7 @@ import {
   getConfluence,
   getSignalSummary,
   getSimilarSignals,
+  getVersionCompare,
   getStats,
   getDataHealth,
   getSyncProgress,
@@ -30,6 +31,7 @@ import type {
   JournalTradesParams,
   SignalSummaryParams,
   SimilarSignalsParams,
+  VersionCompareParams,
   TickerSignalHistoryParams,
   TickersQueryParams,
   TriangleConfigParams,
@@ -70,6 +72,7 @@ export const queryKeys = {
     ['ticker-signal-history', symbol, params] as const,
   signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
   confluence: (params: ConfluenceParams) => ['confluence', params] as const,
+  versionCompare: (params: VersionCompareParams) => ['version-compare', params] as const,
   similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
   // Prefix used to invalidate the list and every detail after a watchlist write.
   watchlistsAll: () => ['watchlists'] as const,
@@ -203,6 +206,15 @@ export const confluenceQuery = (params: ConfluenceParams) =>
     queryKey: queryKeys.confluence(params),
     queryFn: ({ signal }) => getConfluence(params, { signal }),
     staleTime: SLOW_STALE_TIME,
+  });
+
+export const versionCompareQuery = (params: VersionCompareParams) =>
+  queryOptions({
+    queryKey: queryKeys.versionCompare(params),
+    queryFn: ({ signal }) => getVersionCompare(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+    // 400/404 mean "pick other versions", not a transient failure.
+    retry: false,
   });
 
 export const similarSignalsQuery = (eventId: number, params: SimilarSignalsParams = {}) =>

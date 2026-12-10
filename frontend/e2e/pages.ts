@@ -79,6 +79,14 @@ export const PAGES: AppPage[] = [
     },
   },
   {
+    name: 'detector-compare',
+    path: '/detectors/compare',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Bullish RSI divergence: 1.0.0 vs 1.1.0' })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
     name: 'watchlists',
     path: '/watchlists',
     ready: async (page) => {
