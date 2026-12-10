@@ -449,6 +449,20 @@ One value per series and date: the daily close (Yahoo) or the published observat
 
 ---
 
+### 19. price_revisions
+Data-health log (#193): one row per stored close that the data source later changed. The sync writes it in `DataSyncService._upsert_prices`, just before the upsert overwrites the close, in the same transaction. The `history_rewrites` check of `GET /health/data` reads it; `python -m app.health check` deletes rows older than `DATA_HEALTH_RETENTION_DAYS` (default 180). New bars and unchanged closes are not logged.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| ticker_id | INTEGER | NOT NULL, FK `tickers.id` ON DELETE CASCADE |
+| date | DATE | NOT NULL: the bar's date |
+| old_close | DOUBLE PRECISION | NOT NULL: the close stored before |
+| new_close | DOUBLE PRECISION | NOT NULL: the close the source sent |
+| detected_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| sync_id | VARCHAR(100) | NULL: `sync_jobs.sync_id` of the run that saw it (no FK; NULL outside a sync job) |
+
+Indexes `ix_price_revisions_detected_at (detected_at)` and `ix_price_revisions_ticker_id_date (ticker_id, date)`.
 ### 20. corporate_actions
 Cash dividends and stock splits per ticker from Yahoo (#192), written by `python -m app.actions sync`. `value` is the dividend per share in the quote currency, or new shares per old share for a split (5.0 for 1:5, 0.1 for a 10:1 reverse split). Yahoo has no rights issues, so they are a known gap unless Yahoo books one as a split. A changed value replaces the stored one; nothing is deleted.
 
@@ -857,6 +871,19 @@ CREATE TABLE corporate_actions (
     CONSTRAINT fk_corporate_actions_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_corporate_actions_ticker_id_ex_date ON corporate_actions (ticker_id, ex_date);
+CREATE TABLE price_revisions (
+    id BIGSERIAL NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    old_close DOUBLE PRECISION NOT NULL,
+    new_close DOUBLE PRECISION NOT NULL,
+    detected_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    sync_id VARCHAR(100),
+    CONSTRAINT pk_price_revisions PRIMARY KEY (id),
+    CONSTRAINT fk_price_revisions_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_price_revisions_detected_at ON price_revisions (detected_at);
+CREATE INDEX ix_price_revisions_ticker_id_date ON price_revisions (ticker_id, date);
 ```
 
 ---
@@ -865,7 +892,8 @@ CREATE INDEX ix_corporate_actions_ticker_id_ex_date ON corporate_actions (ticker
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.13.0 | 2026-12-10 | Revision `0012` (corporate actions, #192), expand-only: new `corporate_actions` table. No stored price is rewritten. Chained onto `0011`; re-chained onto `0010` if #193 merges first. |
+| 1.13.0 | 2026-12-10 | Revision `0012` (corporate actions, #192), expand-only: new `corporate_actions` table. No stored price is rewritten. Chained onto `0010` (head after #193). |
+| 1.12.0 | 2026-12-10 | Revision `0010` (data health, #193), expand-only: new `price_revisions` table, written by the sync before a stored close is overwritten and pruned after `DATA_HEALTH_RETENTION_DAYS`. No existing table changes. Chained onto `0011` (#143, DB 1.11.0), which merged first; the head is now `0010`. |
 | 1.11.0 | 2026-12-10 | Revision `0011` (macro series, #143), expand-only: new `macro_series` and `macro_observations`. Chained onto `0009` (#189); `0010` stays reserved for #193 (price_revisions). |
 | 1.10.0 | 2026-12-10 | Revision `0009` (expand-only, #189): nullable `signal_events.liquidity_tier` and `mcap_tier` with check constraints (`low`/`mid`/`high`/`unknown`). Filled once per event by every signal backfill/update run or `python -m app.signals assign-tiers`, from data dated on or before `signal_date`; never rewritten. Not part of `bucket`/`bucket_hash`. |
 | 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |

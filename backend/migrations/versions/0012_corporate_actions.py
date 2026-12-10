@@ -4,11 +4,10 @@ A new ``corporate_actions`` table (cash dividends and stock splits from Yahoo). 
 table is touched and no stored price is rewritten.
 
 Revision ID: 0012
-Revises: 0011
+Revises: 0010
 Create Date: 2026-12-10
 
-Chained onto 0011 (#143). If #193 (0010, price_revisions) merges first, this is re-chained
-onto 0010 at merge.
+Chained onto 0010 (#193, price_revisions), the head after #235 merged (0009 -> 0011 -> 0010).
 """
 
 from collections.abc import Sequence
@@ -17,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0012"
-down_revision: str | Sequence[str] | None = "0011"
+down_revision: str | Sequence[str] | None = "0010"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -770,6 +770,138 @@
         "title": "CorporateActionsResponse",
         "type": "object"
       },
+      "DataHealthCheck": {
+        "properties": {
+          "count": {
+            "description": "Affected tickers; for sync_missed the most trading days missed by one index",
+            "title": "Count",
+            "type": "integer"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "description": "stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | sync_missed; clients should show unknown ids as they are",
+            "title": "Id",
+            "type": "string"
+          },
+          "sample_tickers": {
+            "description": "At most 10 symbols (index codes for sync_missed)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample Tickers",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "threshold": {
+            "$ref": "#/components/schemas/DataHealthThreshold"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "count",
+          "threshold",
+          "sample_tickers"
+        ],
+        "title": "DataHealthCheck",
+        "type": "object"
+      },
+      "DataHealthResponse": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DataHealthCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The index checked; null for all active indexes",
+            "title": "Index"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest finished sync job",
+            "title": "Last Run At"
+          },
+          "status": {
+            "description": "The worst check status",
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generated_at",
+          "last_run_at",
+          "index",
+          "status",
+          "checks"
+        ],
+        "title": "DataHealthResponse",
+        "type": "object"
+      },
+      "DataHealthThreshold": {
+        "properties": {
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "warn": {
+            "title": "Warn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "warn",
+          "fail"
+        ],
+        "title": "DataHealthThreshold",
+        "type": "object"
+      },
       "DetectorRegistryItemResponse": {
         "description": "Public metadata for one registered detector plugin.",
         "properties": {
@@ -6809,6 +6941,71 @@
         "tags": [
           "fx",
           "fx"
+        ]
+      }
+    },
+    "/api/v1/health/data": {
+      "get": {
+        "description": "Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites\nand missed syncs. The overall status is the worst check status.",
+        "operationId": "data_health_api_v1_health_data_get",
+        "parameters": [
+          {
+            "description": "Index code, e.g. JCI. Default: all active indexes",
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Index code, e.g. JCI. Default: all active indexes",
+              "title": "Index"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Health",
+        "tags": [
+          "health",
+          "health"
         ]
       }
     },

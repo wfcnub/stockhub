@@ -112,6 +112,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/health/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Data Health
+         * @description Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites
+         *     and missed syncs. The overall status is the worst check status.
+         */
+        get: operations["data_health_api_v1_health_data_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/indexes": {
         parameters: {
             query?: never;
@@ -1208,6 +1229,65 @@ export interface components {
             source: string;
             /** Symbol */
             symbol: string;
+        };
+        /** DataHealthCheck */
+        DataHealthCheck: {
+            /**
+             * Count
+             * @description Affected tickers; for sync_missed the most trading days missed by one index
+             */
+            count: number;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Id
+             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | sync_missed; clients should show unknown ids as they are
+             */
+            id: string;
+            /**
+             * Sample Tickers
+             * @description At most 10 symbols (index codes for sync_missed)
+             */
+            sample_tickers: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+            threshold: components["schemas"]["DataHealthThreshold"];
+        };
+        /** DataHealthResponse */
+        DataHealthResponse: {
+            /** Checks */
+            checks: components["schemas"]["DataHealthCheck"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Index
+             * @description The index checked; null for all active indexes
+             */
+            index: string | null;
+            /**
+             * Last Run At
+             * @description The latest finished sync job
+             */
+            last_run_at: string | null;
+            /**
+             * Status
+             * @description The worst check status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+        };
+        /** DataHealthThreshold */
+        DataHealthThreshold: {
+            /** Fail */
+            fail: number;
+            /** Warn */
+            warn: number;
         };
         /**
          * DetectorRegistryItemResponse
@@ -3324,6 +3404,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    data_health_api_v1_health_data_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI. Default: all active indexes */
+                index?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataHealthResponse"];
                 };
             };
             /** @description Not Found */
