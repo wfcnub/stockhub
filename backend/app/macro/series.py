@@ -68,6 +68,23 @@ SERIES: tuple[MacroSeriesDef, ...] = (
     MacroSeriesDef(
         "VIX", "CBOE Volatility Index", "yahoo", "^VIX", "index", final_after=_NY_FUTURES
     ),
+    # Index levels for the market regime classifier (#144): IDX closes at 16:00 WIB (17:00
+    # leaves a margin, like SYNC_BAR_FINAL_AFTER); US cash indexes close at 16:00 New York.
+    MacroSeriesDef(
+        "JKSE",
+        "Jakarta Composite Index level",
+        "yahoo",
+        "^JKSE",
+        "index",
+        tz="Asia/Jakarta",
+        final_after=time(17, 0),
+    ),
+    MacroSeriesDef(
+        "SPX", "S&P 500 index level", "yahoo", "^GSPC", "index", final_after=_NY_FUTURES
+    ),
+    MacroSeriesDef(
+        "NDX100", "Nasdaq-100 index level", "yahoo", "^NDX", "index", final_after=_NY_FUTURES
+    ),
     MacroSeriesDef("US10Y", "US 10-year Treasury yield (constant maturity)", "fred", "DGS10", "%"),
     MacroSeriesDef(
         "COAL_M",

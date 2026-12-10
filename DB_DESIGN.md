@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.12.0)
+# StockHub Database Design (v1.14.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -466,6 +466,26 @@ Indexes `ix_price_revisions_detected_at (detected_at)` and `ix_price_revisions_t
 
 ---
 
+### 21. market_regimes
+Daily market regime per index (#144), written by `python -m app.regime compute` from the index level macro series (`JCI` -> `JKSE`, `SP500` -> `SPX`, `NDX` -> `NDX100`) and member closes in `prices` (breadth). Rules and hysteresis: API_CONTRACT section 19. A parameter change ships as a new `regime_version`, so older tags stay reproducible. Read by `GET /market/regime`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| index_id | INTEGER | NOT NULL, FK `indexes.id` ON DELETE CASCADE |
+| date | DATE | NOT NULL |
+| regime_version | VARCHAR(16) | NOT NULL; UNIQUE (index_id, date, regime_version) |
+| raw_state | VARCHAR(16) | NULL before SMA200 exists; CHECK one of crisis, bear, bull_volatile, bull, neutral |
+| state | VARCHAR(16) | NULL before the first raw state; confirmed state after 3-day hysteresis, same CHECK |
+| close | DOUBLE PRECISION | NOT NULL: index level |
+| sma200 | DOUBLE PRECISION | NULL during warm-up |
+| sma50_slope | DOUBLE PRECISION | NULL: SMA50 minus SMA50 20 sessions earlier |
+| vol_pct | DOUBLE PRECISION | NULL: percentile (0-100) of 20-day realized vol in the trailing 252 values |
+| breadth | DOUBLE PRECISION | NULL when fewer than 20 members have a 50-day mean: share (0-1) above it |
+| computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+---
+
 ### 13. index_tickers
 Index membership (#140). One listing can belong to several indexes (e.g. JCI and LQ45, or S&P 500 and Nasdaq-100). Every ticker has a row for its home index; the sync adds and deactivates rows per index. `tickers.is_active` is false only when no active membership is left.
 
@@ -855,6 +875,26 @@ CREATE TABLE price_revisions (
 );
 CREATE INDEX ix_price_revisions_detected_at ON price_revisions (detected_at);
 CREATE INDEX ix_price_revisions_ticker_id_date ON price_revisions (ticker_id, date);
+
+CREATE TABLE market_regimes (
+    id SERIAL NOT NULL,
+    index_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    regime_version VARCHAR(16) NOT NULL,
+    raw_state VARCHAR(16),
+    state VARCHAR(16),
+    close DOUBLE PRECISION NOT NULL,
+    sma200 DOUBLE PRECISION,
+    sma50_slope DOUBLE PRECISION,
+    vol_pct DOUBLE PRECISION,
+    breadth DOUBLE PRECISION,
+    computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_market_regimes PRIMARY KEY (id),
+    CONSTRAINT uq_market_regimes_index_id_date_regime_version UNIQUE (index_id, date, regime_version),
+    CONSTRAINT ck_market_regimes_raw_state_valid CHECK (raw_state IS NULL OR raw_state IN ('crisis', 'bear', 'bull_volatile', 'bull', 'neutral')),
+    CONSTRAINT ck_market_regimes_state_valid CHECK (state IS NULL OR state IN ('crisis', 'bear', 'bull_volatile', 'bull', 'neutral')),
+    CONSTRAINT fk_market_regimes_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE
+);
 ```
 
 ---
@@ -863,6 +903,7 @@ CREATE INDEX ix_price_revisions_ticker_id_date ON price_revisions (ticker_id, da
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.14.0 | 2026-12-10 | Revision `0013` (market regime, #144), expand-only: new `market_regimes` table. Chained onto `0010`; re-chained onto `0012` if #192 merges first. |
 | 1.12.0 | 2026-12-10 | Revision `0010` (data health, #193), expand-only: new `price_revisions` table, written by the sync before a stored close is overwritten and pruned after `DATA_HEALTH_RETENTION_DAYS`. No existing table changes. Chained onto `0011` (#143, DB 1.11.0), which merged first; the head is now `0010`. |
 | 1.11.0 | 2026-12-10 | Revision `0011` (macro series, #143), expand-only: new `macro_series` and `macro_observations`. Chained onto `0009` (#189); `0010` stays reserved for #193 (price_revisions). |
 | 1.10.0 | 2026-12-10 | Revision `0009` (expand-only, #189): nullable `signal_events.liquidity_tier` and `mcap_tier` with check constraints (`low`/`mid`/`high`/`unknown`). Filled once per event by every signal backfill/update run or `python -m app.signals assign-tiers`, from data dated on or before `signal_date`; never rewritten. Not part of `bucket`/`bucket_hash`. |
