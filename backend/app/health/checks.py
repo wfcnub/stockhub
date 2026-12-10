@@ -4,7 +4,9 @@ All checks are read-only and computed on request over the active tickers of one 
 every active index):
 
 - ``stale_bars``: tickers whose newest bar is older than the newest bar of their market (other
-  listings of the same market traded and were synced, this one was not).
+  listings of the same market traded and were synced, this one was not). A ticker whose last
+  ``SUSPENDED_BARS`` stored bars all have zero volume is left out and named in ``detail``: the
+  source posts the flat filler bars of suspended names a day late, so they are not a sync gap.
 - ``missing_sessions``: tickers with a gap inside their own bar range, against the market's
   trading calendar of the lookback window.
 - ``zero_null_ohlc``: bars in the lookback window with a null or non-positive open, high, low
@@ -56,6 +58,8 @@ THRESHOLDS: dict[str, dict[str, int]] = {
     "sync_missed": {"warn": 1, "fail": 2},
 }
 MAX_SAMPLES = 10
+# stale_bars skips a ticker whose last this-many stored bars all traded zero volume (suspended).
+SUSPENDED_BARS = 20
 # A day is a session of a market when at least this share of its listings has a bar.
 SESSION_SHARE = 0.5
 # sync_missed looks back at most this many trading days.
@@ -147,13 +151,50 @@ def _stale_bars(db: Session, listings: Sequence[_Listing]) -> dict:
         for x in listings
         if x.market in newest and (last.get(x.id) is None or last[x.id] < newest[x.market])
     ]
+    suspended = _suspended_like({x.id for x in stale if last.get(x.id) is not None}, db)
+    skipped = sorted(x.symbol for x in stale if x.id in suspended)
+    stale = [x for x in stale if x.id not in suspended]
     # Oldest first: those are the ones most worth a look.
     stale.sort(key=lambda x: (last.get(x.id) or date.min, x.symbol))
-    detail = None
+    parts = []
     if stale:
         markets = ", ".join(f"{m} {d.isoformat()}" for m, d in sorted(newest.items()))
-        detail = f"{len(stale)} tickers behind their market's newest bar ({markets})."
+        parts.append(f"{len(stale)} tickers behind their market's newest bar ({markets}).")
+    if skipped:
+        shown = ", ".join(skipped[:MAX_SAMPLES]) + (", ..." if len(skipped) > MAX_SAMPLES else "")
+        parts.append(
+            f"{len(skipped)} behind but suspended-like (zero volume on the last "
+            f"{SUSPENDED_BARS} bars), not counted: {shown}."
+        )
+    detail = " ".join(parts) or None
     return _check("stale_bars", len(stale), [x.symbol for x in stale], detail)
+
+
+def _suspended_like(ids: set[int], db: Session) -> set[int]:
+    """Tickers whose last ``SUSPENDED_BARS`` stored bars all have zero (or no) volume."""
+    if not ids:
+        return set()
+    ranked = (
+        select(
+            DailyPrice.ticker_id,
+            DailyPrice.volume,
+            func.row_number()
+            .over(partition_by=DailyPrice.ticker_id, order_by=DailyPrice.date.desc())
+            .label("rn"),
+        )
+        .where(DailyPrice.ticker_id.in_(ids))
+        .subquery()
+    )
+    rows = db.execute(
+        select(
+            ranked.c.ticker_id,
+            func.count(),
+            func.coalesce(func.sum(func.coalesce(ranked.c.volume, 0)), 0),
+        )
+        .where(ranked.c.rn <= SUSPENDED_BARS)
+        .group_by(ranked.c.ticker_id)
+    ).all()
+    return {int(t) for t, n, vol in rows if n >= SUSPENDED_BARS and vol == 0}
 
 
 def _window_bars(

@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.17.0)
+# StockHub API Contract (v1.17.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1657,7 +1657,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 
 | Check | Counts | Rule |
 |-------|--------|------|
-| `stale_bars` | tickers | Newest bar older than the newest bar of the same market (exchange + asset class) in scope, or no bar at all |
+| `stale_bars` | tickers | Newest bar older than the newest bar of the same market (exchange + asset class) in scope, or no bar at all. A ticker whose last 20 stored bars all have zero volume (suspended-like) is not counted; `detail` names how many were skipped |
 | `missing_sessions` | tickers | A session of its market missing between the ticker's first and last bar in the lookback window |
 | `zero_null_ohlc` | tickers | A bar in the window with a null or non-positive open/high/low/close, or high < low |
 | `history_rewrites` | tickers | A stored close changed by more than `DATA_HEALTH_REWRITE_PCT` (default 1%) within the window (from `price_revisions`) |
@@ -1722,6 +1722,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.17.1 | 2026-12-10 | Data health `stale_bars`: tickers with zero volume on their last 20 bars (suspended-like) are no longer counted, only named in `detail`. On prod, 74 of the 87 IDX tickers behind on 2026-12-10 were such names, whose flat filler bars the source posts a day late. Response shape unchanged. |
 | 1.17.0 | 2026-12-10 | Added `GET /tickers/{symbol}/actions` (#192): stored dividends and splits, with a per-split `history` check of the stored price scale. Additive only. |
 | 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
 | 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |
