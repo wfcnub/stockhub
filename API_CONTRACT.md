@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.11.0)
+# StockHub API Contract (v1.15.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1212,7 +1212,7 @@ Ranks tickers by the confluence of their **live pending** signals at the 20-bar 
 | `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
 | `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
 | `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
-| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". Missing both scores 0.5. |
+| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". A missing sub-metric scores 0.5 (neutral) and is listed in `missing`, so a missing P/BV never lifts the component (#233). |
 
 Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUIDITY`, `_FUNDAMENTALS` (normalised by their sum) and are echoed in `weights`.
 
@@ -1568,6 +1568,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |
 | 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
 | 1.10.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |
 | 1.10.0 | 2026-12-10 | Added `GET /signals/confluence` (#151): per-ticker confluence score (edge, agreement, freshness, liquidity, fundamentals) over live pending signals, with a per-strategy decay clock (`edge_window_bars`, `half_edge_bars`). Additive only. |
