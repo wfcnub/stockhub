@@ -225,6 +225,20 @@ test.describe('ticker chart', () => {
     expect(problems).toEqual([]);
   });
 
+  test('trade ticket sizes a position from the last close without placing orders', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA');
+    await expect(page.locator('canvas').first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Trade ticket' }).click();
+    const ticket = page.getByTestId('trade-ticket');
+    await expect(ticket).toBeVisible();
+    await expect(ticket.getByTestId('trade-ticket-summary')).toContainText('lots');
+    await expect(ticket.getByTestId('trade-ticket-targets')).toContainText('2R');
+    await expect(ticket).toContainText('does not place orders');
+    expect(problems).toEqual([]);
+  });
+
   test('signal audit loads historical layers, win-rate tabs, and pinned inspector', async ({ page, problems }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA?hist=divergence&horizon=20');
