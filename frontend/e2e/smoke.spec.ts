@@ -26,6 +26,8 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/\/tickers$/);
     await page.getByRole('link', { name: 'Screener', exact: true }).click();
     await expect(page).toHaveURL(/\/screener$/);
+    await page.getByRole('link', { name: 'Journal', exact: true }).click();
+    await expect(page).toHaveURL(/\/journal$/);
     await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
   });
@@ -302,6 +304,69 @@ test.describe('ticker chart', () => {
     await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
     await expect(page.getByTestId('signal-inspector')).toBeVisible();
     await expect(page.getByTestId('signal-inspector').getByText(/Forward outcomes/i)).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('trade journal (#191)', () => {
+  // The mock API keeps journal writes in memory for the whole run, and tests run in parallel, so this
+  // test works on its own ticker (KLBF, which no seeded trade uses) and deletes what it creates.
+  test('logs, closes, edits and deletes a trade, with no broker or order step', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/journal?ticker=KLBF');
+    await expect(page.getByText('No trades match these filters.')).toBeVisible();
+    await expect(page.getByText(/never places orders/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Log trade' }).click();
+    const logForm = page.getByRole('dialog');
+    await logForm.getByLabel('Ticker').fill('klbf');
+    await logForm.getByLabel('Entry price').fill('1.500');
+    await logForm.getByLabel('Quantity (shares)').fill('1000');
+    await logForm.getByLabel('Stop').fill('1400');
+    await expect(logForm.getByTestId('journal-preview')).toContainText('Open');
+    await logForm.getByRole('button', { name: 'Log trade' }).click();
+    await expect(logForm).toBeHidden();
+
+    const row = page.getByTestId('journal-row').filter({ hasText: 'KLBF' });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByText('Open')).toBeVisible();
+
+    await row.getByRole('button', { name: /^Close KLBF/ }).click();
+    const closeForm = page.getByRole('dialog');
+    await closeForm.getByLabel('Exit price').fill('1700');
+    await expect(closeForm.getByTestId('journal-preview')).toContainText(/2[.,]00/);
+    await closeForm.getByRole('button', { name: 'Close trade' }).click();
+    await expect(closeForm).toBeHidden();
+    await expect(row.getByText('Open')).toHaveCount(0);
+    await expect(row).toContainText(/2[.,]00/);
+
+    await row.getByRole('button', { name: /^Edit KLBF/ }).click();
+    const editForm = page.getByRole('dialog');
+    await editForm.getByLabel('Thesis').fill('Rebound from the 1.400 support');
+    await editForm.getByRole('button', { name: 'Save changes' }).click();
+    await expect(editForm).toBeHidden();
+    await expect(row).toContainText('Rebound from the 1.400 support');
+
+    await row.getByRole('button', { name: /^Delete KLBF/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText('No trades match these filters.')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('"Log trade" on a pinned signal opens the journal form prefilled', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA?hist=divergence&horizon=20');
+    await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
+    await page
+      .getByTestId('signal-inspector')
+      .getByRole('link', { name: /Log trade/ })
+      .click();
+    await expect(page).toHaveURL(/\/journal$/);
+    const form = page.getByRole('dialog');
+    await expect(form.getByLabel('Ticker')).toHaveValue('BBCA');
+    await expect(form.getByLabel('Signal event')).not.toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
     expect(problems).toEqual([]);
   });
 });

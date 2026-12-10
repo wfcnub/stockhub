@@ -11,8 +11,9 @@ signed webhook. Both use the same rules, so they always agree.
   and `python -m app.signals backfill` never triggers a delivery.
 - **Edge gate (#186).** Every alert has `edge_status`: `edge`, `no_edge` or `unproven`
   (measured at the 20-bar horizon). `no_edge` signals are excluded unless the client passes
-  `include_experimental=true` (webhooks: `include_experimental` filter). Until #186 ships, every
-  alert reports `unproven`.
+  `include_experimental=true` (webhooks: `include_experimental` filter). The status comes from
+  the strategy's 20-bar bucket stats (`app.signals.edge`); it stays `unproven` until stats with
+  baseline-excess CIs exist (rebuilt after each sync).
 - **Audit.** Each alert carries the strategy's `audit` stats (`n`, `win_rate`, `expectancy_pct`,
   `baseline_excess_pct`, `low_sample`). `low_sample` means fewer than 30 resolved outcomes: read it
   as anecdotal.
@@ -52,7 +53,7 @@ Errors: `401` missing, wrong or revoked key (`WWW-Authenticate: Bearer`); `403` 
 ## Push: signed webhooks
 
 A subscription is a URL, the **name** of an environment variable holding the signing secret
-(`secret_ref`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
+(`secret_ref`, which must match `STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}` so it can never name an unrelated variable such as `POSTGRES_PASSWORD`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
 `include_experimental`). The database never holds the secret, and logs never print it or any
 signature.
 
@@ -105,7 +106,7 @@ python -m app.alerts keys create --name openbot      # prints the key ONCE: stor
 python -m app.alerts keys list
 python -m app.alerts keys revoke --name openbot
 python -m app.alerts subs add --name hook --url https://example.com/in \
-    --secret-ref STOCKHUB_WEBHOOK_SECRET_HOOK --index JCI
+    --secret-ref STOCKHUB_WEBHOOK_HOOK --index JCI
 python -m app.alerts subs list | disable --name hook | enable --name hook
 python -m app.alerts deliver
 ```

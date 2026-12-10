@@ -112,6 +112,7 @@ describe('hydrateDetectorRegistry', () => {
         version: '1.0.0',
         description: 'Live description',
         maturity: 'stable',
+        edge_status: 'unproven',
         directions: ['bullish'],
         sub_types: ['regular', 'hidden'],
         horizons: [5, 10, 20, 60],
@@ -120,7 +121,9 @@ describe('hydrateDetectorRegistry', () => {
         overlay_kind: 'lines',
         default_params: {},
         track_record: null,
-        strategies: [{ id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', track_record: null }],
+        strategies: [
+          { id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', edge_status: 'unproven', track_record: null },
+        ],
       },
       {
         id: 'breakout_v2',
@@ -128,6 +131,7 @@ describe('hydrateDetectorRegistry', () => {
         version: '1.0.0',
         description: 'New detector from backend',
         maturity: 'experimental',
+        edge_status: 'unproven',
         directions: ['bullish'],
         sub_types: ['range'],
         horizons: [5, 20],

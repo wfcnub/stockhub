@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import { ChartCandlestick, LayoutDashboard, ListFilter, Settings } from 'lucide-react';
+import { ChartCandlestick, LayoutDashboard, ListFilter, NotebookPen, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -24,7 +24,7 @@ import {
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { SettingsDialog } from './SettingsDialog';
 
-type SectionKey = 'dashboard' | 'tickers' | 'screener' | 'analysis';
+type SectionKey = 'dashboard' | 'tickers' | 'screener' | 'journal' | 'analysis';
 
 interface ControlShellProps {
   activeSection: SectionKey;
@@ -39,6 +39,7 @@ const navItems: Array<{ key: SectionKey; label: string; href: string; icon: Reac
   { key: 'dashboard', label: 'Dashboard', href: '/', icon: <LayoutDashboard /> },
   { key: 'tickers', label: 'Tickers', href: '/tickers', icon: <ChartCandlestick /> },
   { key: 'screener', label: 'Screener', href: '/screener', icon: <ListFilter /> },
+  { key: 'journal', label: 'Journal', href: '/journal', icon: <NotebookPen /> },
 ];
 
 /** The StockHub mark: three rising bars in a rounded square. */
