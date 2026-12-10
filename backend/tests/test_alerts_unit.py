@@ -16,8 +16,9 @@ from app.alerts.security import (
     sign_webhook,
     verify_api_key,
 )
-from app.alerts.service import AlertFilter, derive_edge_status
+from app.alerts.service import AlertFilter
 from app.alerts.ssrf import UnsafeUrlError, vet_url
+from app.signals.edge import derive_edge_status
 
 
 def test_api_key_roundtrip_and_prefix() -> None:

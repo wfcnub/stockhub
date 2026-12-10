@@ -121,7 +121,9 @@ describe('hydrateDetectorRegistry', () => {
         overlay_kind: 'lines',
         default_params: {},
         track_record: null,
-        strategies: [{ id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', edge_status: 'unproven', track_record: null }],
+        strategies: [
+          { id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', edge_status: 'unproven', track_record: null },
+        ],
       },
       {
         id: 'breakout_v2',

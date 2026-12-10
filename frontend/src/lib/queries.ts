@@ -6,6 +6,8 @@ import {
   getFundamentalsCoverage,
   getFundamentalsScreener,
   getIndexes,
+  getJournalSummary,
+  getJournalTrades,
   getSignalSummary,
   getSimilarSignals,
   getStats,
@@ -23,6 +25,7 @@ import type {
   ChartQueryParams,
   DivergenceConfigParams,
   FundamentalsScreenerParams,
+  JournalTradesParams,
   SignalSummaryParams,
   SimilarSignalsParams,
   TickerSignalHistoryParams,
@@ -67,6 +70,10 @@ export const queryKeys = {
   watchlistsAll: () => ['watchlists'] as const,
   watchlists: () => ['watchlists', 'list'] as const,
   watchlist: (id: number) => ['watchlists', 'detail', id] as const,
+  // Prefix used to invalidate the trade list and the summary after a journal write.
+  journalAll: () => ['journal'] as const,
+  journalTrades: (params: JournalTradesParams) => ['journal', 'trades', params] as const,
+  journalSummary: () => ['journal', 'summary'] as const,
 };
 
 export const statsQuery = () =>
@@ -195,5 +202,19 @@ export const watchlistQuery = (id: number) =>
   queryOptions({
     queryKey: queryKeys.watchlist(id),
     queryFn: ({ signal }) => getWatchlist(id, { signal }),
+    staleTime: MINUTE,
+  });
+
+export const journalTradesQuery = (params: JournalTradesParams) =>
+  queryOptions({
+    queryKey: queryKeys.journalTrades(params),
+    queryFn: ({ signal }) => getJournalTrades(params, { signal }),
+    staleTime: MINUTE,
+  });
+
+export const journalSummaryQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.journalSummary(),
+    queryFn: ({ signal }) => getJournalSummary({ signal }),
     staleTime: MINUTE,
   });
