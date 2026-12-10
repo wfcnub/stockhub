@@ -61,6 +61,7 @@ stockhub/
 ```
 
 The script will:
+
 1. Create environment files if missing.
 2. Start PostgreSQL 18 (Docker) and apply the migrations.
 3. Install Python and Node.js dependencies.
@@ -103,15 +104,18 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 ## Frontend Pages
 
 ### Home (`/`)
+
 - Hero statistics (`GET /stats`)
 - Sync controls and progress polling (`POST /sync/start`, `GET /sync/progress`, `POST /sync/stop`)
 - Feature navigation cards
 
 ### Tickers (`/tickers`)
+
 - Searchable, sortable, paginated ticker list
 - Filters by index and sector
 
 ### Ticker Details (`/tickers/{symbol}`)
+
 - Latest key metrics (P/E, PBV, market cap, dividend yield, EPS, ROE)
 - Price chart with MA overlays
 - RSI and MACD panels
@@ -119,6 +123,7 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Triangle pattern overlays (potential + breakout states)
 
 ### Screener (`/screener`)
+
 - Mode switch: divergence screener, triangle screener or fundamentals screener
 - Configurable detection windows and filters per mode
 - Fundamentals tab (`/screener?mode=fundamentals`): filter active tickers by index, sector, P/E, P/BV, dividend
@@ -126,9 +131,18 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
   metric. Missing Yahoo values show as a dash, data older than the stale window is flagged, and a coverage card shows
   how many tickers have each metric. Filters, sort and page live in the URL under the API's own parameter names.
 
+### Trade journal (`/journal`)
+
+- Manual bookkeeping of trades placed with your broker: StockHub has no broker connection and places no orders
+- Log, close, edit and delete trades; P&L, R multiple and holding days per trade, with the backend's formulas
+- Summary (win rate, average R, average net return, signal agreement) and a breakdown by detector
+- "Log trade" on a pinned signal in a ticker's signal history opens the form prefilled and linked to that signal
+- `NEXT_PUBLIC_JOURNAL_WRITES=disabled` (build time) hides the write actions and keeps the journal read-only
+
 ## Technical Indicators
 
 Pre-calculated during sync:
+
 - **Moving Averages**: SMA and EMA (5, 10, 15, 20, 50, 100, 200)
 - **MACD**: Standard (12, 26, 9)
 - **RSI**: Standard (14)
@@ -180,6 +194,7 @@ Tables, columns, constraints and the SQL schema live only in [DB_DESIGN.md](./DB
 ## Extending to Other Markets
 
 To add another index/exchange:
+
 1. Implement a ticker-list fetcher in `backend/app/tools/ticker_list_fetchers/`.
 2. Register it in `backend/app/tools/ticker_list_fetchers/factory.py`.
 3. Create/update index metadata with the proper `yfinance_suffix`.

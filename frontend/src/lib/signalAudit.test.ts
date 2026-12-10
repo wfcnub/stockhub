@@ -187,7 +187,11 @@ describe('edge gate (#186)', () => {
         { id: 'BULLISH_CONFIRMED', maturity: 'experimental', edge_status: 'unproven', track_record: null },
         { id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', edge_status: 'no_edge', track_record: null },
         // No edge_status: older backends omit it, so the detector status must win.
-        { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null } as unknown as DetectorRegistryEntry['strategies'][number],
+        {
+          id: 'BULLISH_EMERGING',
+          maturity: 'experimental',
+          track_record: null,
+        } as unknown as DetectorRegistryEntry['strategies'][number],
       ],
     },
     { ...CHART_DETECTOR_REGISTRY[1], edgeStatus: 'edge' },

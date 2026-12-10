@@ -1,6 +1,6 @@
 # Browser tests and screenshots
 
-Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles, fundamentals for 14 tickers with some fields missing and one stale; not real prices). The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
+Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles, fundamentals for 14 tickers with some fields missing and one stale, and a trade journal seeded with four trades; not real prices). Journal writes are kept in memory until the mock restarts, so a spec that writes uses its own ticker and deletes what it creates. The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
 
 ## Run the tests
 
@@ -11,10 +11,10 @@ npm run e2e:build                 # production build with NEXT_PUBLIC_API_URL=/a
 npm run e2e                       # starts the mock API and the app, then runs the specs
 ```
 
-| Spec            | Checks                                                                                                                                                                                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `smoke.spec.ts` | each page loads its data, with no page errors, console errors or failed requests, in light and dark at 1440 and 390 wide; navigation, theme toggle, the mobile sidebar sheet, the screener's triangle and fundamentals tabs and filters, the chart views |
-| `a11y.spec.ts`  | axe (WCAG 2 A and AA) finds no serious or critical violation on each page, in light and dark at both widths                                                                                                                                              |
+| Spec            | Checks                                                                                                                                                                                                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `smoke.spec.ts` | each page loads its data, with no page errors, console errors or failed requests, in light and dark at 1440 and 390 wide; navigation, theme toggle, the mobile sidebar sheet, the screener's triangle and fundamentals tabs and filters, the chart views, the journal's log, close, edit and delete flow |
+| `a11y.spec.ts`  | axe (WCAG 2 A and AA) finds no serious or critical violation on each page, in light and dark at both widths                                                                                                                                                                                              |
 
 The only HTTP error the smoke test accepts is `GET /sync/progress` answering 404, which the API does when no sync is running. A real regression in any other call fails the test.
 
@@ -22,7 +22,7 @@ The only HTTP error the smoke test accepts is `GET /sync/progress` answering 404
 
 ## Take before/after screenshots
 
-The same pages, themes and widths every time: `home`, `tickers`, `ticker` (`/tickers/BBCA`), `screener`, each in dark and light at 1440 and 390 wide. Names are `<page>-<theme>-<width>.png`. Add `--pages screener-triangle` or `--pages screener-fundamentals` for the other tabs, `--full-page` for the whole page.
+The same pages, themes and widths every time: `home`, `tickers`, `ticker` (`/tickers/BBCA`), `screener`, `journal`, each in dark and light at 1440 and 390 wide. Names are `<page>-<theme>-<width>.png`. Add `--pages screener-triangle` or `--pages screener-fundamentals` for the other tabs, `--full-page` for the whole page.
 
 ```bash
 # After: this branch
