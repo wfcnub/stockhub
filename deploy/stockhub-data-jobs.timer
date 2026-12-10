@@ -1,0 +1,12 @@
+[Unit]
+Description=StockHub daily data jobs (macro series, corporate actions) after the price syncs
+
+[Timer]
+# 06:30 WIB is after the 17:30 WIB JCI sync of the previous evening and after the US close
+# (22:30 UTC = 05:30 WIB). The jobs are idempotent, so they run every day, and they share
+# /var/lib/stockhub/heavy-job.lock with the price syncs and the 00:30 WIB backup.
+OnCalendar=*-*-* 06:30:00 Asia/Jakarta
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -300,4 +300,60 @@ bash "$DEPLOY_DIR/heavy-job.sh" bash -c 'exit 7'
 [[ $? -eq 7 ]] || fail "heavy-job.sh should pass through the command exit code"
 set -e
 
+# 10) data-jobs.sh: steps run in order under one lock, a failed step never skips the next (#143/#192)
+DJ="$WORK/dj"
+mkdir -p "$DJ/bin" "$DJ/opt"
+printf 'POSTGRES_PASSWORD=x\n' > "$DJ/opt/.env"
+: > "$DJ/opt/release.env"
+: > "$DJ/opt/docker-compose.prod.yml"
+cat > "$DJ/bin/docker" <<'MOCK'
+#!/usr/bin/env bash
+case "$1" in
+  compose) echo cid123 ;;
+  inspect)
+    if [[ "$*" == *Config.Image* ]]; then echo img:1; else echo net1; fi
+    ;;
+  run)
+    echo "$*" >> "$DJ_LOG"
+    case "$*" in
+      *"app.macro sync"*) exit "${DJ_RC_MACRO:-0}" ;;
+      *"app.actions sync"*) exit "${DJ_RC_SYNC:-0}" ;;
+      *"app.actions check"*) exit "${DJ_RC_CHECK:-0}" ;;
+    esac
+    ;;
+esac
+exit 0
+MOCK
+chmod +x "$DJ/bin/docker"
+export DJ_LOG="$DJ/docker.log"
+dj() { : > "$DJ_LOG"; PATH="$DJ/bin:$PATH" STOCKHUB_DIR="$DJ/opt" bash "$DEPLOY_DIR/data-jobs.sh" "$@"; }
+
+dj >/dev/null
+[[ "$(grep -c . "$DJ_LOG")" -eq 3 ]] || fail "data-jobs.sh should run 3 steps"
+order="$(sed -n 's/.*python -m app\.\([a-z]*\) \([a-z]*\).*/\1-\2/p' "$DJ_LOG" | paste -sd ' ')"
+[[ "$order" == "macro-sync actions-sync actions-check" ]] || fail "unexpected data-jobs order: $order"
+grep -q -- '--read-only' "$DJ_LOG" || fail "data-jobs container must be read-only"
+set +e
+DJ_RC_MACRO=1 dj >/dev/null 2>&1
+rc_failed=$?
+[[ "$(grep -c . "$DJ_LOG")" -eq 3 ]] || fail "a failed macro step must not skip the later steps"
+DJ_RC_MACRO=2 dj >/dev/null 2>&1
+rc_partial=$?
+DATA_JOBS_STEPS="rm-everything" dj >/dev/null 2>&1
+rc_bad=$?
+set -e
+[[ "$rc_failed" -eq 1 ]] || fail "data-jobs.sh should exit 1 when a step fails, got $rc_failed"
+[[ "$rc_partial" -eq 0 ]] || fail "exit 2 (some series failed) should only warn, got $rc_partial"
+[[ "$rc_bad" -eq 2 ]] || fail "unknown step should exit 2, got $rc_bad"
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  set +e
+  out="$(DATA_JOBS_LOCK_TIMEOUT=1 dj 8>&- 2>&1)"
+  rc=$?
+  set -e
+  [[ "$rc" -eq 1 ]] || fail "data-jobs.sh should exit 1 on lock timeout"
+  grep -q 'timed out waiting for' <<<"$out" || fail "missing data-jobs lock timeout message"
+)
+
 echo "timer and sync wave tests passed"

@@ -122,6 +122,9 @@ step "backfill-signals.sh (guarded one-shot backfill and rebuild-stats)"
 STOCKHUB_DIR="$WORK" bash "$ROOT/deploy/backfill-signals.sh"
 STOCKHUB_DIR="$WORK" BACKFILL_COMMAND=rebuild-stats bash "$ROOT/deploy/backfill-signals.sh"
 
+step "data-jobs.sh (read-only actions-check step against the smoke database)"
+STOCKHUB_DIR="$WORK" DATA_JOBS_STEPS="actions-check" bash "$ROOT/deploy/data-jobs.sh"
+
 # Signal API routes (#133; enabled by default now that #133 is in master)
 if [[ "$SMOKE_CHECK_SIGNAL_API" == "1" ]]; then
   step "read-only signal endpoints (/detectors and /signals/summary)"
@@ -175,6 +178,7 @@ step "shared heavy-job flock contention check (sync, backfill, backup, restore-t
   check_locked "sync.sh jci" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" jci
   check_locked "sync.sh us" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" us
   check_locked "backfill-signals.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backfill-signals.sh"
+  check_locked "data-jobs.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 DATA_JOBS_STEPS="actions-check" bash "$ROOT/deploy/data-jobs.sh"
   check_locked "backup.sh" env STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backup.sh"
   check_locked "restore-test.sh" env BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/lock-test-state" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/restore-test.sh"
 )
