@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.4.0)
+# StockHub API Contract (v1.5.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -40,6 +40,8 @@
 | `/watchlists/{watchlist_id}` | DELETE | Delete a watchlist and its items |
 | `/watchlists/{watchlist_id}/items` | POST | Add a ticker to a watchlist |
 | `/watchlists/{watchlist_id}/items/{symbol}` | DELETE | Remove a ticker from a watchlist |
+| `/screener/fundamentals` | GET | Fundamentals screener: P/E, P/BV, dividend yield, ROE, market cap with liquidity and signal filters |
+| `/screener/fundamentals/coverage` | GET | Per-field fundamentals coverage for active tickers |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -1241,6 +1243,61 @@ Body `{"symbol": "BBCA", "note": "optional, up to 500 chars"}`. The symbol is up
 
 ---
 
+## 14. Fundamentals screener
+
+Latest company fundamentals per active ticker (#194), from the company-info sync (Yahoo quote summary, one `key_metrics` row per ticker per sync day). Units: `pe_ratio` and `pbv` are ratios, `dividend_yield` and `roe` are percent, `eps` is per share, and `market_cap` is in the quote currency. Yahoo leaves fields empty for many IDX names, so every row says which fields are missing and how old they are.
+
+### GET /screener/fundamentals
+
+Query parameters (all optional):
+
+| Parameter | Meaning |
+|-----------|---------|
+| `index_code` | Only this index (`404` if unknown). Default: all active indexes |
+| `sector` | Exact sector, case-insensitive |
+| `min_pe`, `max_pe`, `min_pbv`, `max_pbv`, `min_dividend_yield`, `max_dividend_yield`, `min_roe`, `max_roe`, `min_market_cap`, `max_market_cap` | Inclusive ranges. A range drops rows where that field is missing. `400` when min > max |
+| `min_traded_value` | Minimum 20-day median `close * volume` (same definition as the other screeners) |
+| `has_active_signal` | `true`: only tickers with a signal still `pending` at the default 20-bar horizon; `false`: only tickers without |
+| `signal_detector` | Count only this detector's signals (`404` if unknown) |
+| `exclude_stale` | Drop rows whose metrics are stale (default `false`) |
+| `sort` | `market_cap` (default), `symbol`, `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `avg_traded_value_20d`, `as_of`. Missing values always sort last |
+| `order` | `desc` (default) or `asc` |
+| `limit`, `offset` | 1-500 (default 50), offset default 0 |
+
+```json
+{
+  "total": 1, "newest_as_of": "2026-12-09", "stale_after_days": 14,
+  "results": [{
+    "symbol": "TLKM", "name": "Telkom Indonesia", "sector": "Communication Services", "index_code": "JCI",
+    "as_of": "2026-12-09", "stale": false,
+    "pe_ratio": 12.0, "pbv": 2.0, "dividend_yield": 6.5, "roe": null, "eps": 230.0, "market_cap": 300000000000000,
+    "missing": ["roe"],
+    "last_date": "2026-12-09", "last_close": 3000.0, "avg_traded_value_20d": 30000.0,
+    "active_signals": 1
+  }]
+}
+```
+
+- `as_of` is the date of the ticker's latest metrics row; values come only from that row. A field Yahoo dropped that day is `null` and listed in `missing`.
+- `stale` is true when `as_of` is missing or more than `stale_after_days` (14) days older than `newest_as_of`, the newest `as_of` in the result scope.
+- Active tickers of active indexes only.
+
+### GET /screener/fundamentals/coverage
+
+Query: `index_code` (optional). How many active tickers have each field in their latest row; the source for the per-index coverage report.
+
+```json
+{
+  "index_code": "JCI", "active_tickers": 943, "with_metrics": 900, "stale": 60,
+  "newest_as_of": "2026-12-09", "oldest_as_of": "2026-10-30", "stale_after_days": 14,
+  "fields": [{"field": "pe_ratio", "available": 610, "coverage_pct": 64.7}]
+}
+```
+
+(Example numbers, not measured.) `fields` lists `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `market_cap` in that order; `coverage_pct` is `null` when there are no active tickers.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1286,6 +1343,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.5.0 | 2026-12-10 | Added the fundamentals screener (#194): `GET /screener/fundamentals` and `GET /screener/fundamentals/coverage`. Additive only; `GET /screener` is unchanged. |
 | 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |

@@ -284,6 +284,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screener/fundamentals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fundamentals Screener
+         * @description Active tickers with their latest fundamentals. A range filter drops rows where that
+         *     field is missing; leave it unset to keep them.
+         */
+        get: operations["fundamentals_screener_api_v1_screener_fundamentals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/screener/fundamentals/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fundamentals Coverage
+         * @description How many active tickers have each fundamental field in their latest metrics row.
+         */
+        get: operations["fundamentals_coverage_api_v1_screener_fundamentals_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screener/triangles": {
         parameters: {
             query?: never;
@@ -1029,6 +1070,103 @@ export interface components {
         ErrorDetail: {
             /** Detail */
             detail: string;
+        };
+        /** FundamentalsCoverageResponse */
+        FundamentalsCoverageResponse: {
+            /** Active Tickers */
+            active_tickers: number;
+            /** Fields */
+            fields: components["schemas"]["FundamentalsFieldCoverage"][];
+            /** Index Code */
+            index_code: string | null;
+            /** Newest As Of */
+            newest_as_of: string | null;
+            /** Oldest As Of */
+            oldest_as_of: string | null;
+            /** Stale */
+            stale: number;
+            /** Stale After Days */
+            stale_after_days: number;
+            /** With Metrics */
+            with_metrics: number;
+        };
+        /** FundamentalsFieldCoverage */
+        FundamentalsFieldCoverage: {
+            /** Available */
+            available: number;
+            /** Coverage Pct */
+            coverage_pct: number | null;
+            /** Field */
+            field: string;
+        };
+        /** FundamentalsRow */
+        FundamentalsRow: {
+            /**
+             * Active Signals
+             * @description signal events still pending at the default horizon
+             */
+            active_signals: number;
+            /**
+             * As Of
+             * @description observation_date of the latest key_metrics row
+             */
+            as_of: string | null;
+            /** Avg Traded Value 20D */
+            avg_traded_value_20d: number | null;
+            /**
+             * Dividend Yield
+             * @description percent
+             */
+            dividend_yield: number | null;
+            /** Eps */
+            eps: number | null;
+            /** Index Code */
+            index_code: string;
+            /** Last Close */
+            last_close: number | null;
+            /** Last Date */
+            last_date: string | null;
+            /**
+             * Market Cap
+             * @description quote currency
+             */
+            market_cap: number | null;
+            /**
+             * Missing
+             * @description fundamental fields that are null in the latest row
+             */
+            missing: string[];
+            /** Name */
+            name: string | null;
+            /** Pbv */
+            pbv: number | null;
+            /** Pe Ratio */
+            pe_ratio: number | null;
+            /**
+             * Roe
+             * @description percent
+             */
+            roe: number | null;
+            /** Sector */
+            sector: string | null;
+            /**
+             * Stale
+             * @description as_of is missing or more than `stale_after_days` older than the newest as_of
+             */
+            stale: boolean;
+            /** Symbol */
+            symbol: string;
+        };
+        /** FundamentalsScreenerResponse */
+        FundamentalsScreenerResponse: {
+            /** Newest As Of */
+            newest_as_of: string | null;
+            /** Results */
+            results: components["schemas"]["FundamentalsRow"][];
+            /** Stale After Days */
+            stale_after_days: number;
+            /** Total */
+            total: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2641,6 +2779,132 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fundamentals_screener_api_v1_screener_fundamentals_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI */
+                index_code?: string | null;
+                /** @description Sector, case-insensitive */
+                sector?: string | null;
+                /** @description Minimum P/E */
+                min_pe?: number | null;
+                /** @description Maximum P/E */
+                max_pe?: number | null;
+                /** @description Minimum P/BV */
+                min_pbv?: number | null;
+                /** @description Maximum P/BV */
+                max_pbv?: number | null;
+                /** @description Minimum dividend yield, percent */
+                min_dividend_yield?: number | null;
+                /** @description Maximum dividend yield, percent */
+                max_dividend_yield?: number | null;
+                /** @description Minimum ROE, percent */
+                min_roe?: number | null;
+                /** @description Maximum ROE, percent */
+                max_roe?: number | null;
+                /** @description Minimum market cap, quote currency */
+                min_market_cap?: number | null;
+                /** @description Maximum market cap, quote currency */
+                max_market_cap?: number | null;
+                /** @description Minimum 20-day median close * volume */
+                min_traded_value?: number | null;
+                /** @description true: only tickers with a pending signal; false: only without */
+                has_active_signal?: boolean | null;
+                /** @description Count only this detector's signals for has_active_signal and active_signals */
+                signal_detector?: string | null;
+                /** @description Drop rows whose metrics are stale */
+                exclude_stale?: boolean;
+                /** @description Sort field; nulls always last */
+                sort?: "symbol" | "pe_ratio" | "pbv" | "dividend_yield" | "roe" | "eps" | "market_cap" | "avg_traded_value_20d" | "as_of";
+                order?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundamentalsScreenerResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fundamentals_coverage_api_v1_screener_fundamentals_coverage_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI */
+                index_code?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundamentalsCoverageResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

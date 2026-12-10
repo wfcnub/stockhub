@@ -11,6 +11,7 @@ from app.config import settings
 from app.db.database import SessionLocal, engine
 from app.routers import (
     divergences,
+    fundamentals,
     indexes,
     indicators,
     prices,
@@ -64,6 +65,7 @@ app.include_router(triangles.router, prefix="/api/v1", tags=["triangles"])
 app.include_router(signals.router, prefix="/api/v1", tags=["signals"])
 app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 app.include_router(watchlists.router, prefix="/api/v1", tags=["watchlists"])
+app.include_router(fundamentals.router, prefix="/api/v1", tags=["fundamentals"])
 
 
 @app.get("/", response_model=RootResponse)
