@@ -1409,7 +1409,7 @@ Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status`
 ```
 
 - Only fresh signals (`signal_date` at most one session behind the index's latest session) unless `include_backfill=true`.
-- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` is `unproven` until #186 ships.
+- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` comes from the strategy's 20-bar stats and is `unproven` until they have baseline-excess CIs.
 - `next_cursor` is the highest id examined (also when everything was filtered out), `null` when nothing newer exists.
 - `401` missing/invalid/revoked key, `403` missing scope, `429` rate limit (60 requests per minute per key, `Retry-After` header).
 
