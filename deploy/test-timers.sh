@@ -326,7 +326,7 @@ exit 0
 MOCK
 chmod +x "$DJ/bin/docker"
 export DJ_LOG="$DJ/docker.log"
-dj() { : > "$DJ_LOG"; PATH="$DJ/bin:$PATH" STOCKHUB_DIR="$DJ/opt" bash "$DEPLOY_DIR/data-jobs.sh" "$@"; }
+dj() { : > "$DJ_LOG"; PATH="$DJ/bin:$PATH" STOCKHUB_DIR="$DJ/opt" bash "$DEPLOY_DIR/data-jobs.sh"; }
 
 dj >/dev/null
 [[ "$(grep -c . "$DJ_LOG")" -eq 3 ]] || fail "data-jobs.sh should run 3 steps"
