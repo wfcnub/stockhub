@@ -23,8 +23,10 @@ from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
-from app.models import Index, SyncJob, Ticker, in_index
-from app.services.data_sync import DataSyncService
+from app.models import DailyPrice, Index, SyncJob, Ticker, in_index
+from app.services.data_sync import DataSyncService, fetch_start
+from app.sync.batch import BatchPrefetcher, FetchBarsBatch
+from app.tools.yfinance import download_bars_batch
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +208,7 @@ def _sync_one(
     ticker_id: int,
     start_date: Optional[str],
     full_recompute: bool,
+    prefetcher: Optional[BatchPrefetcher] = None,
 ) -> tuple[str, Optional[str]]:
     """Sync one ticker in its own session. Returns (symbol, error or None)."""
     with session_factory() as db:
@@ -214,11 +217,46 @@ def _sync_one(
             return f"#{ticker_id}", "ticker no longer exists"
         symbol = ticker.symbol
         try:
-            service_factory(db).sync_ticker(ticker, start_date, full_recompute=full_recompute)
+            service = service_factory(db)
+            if prefetcher is not None:
+                service.fetch_bars = prefetcher.fetch_bars
+            service.sync_ticker(ticker, start_date, full_recompute=full_recompute)
             return symbol, None
         except Exception as exc:  # recorded in sync_status by sync_ticker
             logger.warning("Sync failed for %s: %s: %s", symbol, type(exc).__name__, exc)
             return symbol, f"{type(exc).__name__}: {exc}"
+
+
+def _make_prefetcher(
+    db: Session,
+    service_factory: ServiceFactory,
+    ticker_ids: list[int],
+    start_date: Optional[str],
+    batch_size: int,
+    fetch_batch: FetchBarsBatch,
+) -> Optional[BatchPrefetcher]:
+    """A batch prefetcher for this job's tickers in sync order, or None when batching is off."""
+    if batch_size <= 1 or len(ticker_ids) <= 1:
+        return None
+    probe = service_factory(db)
+    last = dict(
+        db.execute(
+            select(DailyPrice.ticker_id, func.max(DailyPrice.date))
+            .where(DailyPrice.ticker_id.in_(ticker_ids))
+            .group_by(DailyPrice.ticker_id)
+        ).all()
+    )
+    targets: list[tuple[str, str]] = []
+    for ticker_id in ticker_ids:
+        ticker = db.get(Ticker, ticker_id)
+        if ticker is None:
+            continue
+        symbol, suffix = probe.fetch_target(ticker)
+        targets.append((f"{symbol}{suffix}", fetch_start(last.get(ticker_id), start_date)))
+    logger.info("Batched downloads: %d tickers in chunks of %d", len(targets), batch_size)
+    return BatchPrefetcher(
+        targets, batch_size=batch_size, fetch_batch=fetch_batch, fetch_single=probe.fetch_bars
+    )
 
 
 def run_job(
@@ -231,6 +269,8 @@ def run_job(
     skip_ticker_list: bool = False,
     full_recompute: bool = False,
     service_factory: Optional[ServiceFactory] = None,
+    batch_size: Optional[int] = None,
+    fetch_bars_batch: Optional[FetchBarsBatch] = None,
 ) -> JobOutcome:
     """Run one sync job for an index, either an existing pending job (sync_id) or a new one."""
     if (index_code is None) == (sync_id is None):
@@ -314,13 +354,28 @@ def run_job(
         job.failed_tickers = 0
         db.commit()
 
+        prefetcher = _make_prefetcher(
+            db,
+            service_factory,
+            [t.id for t in tickers],
+            start_date,
+            batch_size or settings.YFINANCE_BATCH_SIZE,
+            fetch_bars_batch or download_bars_batch,
+        )
+
         failed_symbols: list[str] = []
         first_error: Optional[str] = None
         cancelled = False
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sync") as pool:
             futures = [
                 pool.submit(
-                    _sync_one, session_factory, service_factory, t.id, start_date, full_recompute
+                    _sync_one,
+                    session_factory,
+                    service_factory,
+                    t.id,
+                    start_date,
+                    full_recompute,
+                    prefetcher,
                 )
                 for t in tickers
             ]
