@@ -16,6 +16,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 |---|---|
 | `.env` | Real settings, mode 600, **not in git** (template: `deploy/.env.example`) |
 | `bin/` | `deploy.sh`, `backup.sh`, `sync.sh`, `restore-test.sh`, `backfill-signals.sh` (copies of `deploy/*.sh`) |
+| `alerts.env` | Optional webhook signing secrets for signal alerts (#155), mode 600, **not in git**; loaded by the backend container only. See `docs/ALERTS_API.md` |
 | `sync.d/` | Optional per-region sync overrides (`<region>.env`, e.g. `us.env`, mode 640, no secrets) |
 | `docker-compose.prod.yml`, `release.env` | Fetched per release by `deploy.sh`; `*.prev` kept for rollback |
 | `deployed-tag`, `pin` | State files |
