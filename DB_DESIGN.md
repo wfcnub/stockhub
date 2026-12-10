@@ -316,6 +316,8 @@ Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_ve
 | avg_mae_pct | DOUBLE PRECISION | NULL |
 | invalidation_rate | DOUBLE PRECISION | NULL |
 | baseline_excess_pct | DOUBLE PRECISION | NULL |
+| baseline_excess_ci_low | DOUBLE PRECISION | NULL (95% cluster-bootstrap CI of `baseline_excess_pct`, #186) |
+| baseline_excess_ci_high | DOUBLE PRECISION | NULL |
 | low_sample | BOOLEAN | NOT NULL, DEFAULT true |
 | computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
@@ -392,7 +394,7 @@ Outbound signal webhook targets (#155).
 | id | SERIAL | PK |
 | name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_webhook_subscriptions_name`) |
 | url | VARCHAR(500) | NOT NULL, https only |
-| secret_ref | VARCHAR(64) | NOT NULL: NAME of an env var; the secret is never stored |
+| secret_ref | VARCHAR(64) | NOT NULL: NAME of an env var matching `STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}`; the secret is never stored |
 | filters | JSONB | NOT NULL, DEFAULT `{}`: `index_codes`, `detector_ids`, `edge_statuses`, `include_experimental` |
 | active | BOOLEAN | NOT NULL, DEFAULT true |
 | cursor_event_id | BIGINT | NOT NULL, DEFAULT 0: highest `signal_events.id` already considered |
@@ -656,6 +658,8 @@ CREATE TABLE signal_bucket_stats (
     avg_mae_pct DOUBLE PRECISION,
     invalidation_rate DOUBLE PRECISION,
     baseline_excess_pct DOUBLE PRECISION,
+    baseline_excess_ci_low DOUBLE PRECISION,
+    baseline_excess_ci_high DOUBLE PRECISION,
     low_sample BOOLEAN DEFAULT true NOT NULL,
     computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_signal_bucket_stats PRIMARY KEY (detector_id, detector_version, bucket_hash, horizon_bars, scope)
@@ -769,6 +773,7 @@ CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (s
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
+| 1.8.0 | 2026-12-10 | Revision `0007` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
 | 1.7.0 | 2026-12-10 | Revision `0006`: added `api_keys`, `webhook_subscriptions` and `webhook_deliveries` tables (#155). Expand-only. |
 | 1.6.0 | 2026-12-10 | Revision `0005`: added `journal_trades` (#191). Expand-only. |
 | 1.5.0 | 2026-12-10 | Revision `0004`: added `watchlists` and `watchlist_items` tables (#190). Expand-only. |

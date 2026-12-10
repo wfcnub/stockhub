@@ -5,6 +5,7 @@ import type { SignalHistoryEvent, TickerSignalHistoryResponse } from '@/types';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
 import { SignalAuditPanel } from './SignalAuditPanel';
 
+// Fixture mimics a backend that predates edge_status, so it is cast past the generated type.
 const HYDRATED_DETECTORS = hydrateDetectorRegistry([
   {
     id: 'divergence',
@@ -51,7 +52,7 @@ const HYDRATED_DETECTORS = hydrateDetectorRegistry([
       { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null },
     ],
   },
-]);
+] as unknown as Parameters<typeof hydrateDetectorRegistry>[0]);
 
 const SAMPLE_EVENT: SignalHistoryEvent = {
   id: 102,
@@ -155,6 +156,7 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mfe_pct: 2.9,
       avg_mae_pct: -3.2,
       low_sample: true,
+      edge_status: 'unproven',
     },
   },
   view_summary: {
@@ -176,6 +178,7 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mfe_pct: 2.1,
       avg_mae_pct: -3.5,
       low_sample: true,
+      edge_status: 'unproven',
     },
   },
   similar_summary: {
@@ -197,6 +200,7 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mfe_pct: 3.8,
       avg_mae_pct: -2.9,
       low_sample: false,
+      edge_status: 'unproven',
       matched_keys: { sub_type: 'hidden', grade: 'neutral' },
     },
   },
@@ -292,6 +296,13 @@ describe('SignalAuditPanel', () => {
     expect(screen.getByText('-2.8%')).toBeInTheDocument();
     expect(screen.getByText('-2.4%')).toBeInTheDocument();
     expect(screen.getByText(/Invalidated on bar \+14/i)).toBeInTheDocument();
+
+    // "Log trade" opens the journal with this signal prefilled (#191)
+    const logTrade = screen.getByRole('link', { name: /Log trade/ });
+    const href = new URL(logTrade.getAttribute('href') ?? '', 'http://x');
+    expect(href.pathname).toBe('/journal');
+    expect(href.searchParams.get('symbol')).toBe('BBNI');
+    expect(href.searchParams.get('signal_event_id')).toBe(String(SAMPLE_EVENT.id));
 
     // View summary has low sample (n=1) and negative CI wording
     expect(screen.getByText('Low sample (n=1)')).toBeInTheDocument();

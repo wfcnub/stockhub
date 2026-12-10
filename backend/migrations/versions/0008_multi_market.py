@@ -14,7 +14,7 @@ Expand-only, no rows deleted or rewritten except the backfill of the new columns
 Downgrade restores ``UNIQUE(symbol)``; it fails if two exchanges list the same symbol.
 
 Revision ID: 0008
-Revises: 0006 (re-chain to 0007 once #199 lands)
+Revises: 0007
 Create Date: 2026-12-10
 """
 
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0008"
-down_revision: str | Sequence[str] | None = "0006"
+down_revision: str | Sequence[str] | None = "0007"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

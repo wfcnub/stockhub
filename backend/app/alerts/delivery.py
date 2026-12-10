@@ -31,7 +31,9 @@ from app.models import Index, SignalEvent, Ticker, WebhookDelivery, WebhookSubsc
 
 logger = logging.getLogger(__name__)
 
-SECRET_REF_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
+# Only variables with this prefix can be named, so a subscription can never point at
+# POSTGRES_PASSWORD or any other unrelated secret in the backend environment.
+SECRET_REF_PATTERN = re.compile(r"STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}")
 _BACKOFF_MINUTES = (5, 30, 120, 720)  # after attempt 1..4
 
 Poster = Callable[[VettedTarget, bytes, dict[str, str]], PostResult]
@@ -105,6 +107,8 @@ def _attempt(
     now: datetime,
 ) -> tuple[bool, int | None, str | None]:
     """One delivery attempt. Returns ``(ok, status_code, error)``; never raises."""
+    if not SECRET_REF_PATTERN.fullmatch(sub.secret_ref):
+        return False, None, "secret_ref is not an allowed variable name"
     secret = os.environ.get(sub.secret_ref)
     if not secret:
         return False, None, "secret env var is not set"

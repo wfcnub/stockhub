@@ -10,6 +10,7 @@ import { signalSummaryQuery } from '@/lib/queries';
 import { describeTrackRecordEdge, formatRatePct, formatSignedPct, formatWinRateDisplay } from '@/lib/signalAudit';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
+import { AddToWatchlist } from '@/components/watchlists/AddToWatchlist';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -104,6 +105,8 @@ export function ScreenerRowAuditPanel({
               <ExternalLink className="size-3" aria-hidden="true" />
             </Link>
           </Button>
+
+          <AddToWatchlist symbol={symbol} variant="compact" />
         </div>
       </div>
 
