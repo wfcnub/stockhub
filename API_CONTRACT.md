@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.12.0)
+# StockHub API Contract (v1.13.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -642,6 +642,8 @@ Returns recent divergence signals across market.
 | aggressive_right_min | int | 0 | Aggressive min right bars (0-10) |
 | aggressive_right_max | int | 1 | Aggressive max right bars (0-10) |
 | min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
+| exchange | string | null | Exchange code(s), comma-separated, case-insensitive (e.g. `IDX,NASDAQ`); unknown code -> `400` (v1.13.0) |
+| asset_class | string | null | Asset class(es), comma-separated, case-insensitive (e.g. `equity,etf`); unknown value -> `400` (v1.13.0) |
 
 **Response:**
 ```json
@@ -683,6 +685,8 @@ Returns recent divergence signals across market.
   ]
 }
 ```
+
+`exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; `symbol` alone can repeat across exchanges, and prices are in `currency`.
 
 `edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
 
@@ -770,6 +774,8 @@ Returns recent triangle signals across market.
 | pivot_right_window | int | 1 | Pivot-right bars (0-10) |
 | breakout_relaxed | bool | false | If true, uses lower breakout buffer for higher breakout sensitivity |
 | min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
+| exchange | string | null | Exchange code(s), comma-separated, case-insensitive (e.g. `IDX,NASDAQ`); unknown code -> `400` (v1.13.0) |
+| asset_class | string | null | Asset class(es), comma-separated, case-insensitive (e.g. `equity,etf`); unknown value -> `400` (v1.13.0) |
 
 **Response:**
 ```json
@@ -825,6 +831,7 @@ Detection notes:
   - 2+ closes: confirmed breakout (high baseline).
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
+- `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; prices are in `currency`.
 - `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
@@ -1385,6 +1392,7 @@ Query parameters (all optional):
 | `min_traded_value` | Minimum 20-day median `close * volume` (same definition as the other screeners) |
 | `has_active_signal` | `true`: only tickers with a signal still `pending` at the default 20-bar horizon; `false`: only tickers without |
 | `signal_detector` | Count only this detector's signals (`404` if unknown) |
+| `exchange`, `asset_class` | Comma-separated, case-insensitive market filters, as on `GET /tickers`; unknown code -> `400` (v1.13.0) |
 | `exclude_stale` | Drop rows whose metrics are stale (default `false`) |
 | `sort` | `market_cap` (default), `symbol`, `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `avg_traded_value_20d`, `as_of`. Missing values always sort last |
 | `order` | `desc` (default) or `asc` |
@@ -1395,6 +1403,7 @@ Query parameters (all optional):
   "total": 1, "newest_as_of": "2026-12-09", "stale_after_days": 14,
   "results": [{
     "symbol": "TLKM", "name": "Telkom Indonesia", "sector": "Communication Services", "index_code": "JCI",
+    "exchange": "IDX", "currency": "IDR", "asset_class": "equity",
     "as_of": "2026-12-09", "stale": false,
     "pe_ratio": 12.0, "pbv": 2.0, "dividend_yield": 6.5, "roe": null, "eps": 230.0, "market_cap": 300000000000000,
     "missing": ["roe"],
@@ -1407,10 +1416,11 @@ Query parameters (all optional):
 - `as_of` is the date of the ticker's latest metrics row; values come only from that row. A field Yahoo dropped that day is `null` and listed in `missing`.
 - `stale` is true when `as_of` is missing or more than `stale_after_days` (14) days older than `newest_as_of`, the newest `as_of` in the result scope.
 - Active tickers of active indexes only.
+- `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market; `market_cap`, `last_close` and `eps` are in `currency`.
 
 ### GET /screener/fundamentals/coverage
 
-Query: `index_code` (optional). How many active tickers have each field in their latest row; the source for the per-index coverage report.
+Query: `index_code`, `exchange`, `asset_class` (all optional; same meaning as above). How many active tickers have each field in their latest row; the source for the per-index coverage report.
 
 ```json
 {
@@ -1606,6 +1616,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
 | 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
 | 1.10.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |
