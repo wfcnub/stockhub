@@ -376,6 +376,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/regime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily market regime of an index */
+        get: operations["get_market_regime_api_v1_market_regime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prices/{symbol}": {
         parameters: {
             query?: never;
@@ -2277,6 +2294,18 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** MarketRegimeResponse */
+        MarketRegimeResponse: {
+            /** History */
+            history: components["schemas"]["RegimeDayOut"][];
+            /** Index Code */
+            index_code: string;
+            latest: components["schemas"]["RegimeDayOut"] | null;
+            /** Regime Version */
+            regime_version: string;
+            /** Validated */
+            validated: boolean;
+        };
         /**
          * MigrateMacdResponse
          * @description Counters come from `DataSyncService.migrate_macd_modes`; the no-match answer has fewer.
@@ -2338,6 +2367,25 @@ export interface components {
             name: string | null;
             /** Symbol */
             symbol: string;
+        };
+        /** RegimeDayOut */
+        RegimeDayOut: {
+            /** Breadth */
+            breadth: number | null;
+            /** Close */
+            close: number;
+            /** Date */
+            date: string;
+            /** Raw State */
+            raw_state: ("crisis" | "bear" | "bull_volatile" | "bull" | "neutral") | null;
+            /** Sma200 */
+            sma200: number | null;
+            /** Sma50 Slope */
+            sma50_slope: number | null;
+            /** State */
+            state: ("crisis" | "bear" | "bull_volatile" | "bull" | "neutral") | null;
+            /** Vol Pct */
+            vol_pct: number | null;
         };
         /** RootResponse */
         RootResponse: {
@@ -4111,6 +4159,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MacroSeriesObservationsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_market_regime_api_v1_market_regime_get: {
+        parameters: {
+            query?: {
+                /** @description Index code: JCI, SP500 or NDX */
+                index_code?: string;
+                /** @description regime_version; default current */
+                version?: string | null;
+                /** @description First history date (inclusive) */
+                start?: string | null;
+                /** @description Last history date (inclusive) */
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketRegimeResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Not Found */
