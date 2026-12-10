@@ -8,6 +8,7 @@ from app.models.key_metric import KeyMetric
 from app.models.macro import MacroObservation, MacroSeries
 from app.models.price import DailyPrice, SyncStatus
 from app.models.price_revision import PriceRevision
+from app.models.regime import MarketRegime
 from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
 from app.models.sync_job import SyncJob
 from app.models.ticker import IndexTicker, Ticker, in_index
@@ -25,6 +26,7 @@ __all__ = [
     "DailyPrice",
     "SyncStatus",
     "PriceRevision",
+    "MarketRegime",
     "KeyMetric",
     "SyncJob",
     "TechnicalIndicator",

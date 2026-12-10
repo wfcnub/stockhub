@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.17.0)
+# StockHub API Contract (v1.18.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -60,6 +60,7 @@
 | `/sync/discover/{index_code}` | POST | Discover/sync index constituents only |
 | `/sync/status/{symbol}` | GET | Get per-ticker sync status |
 | `/health/data` | GET | Data-health checks: stale bars, missing sessions, zero/null OHLC, history rewrites, missed syncs |
+| `/market/regime` | GET | Daily market regime of an index (crisis, bear, bull_volatile, bull, neutral) |
 
 Non-prefixed utility endpoints:
 - `GET /health`
@@ -1588,7 +1589,7 @@ Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status`
 
 ## 17. Macro series and FX rates
 
-Read-only daily macro and cross-asset series (#143), filled by `python -m app.macro sync` (Yahoo where reliable, FRED where it is the reference). Codes: `USDIDR`, `USDSGD`, `USDHKD`, `USDMYR`, `USDJPY` (Yahoo FX, units per 1 USD), `DXY`, `GOLD` (`GC=F`), `BRENT` (`BZ=F`), `BTC`, `ETH`, `VIX`, `US10Y` (FRED `DGS10`), and the IMF monthly averages `COAL_M`, `CPO_M`, `NICKEL_M` (FRED). Gaps: no free daily source for Newcastle coal, Malaysian CPO, LME nickel or the Indonesia 10-year yield; see `backend/app/macro/series.py`.
+Read-only daily macro and cross-asset series (#143), filled by `python -m app.macro sync` (Yahoo where reliable, FRED where it is the reference). Codes: `USDIDR`, `USDSGD`, `USDHKD`, `USDMYR`, `USDJPY` (Yahoo FX, units per 1 USD), `DXY`, `GOLD` (`GC=F`), `BRENT` (`BZ=F`), `BTC`, `ETH`, `VIX`, the index levels `JKSE` (`^JKSE`), `SPX` (`^GSPC`) and `NDX100` (`^NDX`) used by the market regime (section 19), `US10Y` (FRED `DGS10`), and the IMF monthly averages `COAL_M`, `CPO_M`, `NICKEL_M` (FRED). Gaps: no free daily source for Newcastle coal, Malaysian CPO, LME nickel or the Indonesia 10-year yield; see `backend/app/macro/series.py`.
 
 ### GET /macro/series
 
@@ -1671,6 +1672,33 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 
 ---
 
+## 19. Market regime
+
+### GET /market/regime
+
+Daily market regime of one index (#144), stored by `python -m app.regime compute` from the index level macro series (`JCI` -> `JKSE`, `SP500` -> `SPX`, `NDX` -> `NDX100`). Read-only.
+
+Query: `index_code` (default `JCI`, case-insensitive; `404` if unknown or without a regime series), `version` (default the current `regime_version`; `400` if unknown), `start`, `end` (inclusive ISO dates; `400` if `start > end`).
+
+```json
+{
+  "index_code": "JCI",
+  "regime_version": "1.0.0",
+  "validated": false,
+  "latest": {"date": "2026-12-09", "state": "bull", "raw_state": "bull", "close": 7350.12,
+             "sma200": 7101.4, "sma50_slope": 41.2, "vol_pct": 38.5, "breadth": 0.56},
+  "history": [{"date": "2026-12-08", "state": "bull", "raw_state": "neutral", "...": "..."}]
+}
+```
+
+- Rules, in order, on day t with data up to t only: `crisis` (20-day realized vol percentile vs the trailing 252 days `vol_pct >= 90` and close below SMA200), `bear` (close below SMA200 and the 20-day change of SMA50 `< 0`), `bull_volatile` (close above SMA200 and `vol_pct >= 75`), `bull` (close above SMA200, SMA50 rising and `breadth >= 0.5`), else `neutral`.
+- `raw_state` is the day's rule result; `state` flips only after 3 equal raw states in a row (hysteresis). Days before SMA200 exists are left out.
+- `breadth` is the share of the index's active members closing above their own 50-day mean, `null` when fewer than 20 members have one (then `bull` uses trend and slope only). Today's members are used for all dates (survivorship bias).
+- `validated` is `false` until the quant sign-off of the version (#144); until then the regime is a display badge only and not a signal bucket key.
+- CLI: `python -m app.regime compute [--index JCI] [--version 1.0.0]` and `python -m app.regime validate [--index JCI] [--since 2015-01-01]`. The report (JSON) splits tagged days into `with_breadth` and `without_breadth` (state distribution and flips per year each; before breadth exists `bull` means trend and slope only, so the gates 5-60% per state and under 12 flips a year apply to `with_breadth` only), prints `series_max_gap_days`, and under `outcomes` lists per detector strategy and regime the 20-bar baseline excess in two halves (up to 2023-12-31, and from 2024-01-01) with episode-bootstrap intervals (whole confirmed-regime episodes are resampled, because signals on one date share the state), the episode count per cell, and the pre-registered verdict (interval excludes 0 with the same sign in both halves, at least 30 signals and 3 episodes per half, Bonferroni-corrected over the cells; otherwise `badge_only`). Exit 1 when a distribution or flip gate fails.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1722,6 +1750,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.18.0 | 2026-12-10 | Market regime (#144), additive: `GET /market/regime` (section 19); macro series gain the index levels `JKSE`, `SPX`, `NDX100`. |
 | 1.17.0 | 2026-12-10 | Added `GET /tickers/{symbol}/actions` (#192): stored dividends and splits, with a per-split `history` check of the stored price scale. Additive only. |
 | 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
 | 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |

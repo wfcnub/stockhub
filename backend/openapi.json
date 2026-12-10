@@ -3735,6 +3735,48 @@
         "title": "MacroSeriesSummary",
         "type": "object"
       },
+      "MarketRegimeResponse": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RegimeDayOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegimeDayOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "regime_version": {
+            "title": "Regime Version",
+            "type": "string"
+          },
+          "validated": {
+            "title": "Validated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "index_code",
+          "regime_version",
+          "validated",
+          "latest",
+          "history"
+        ],
+        "title": "MarketRegimeResponse",
+        "type": "object"
+      },
       "MigrateMacdResponse": {
         "description": "Counters come from `DataSyncService.migrate_macd_modes`; the no-match answer has fewer.",
         "properties": {
@@ -3937,6 +3979,110 @@
           "name"
         ],
         "title": "PriceTicker",
+        "type": "object"
+      },
+      "RegimeDayOut": {
+        "properties": {
+          "breadth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breadth"
+          },
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "raw_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "crisis",
+                  "bear",
+                  "bull_volatile",
+                  "bull",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw State"
+          },
+          "sma200": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sma200"
+          },
+          "sma50_slope": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sma50 Slope"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "crisis",
+                  "bear",
+                  "bull_volatile",
+                  "bull",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "vol_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vol Pct"
+          }
+        },
+        "required": [
+          "date",
+          "state",
+          "raw_state",
+          "close",
+          "sma200",
+          "sma50_slope",
+          "vol_pct",
+          "breadth"
+        ],
+        "title": "RegimeDayOut",
         "type": "object"
       },
       "RootResponse": {
@@ -8078,6 +8224,128 @@
         "tags": [
           "macro",
           "macro"
+        ]
+      }
+    },
+    "/api/v1/market/regime": {
+      "get": {
+        "operationId": "get_market_regime_api_v1_market_regime_get",
+        "parameters": [
+          {
+            "description": "Index code: JCI, SP500 or NDX",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "default": "JCI",
+              "description": "Index code: JCI, SP500 or NDX",
+              "title": "Index Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "regime_version; default current",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "regime_version; default current",
+              "title": "Version"
+            }
+          },
+          {
+            "description": "First history date (inclusive)",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First history date (inclusive)",
+              "title": "Start"
+            }
+          },
+          {
+            "description": "Last history date (inclusive)",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last history date (inclusive)",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketRegimeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Daily market regime of an index",
+        "tags": [
+          "market",
+          "market"
         ]
       }
     },

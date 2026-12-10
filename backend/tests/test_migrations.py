@@ -38,6 +38,7 @@ APP_TABLES = {
     "index_tickers",
     "corporate_actions",
     "price_revisions",
+    "market_regimes",
 }
 
 
