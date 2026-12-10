@@ -4,6 +4,8 @@ import {
   getDetectors,
   getDivergenceScreener,
   getIndexes,
+  getJournalSummary,
+  getJournalTrades,
   getSignalSummary,
   getSimilarSignals,
   getStats,
@@ -18,6 +20,7 @@ import {
 import type {
   ChartQueryParams,
   DivergenceConfigParams,
+  JournalTradesParams,
   SignalSummaryParams,
   SimilarSignalsParams,
   TickerSignalHistoryParams,
@@ -56,6 +59,10 @@ export const queryKeys = {
     ['ticker-signal-history', symbol, params] as const,
   signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
   similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
+  // Prefix used to invalidate the trade list and the summary after a journal write.
+  journalAll: () => ['journal'] as const,
+  journalTrades: (params: JournalTradesParams) => ['journal', 'trades', params] as const,
+  journalSummary: () => ['journal', 'summary'] as const,
 };
 
 export const statsQuery = () =>
@@ -155,4 +162,18 @@ export const similarSignalsQuery = (eventId: number, params: SimilarSignalsParam
     queryKey: queryKeys.similarSignals(eventId, params),
     queryFn: ({ signal }) => getSimilarSignals(eventId, params, { signal }),
     staleTime: SLOW_STALE_TIME,
+  });
+
+export const journalTradesQuery = (params: JournalTradesParams) =>
+  queryOptions({
+    queryKey: queryKeys.journalTrades(params),
+    queryFn: ({ signal }) => getJournalTrades(params, { signal }),
+    staleTime: MINUTE,
+  });
+
+export const journalSummaryQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.journalSummary(),
+    queryFn: ({ signal }) => getJournalSummary({ signal }),
+    staleTime: MINUTE,
   });
