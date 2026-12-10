@@ -52,6 +52,25 @@ test.describe('navigation', () => {
   });
 });
 
+test.describe('data health (#193)', () => {
+  test('the dashboard card shows the worst status, check samples and narrows by index', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/');
+    const card = page.getByRole('region', { name: 'Data health' });
+    const checks = card.getByRole('list', { name: 'Data checks' });
+    await expect(checks.getByTestId('data-health-check')).toHaveCount(4);
+    await expect(checks.getByTestId('data-health-check').first()).toContainText('Stale prices');
+    await expect(card.locator('[data-health-status="warn"]').first()).toHaveText('Warning');
+    await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveAttribute('href', '/tickers/GOTO');
+
+    await card.getByRole('combobox', { name: 'Index' }).click();
+    await page.getByRole('option', { name: 'LQ45' }).click();
+    await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveCount(0);
+    await expect(checks.getByRole('link', { name: 'SMGR' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('theme', () => {
   test('the toggle switches between dark and light', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop);

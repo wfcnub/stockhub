@@ -11,6 +11,7 @@ import {
   getSignalSummary,
   getSimilarSignals,
   getStats,
+  getDataHealth,
   getSyncProgress,
   getTicker,
   getTickerDivergences,
@@ -61,6 +62,7 @@ export const queryKeys = {
   fundamentalsScreener: (params: FundamentalsScreenerParams) => ['screener-fundamentals', params] as const,
   fundamentalsCoverage: (indexCode: string | null) => ['screener-fundamentals-coverage', indexCode] as const,
   syncProgress: (syncId?: string) => ['sync-progress', syncId ?? 'active'] as const,
+  dataHealth: (index: string | null) => ['data-health', index ?? 'all'] as const,
   detectors: () => ['detectors'] as const,
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
     ['ticker-signal-history', symbol, params] as const,
@@ -156,6 +158,15 @@ export const fundamentalsCoverageQuery = (indexCode: string | null) =>
   });
 
 /** Progress is live data: never treat it as fresh. */
+/** Data checks are computed on request; a minute is fresh enough, and a sync invalidates nothing here. */
+export const dataHealthQuery = (index: string | null) =>
+  queryOptions({
+    queryKey: queryKeys.dataHealth(index),
+    queryFn: ({ signal }) => getDataHealth(index, { signal }),
+    staleTime: MINUTE,
+    retry: false,
+  });
+
 export const syncProgressQuery = (syncId?: string) =>
   queryOptions({
     queryKey: queryKeys.syncProgress(syncId),

@@ -1,0 +1,69 @@
+/**
+ * Copy and helpers for the dashboard data-health card (#193, `GET /health/data`).
+ *
+ * The backend computes four post-sync checks; each has a count of affected tickers (or rows), a
+ * warn/fail threshold, and up to 10 sample tickers. The card shows the worst status first.
+ */
+import type { DataHealthCheck, DataHealthStatus } from '@/types';
+
+export interface DataHealthCheckCopy {
+  label: string;
+  /** What a non-zero count means, in plain words. */
+  description: string;
+}
+
+export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
+  stale_bars: {
+    label: 'Stale prices',
+    description: 'Tickers with no new daily bar although the market traded.',
+  },
+  missing_sessions: {
+    label: 'Missing sessions',
+    description: 'Trading days absent from a ticker’s history, compared with the trading calendar.',
+  },
+  zero_null_ohlc: {
+    label: 'Zero or empty prices',
+    description: 'Bars with a zero or missing open, high, low or close.',
+  },
+  history_rewrites: {
+    label: 'History rewrites',
+    description: 'Stored closes the data provider changed after the fact by more than the allowed share.',
+  },
+};
+
+/** Copy for a check, falling back to its id for checks this UI does not know yet. */
+export function dataHealthCheckCopy(id: string): DataHealthCheckCopy {
+  return DATA_HEALTH_CHECK_COPY[id] ?? { label: id.replace(/_/g, ' '), description: '' };
+}
+
+export const DATA_HEALTH_STATUS_LABEL: Record<DataHealthStatus, string> = {
+  ok: 'Healthy',
+  warn: 'Warning',
+  fail: 'Failing',
+};
+
+export const DATA_HEALTH_STATUS_CLASSES: Record<DataHealthStatus, string> = {
+  ok: 'border-positive/40 bg-positive/10 text-positive',
+  warn: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+  fail: 'border-destructive/40 bg-destructive/10 text-destructive',
+};
+
+const STATUS_RANK: Record<DataHealthStatus, number> = { fail: 0, warn: 1, ok: 2 };
+
+/** Failing checks first, then warnings, then healthy ones; the backend's order breaks ties. */
+export function sortDataHealthChecks(checks: readonly DataHealthCheck[]): DataHealthCheck[] {
+  return checks
+    .map((check, index) => ({ check, index }))
+    .sort((a, b) => (STATUS_RANK[a.check.status] ?? 3) - (STATUS_RANK[b.check.status] ?? 3) || a.index - b.index)
+    .map(({ check }) => check);
+}
+
+/** How many affected tickers the sample leaves out ("+3 more"); 0 when the sample covers the count. */
+export function hiddenSampleCount(check: Pick<DataHealthCheck, 'count' | 'sample_tickers'>): number {
+  return Math.max(0, check.count - check.sample_tickers.length);
+}
+
+/** "warn at 1, fail at 20" for the threshold line. */
+export function describeThreshold(threshold: DataHealthCheck['threshold']): string {
+  return `warn at ${threshold.warn}, fail at ${threshold.fail}`;
+}
