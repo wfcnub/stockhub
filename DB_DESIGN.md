@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.5.0)
+# StockHub Database Design (v1.6.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -334,6 +334,32 @@ One ticker on one watchlist.
 
 `uq_watchlist_items_watchlist_ticker UNIQUE (watchlist_id, ticker_id)` also serves lookups by watchlist.
 
+### 13. journal_trades
+Manually logged real trades (#191). No broker link. `symbol` is stored on the row so a trade survives a ticker or index hard delete; `ticker_id` and `signal_event_id` are then set to NULL.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| symbol | VARCHAR(20) | NOT NULL |
+| ticker_id | INTEGER | NULL, FK `tickers.id` ON DELETE SET NULL, indexed |
+| side | VARCHAR(8) | NOT NULL, `long` or `short` |
+| entry_date | DATE | NOT NULL |
+| entry_price | DOUBLE PRECISION | NOT NULL, > 0 |
+| quantity | DOUBLE PRECISION | NOT NULL, > 0 (shares) |
+| entry_fees | DOUBLE PRECISION | NOT NULL, DEFAULT 0, >= 0 |
+| exit_date | DATE | NULL, set together with `exit_price`, >= `entry_date` |
+| exit_price | DOUBLE PRECISION | NULL, > 0 |
+| exit_fees | DOUBLE PRECISION | NOT NULL, DEFAULT 0, >= 0 |
+| stop_price | DOUBLE PRECISION | NULL, > 0 |
+| target_price | DOUBLE PRECISION | NULL, > 0 |
+| signal_event_id | BIGINT | NULL, FK `signal_events.id` ON DELETE SET NULL, indexed |
+| thesis | VARCHAR(2000) | NULL |
+| exit_note | VARCHAR(2000) | NULL |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| updated_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+P&L, R-multiple and the signal comparison are computed on read, not stored.
+
 ---
 
 ## Migrations
@@ -569,6 +595,39 @@ CREATE TABLE watchlist_items (
     CONSTRAINT fk_watchlist_items_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_watchlist_items_ticker_id ON watchlist_items (ticker_id);
+
+CREATE TABLE journal_trades (
+    id BIGSERIAL NOT NULL,
+    symbol VARCHAR(20) NOT NULL,
+    ticker_id INTEGER,
+    side VARCHAR(8) NOT NULL,
+    entry_date DATE NOT NULL,
+    entry_price DOUBLE PRECISION NOT NULL,
+    quantity DOUBLE PRECISION NOT NULL,
+    entry_fees DOUBLE PRECISION DEFAULT 0 NOT NULL,
+    exit_date DATE,
+    exit_price DOUBLE PRECISION,
+    exit_fees DOUBLE PRECISION DEFAULT 0 NOT NULL,
+    stop_price DOUBLE PRECISION,
+    target_price DOUBLE PRECISION,
+    signal_event_id BIGINT,
+    thesis VARCHAR(2000),
+    exit_note VARCHAR(2000),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_journal_trades PRIMARY KEY (id),
+    CONSTRAINT ck_journal_trades_side_valid CHECK (side IN ('long', 'short')),
+    CONSTRAINT ck_journal_trades_entry_positive CHECK (entry_price > 0 AND quantity > 0),
+    CONSTRAINT ck_journal_trades_fees_non_negative CHECK (entry_fees >= 0 AND exit_fees >= 0),
+    CONSTRAINT ck_journal_trades_exit_complete CHECK ((exit_date IS NULL) = (exit_price IS NULL)),
+    CONSTRAINT ck_journal_trades_exit_price_positive CHECK (exit_price IS NULL OR exit_price > 0),
+    CONSTRAINT ck_journal_trades_exit_after_entry CHECK (exit_date IS NULL OR exit_date >= entry_date),
+    CONSTRAINT ck_journal_trades_levels_positive CHECK ((stop_price IS NULL OR stop_price > 0) AND (target_price IS NULL OR target_price > 0)),
+    CONSTRAINT fk_journal_trades_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE SET NULL,
+    CONSTRAINT fk_journal_trades_signal_event_id_signal_events FOREIGN KEY(signal_event_id) REFERENCES signal_events (id) ON DELETE SET NULL
+);
+CREATE INDEX ix_journal_trades_ticker_id ON journal_trades (ticker_id);
+CREATE INDEX ix_journal_trades_signal_event_id ON journal_trades (signal_event_id);
 ```
 
 ---
@@ -577,6 +636,7 @@ CREATE INDEX ix_watchlist_items_ticker_id ON watchlist_items (ticker_id);
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.6.0 | 2026-12-10 | Revision `0005`: added `journal_trades` (#191). Expand-only. |
 | 1.5.0 | 2026-12-10 | Revision `0004`: added `watchlists` and `watchlist_items` tables (#190). Expand-only. |
 | 1.4.0 | 2026-12-09 | Revision `0003`: added `signal_events`, `signal_outcomes`, and `signal_bucket_stats` tables for persisted historical signal detection, outcome grading, and market-wide bucket statistics (#132). |
 | 1.3.1 | 2026-12-07 | No schema change. `key_metrics` and `tickers.name`/`sector`/`industry` are now filled by the sync worker (see the `key_metrics` section). `sync_status.status = 'error'` with `error_message` `NoPriceDataError: ...` marks a ticker the source has no data for on a first or full sync. |
