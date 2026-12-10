@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DivergencePoint(BaseModel):
@@ -33,6 +33,9 @@ class DivergenceEvent(BaseModel):
 class DivergenceScreenerEvent(DivergenceEvent):
     symbol: str
     name: str | None
+    exchange: str = Field("IDX", description="Listing exchange code")
+    currency: str = Field("IDR", description="Quote currency of the prices")
+    asset_class: str = Field("equity")
     avg_traded_value_20d: float | None = None
     edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
 
@@ -83,6 +86,9 @@ class TriangleEvent(BaseModel):
 class TriangleScreenerEvent(TriangleEvent):
     symbol: str
     name: str | None
+    exchange: str = Field("IDX", description="Listing exchange code")
+    currency: str = Field("IDR", description="Quote currency of the prices")
+    asset_class: str = Field("equity")
     avg_traded_value_20d: float | None = None
     edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
 

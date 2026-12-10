@@ -124,6 +124,15 @@ export function formatMoneyCompact(value: Maybe, currency?: string | null): stri
   return `${currencyPrefix(currency)} ${formatCompact(value)}`;
 }
 
+/**
+ * A shortened amount for a table that mixes markets: rupiah (and rows with no currency) stay bare,
+ * as the column header already says rupiah, while other currencies get their sign: US$ 3,40 T.
+ */
+export function formatAmountCompact(value: Maybe, currency?: string | null): string {
+  const code = (currency || DEFAULT_CURRENCY).toUpperCase();
+  return code === DEFAULT_CURRENCY ? formatCompact(value) : formatMoneyCompact(value, code);
+}
+
 /** An amount in rupiah, shortened: Rp 1.120,00 T. */
 export function formatRupiahCompact(value: Maybe): string {
   return formatMoneyCompact(value, DEFAULT_CURRENCY);

@@ -26,6 +26,7 @@ from app.routers import (
     triangles,
     watchlists,
 )
+from app.routers import health as data_health
 from app.schemas.common import HealthResponse, RootResponse
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,7 @@ app.include_router(fundamentals.router, prefix="/api/v1", tags=["fundamentals"])
 app.include_router(journal.router, prefix="/api/v1", tags=["journal"])
 app.include_router(macro.router, prefix="/api/v1", tags=["macro"])
 app.include_router(fx.router, prefix="/api/v1", tags=["fx"])
+app.include_router(data_health.router, prefix="/api/v1", tags=["health"])
 
 
 @app.get("/", response_model=RootResponse)

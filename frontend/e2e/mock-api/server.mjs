@@ -216,6 +216,9 @@ const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   grade: i % 4 === 0 ? 'oversold' : 'neutral',
   signal_timestamp: at(last - (i % 6)).t,
   avg_traded_value_20d: (TICKERS.length - i) * 500_000_000,
+  exchange: tk.exchange,
+  currency: tk.currency,
+  asset_class: tk.asset_class,
 }));
 const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   ...triangle(
@@ -230,7 +233,52 @@ const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   name: tk.name,
   avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
   edge_status: 'unproven',
+  exchange: tk.exchange,
+  currency: tk.currency,
+  asset_class: tk.asset_class,
 }));
+
+// Screener rows outside IDX (#148). Like FOREIGN_TICKERS they appear only when ?exchange= asks for
+// their market, so the default IDX screeners and their counts stay as they are.
+const [AAPL] = FOREIGN_TICKERS;
+const foreignMarket = { exchange: AAPL.exchange, currency: AAPL.currency, asset_class: AAPL.asset_class };
+const foreignScreenerDiv = [
+  {
+    ...divergenceEvents[0],
+    edge_status: 'unproven',
+    symbol: AAPL.symbol,
+    name: AAPL.name,
+    grade: 'neutral',
+    p1: { ...divergenceEvents[0].p1, low: 182.4 },
+    p2: { ...divergenceEvents[0].p2, low: 179.85 },
+    signal_timestamp: at(last - 1).t,
+    avg_traded_value_20d: 12_400_000_000,
+    ...foreignMarket,
+  },
+];
+
+/**
+ * GET /screener/* market filters (#148): comma-separated, case-insensitive, `400` on an unknown value,
+ * like GET /tickers. `foreign` rows join only when an exchange filter names their market.
+ */
+const KNOWN_EXCHANGES = ['IDX', 'NYSE', 'NASDAQ', 'NYSEARCA', 'BATS', 'AMEX', 'US', 'SGX', 'KLSE', 'HKEX', 'TSE'];
+const KNOWN_ASSET_CLASSES = ['equity', 'etf', 'index', 'fx', 'crypto', 'rate', 'commodity'];
+function filterByMarket(items, q, foreign = []) {
+  const csv = (name) =>
+    (q.get(name) || '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const exchanges = csv('exchange').map((x) => x.toUpperCase());
+  const assetClasses = csv('asset_class').map((x) => x.toLowerCase());
+  const badExchange = exchanges.find((x) => !KNOWN_EXCHANGES.includes(x));
+  if (badExchange) return { error: `Unknown exchange: ${badExchange}`, results: [] };
+  const badClass = assetClasses.find((x) => !KNOWN_ASSET_CLASSES.includes(x));
+  if (badClass) return { error: `Unknown asset_class: ${badClass}`, results: [] };
+  let results = exchanges.length ? [...items, ...foreign].filter((x) => exchanges.includes(x.exchange)) : items;
+  if (assetClasses.length) results = results.filter((x) => assetClasses.includes(x.asset_class));
+  return { error: null, results };
+}
 
 const stats = {
   total_tickers: 845,
@@ -913,8 +961,33 @@ const fundamentalsRows = TICKERS.filter((tk) => FUNDAMENTALS_FIXTURE[tk.symbol])
     last_close: Math.round(SERIES[last].price.close * (1 + i / 10)),
     avg_traded_value_20d: Math.max(1, TICKERS.length - TICKERS.indexOf(tk)) * 500_000_000,
     active_signals: 0,
+    exchange: tk.exchange,
+    currency: tk.currency,
+    asset_class: tk.asset_class,
   };
 });
+const foreignFundamentalsRows = [
+  {
+    symbol: AAPL.symbol,
+    name: AAPL.name,
+    sector: AAPL.sector,
+    index_code: null,
+    as_of: '2026-12-05',
+    stale: false,
+    pe_ratio: 31.2,
+    pbv: 48.6,
+    dividend_yield: 0.44,
+    roe: 151.3,
+    eps: 6.08,
+    market_cap: 3.4e12,
+    missing: [],
+    last_date: at(last).date,
+    last_close: 189.5,
+    avg_traded_value_20d: 12_400_000_000,
+    active_signals: 1,
+    ...foreignMarket,
+  },
+];
 
 function fundamentalsScreener(q) {
   const num = (key) => (q.get(key) === null || q.get(key) === '' ? null : Number(q.get(key)));
@@ -935,7 +1008,9 @@ function fundamentalsScreener(q) {
   if (limit < 1 || limit > 500 || offset < 0) return [422, { detail: 'limit must be 1-500 and offset >= 0' }];
   const detector = q.get('signal_detector');
   const signals = activeSignalsBySymbol(detector);
-  let rows = fundamentalsRows.map((row) => ({ ...row, active_signals: signals.get(row.symbol) || 0 }));
+  const market = filterByMarket(fundamentalsRows, q, foreignFundamentalsRows);
+  if (market.error) return [400, { detail: market.error }];
+  let rows = market.results.map((row) => ({ ...row, active_signals: signals.get(row.symbol) || row.active_signals }));
   if (q.get('index_code')) rows = rows.filter((row) => row.index_code === q.get('index_code').toUpperCase());
   if (q.get('sector')) rows = rows.filter((row) => row.sector.toLowerCase() === q.get('sector').toLowerCase());
   for (const [key, field] of ranges) {
@@ -975,8 +1050,12 @@ function fundamentalsScreener(q) {
 
 function fundamentalsCoverage(q) {
   const indexCode = q.get('index_code') ? q.get('index_code').toUpperCase() : null;
-  const active = TICKERS.filter((tk) => !indexCode || tk.index === indexCode);
-  const rows = fundamentalsRows.filter((row) => !indexCode || row.index_code === indexCode);
+  const tickers = filterByMarket(TICKERS, q, FOREIGN_TICKERS);
+  if (tickers.error) return [400, { detail: tickers.error }];
+  const active = tickers.results.filter((tk) => !indexCode || tk.index === indexCode);
+  const rows = filterByMarket(fundamentalsRows, q, foreignFundamentalsRows).results.filter(
+    (row) => !indexCode || row.index_code === indexCode,
+  );
   const dates = rows.map((row) => row.as_of).sort();
   return {
     index_code: indexCode,
@@ -1569,7 +1648,9 @@ function handle(url) {
   if (p === '/screener/divergences') {
     const err = validateDivergenceParams(q);
     if (err) return [400, { detail: err }];
-    const filtered = filterByMinTradedValue(screenerDiv, q);
+    const market = filterByMarket(screenerDiv, q, foreignScreenerDiv);
+    if (market.error) return [400, { detail: market.error }];
+    const filtered = filterByMinTradedValue(market.results, q);
     if (filtered.error) return [422, { detail: filtered.error }];
     const minVal = q.get('min_traded_value');
     return {
@@ -1582,7 +1663,9 @@ function handle(url) {
   if (p === '/screener/fundamentals') return fundamentalsScreener(q);
   if (p === '/screener/fundamentals/coverage') return fundamentalsCoverage(q);
   if (p === '/screener/triangles') {
-    const filtered = filterByMinTradedValue(screenerTri, q);
+    const market = filterByMarket(screenerTri, q);
+    if (market.error) return [400, { detail: market.error }];
+    const filtered = filterByMinTradedValue(market.results, q);
     if (filtered.error) return [422, { detail: filtered.error }];
     const minVal = q.get('min_traded_value');
     return {

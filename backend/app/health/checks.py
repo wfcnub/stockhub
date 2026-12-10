@@ -1,0 +1,355 @@
+"""Post-sync data-health checks (#193, contract on the issue; ``sync_missed`` from #226).
+
+All checks are read-only and computed on request over the active tickers of one index (or of
+every active index):
+
+- ``stale_bars``: tickers whose newest bar is older than the newest bar of their market (other
+  listings of the same market traded and were synced, this one was not).
+- ``missing_sessions``: tickers with a gap inside their own bar range, against the market's
+  trading calendar of the lookback window.
+- ``zero_null_ohlc``: bars in the lookback window with a null or non-positive open, high, low
+  or close, or a high below the low.
+- ``history_rewrites``: stored closes the source later changed by more than
+  ``DATA_HEALTH_REWRITE_PCT`` (logged by the sync in ``price_revisions``).
+- ``sync_missed``: active indexes whose latest successful sync is older than a trading day's
+  bar cutoff, once ``DATA_HEALTH_SYNC_GRACE_MINUTES`` have passed after it. ``count`` is the
+  most trading days missed by one index; the samples are index codes.
+
+There is no holiday table. The trading calendar for the first two checks is derived from the
+bars themselves: a day is a session of a market when at least half of its listings in scope
+have a bar that day, so an exchange holiday (nobody has a bar) is never a gap. ``sync_missed``
+cannot see a holiday in the data, so it skips weekends and the dates in ``MARKET_HOLIDAYS``.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.markets import market_code
+from app.models import (
+    DailyPrice,
+    Index,
+    IndexTicker,
+    PriceRevision,
+    SyncJob,
+    Ticker,
+    in_index,
+)
+from app.sync.market_time import market_cutoff, zone
+
+STATUSES = ("ok", "warn", "fail")
+CHECK_IDS = ("stale_bars", "missing_sessions", "zero_null_ohlc", "history_rewrites", "sync_missed")
+THRESHOLDS: dict[str, dict[str, int]] = {
+    "stale_bars": {"warn": 1, "fail": 20},
+    "missing_sessions": {"warn": 1, "fail": 10},
+    "zero_null_ohlc": {"warn": 1, "fail": 5},
+    "history_rewrites": {"warn": 1, "fail": 10},
+    # In trading days missed by one index (#226: warn after one, fail after two).
+    "sync_missed": {"warn": 1, "fail": 2},
+}
+MAX_SAMPLES = 10
+# A day is a session of a market when at least this share of its listings has a bar.
+SESSION_SHARE = 0.5
+# sync_missed looks back at most this many trading days.
+MAX_MISSED_DAYS = 10
+FINISHED_JOB_STATUSES = ("completed", "failed", "cancelled")
+
+
+@dataclass(frozen=True)
+class _Listing:
+    id: int
+    symbol: str
+    market: str
+
+
+def _status(check_id: str, count: int) -> str:
+    threshold = THRESHOLDS[check_id]
+    if count >= threshold["fail"]:
+        return "fail"
+    if count >= threshold["warn"]:
+        return "warn"
+    return "ok"
+
+
+def _check(check_id: str, count: int, samples: Sequence[str], detail: str | None) -> dict:
+    return {
+        "id": check_id,
+        "status": _status(check_id, count),
+        "count": count,
+        "threshold": dict(THRESHOLDS[check_id]),
+        "sample_tickers": list(samples[:MAX_SAMPLES]),
+        "detail": detail,
+    }
+
+
+def worst(statuses: Iterable[str]) -> str:
+    return max(statuses, key=STATUSES.index, default="ok")
+
+
+def _listings(db: Session, index: Index | None) -> list[_Listing]:
+    stmt = select(Ticker.id, Ticker.symbol, Ticker.exchange, Ticker.asset_class).where(
+        Ticker.is_active.is_(True)
+    )
+    if index is not None:
+        stmt = stmt.where(in_index(index.id))
+    else:
+        members = (
+            select(IndexTicker.ticker_id)
+            .join(Index, Index.id == IndexTicker.index_id)
+            .where(Index.is_active.is_(True), IndexTicker.is_active.is_(True))
+        )
+        stmt = stmt.where(Ticker.id.in_(members))
+    rows = db.execute(stmt.order_by(Ticker.symbol)).all()
+    return [_Listing(int(i), str(s), market_code(e, a)) for i, s, e, a in rows]
+
+
+def _sessions(listings: Sequence[_Listing], bars: dict[int, set[date]]) -> dict[str, set[date]]:
+    """Per market: the days on which at least SESSION_SHARE of its listings with bars traded."""
+    by_market: dict[str, list[int]] = defaultdict(list)
+    for listing in listings:
+        if bars.get(listing.id):
+            by_market[listing.market].append(listing.id)
+    out: dict[str, set[date]] = {}
+    for market, ids in by_market.items():
+        per_day: dict[date, int] = defaultdict(int)
+        for tid in ids:
+            for d in bars[tid]:
+                per_day[d] += 1
+        need = max(1, int(len(ids) * SESSION_SHARE + 0.999999))
+        out[market] = {d for d, n in per_day.items() if n >= need}
+    return out
+
+
+def _stale_bars(db: Session, listings: Sequence[_Listing]) -> dict:
+    ids = [x.id for x in listings]
+    last = dict(
+        db.execute(
+            select(DailyPrice.ticker_id, func.max(DailyPrice.date))
+            .where(DailyPrice.ticker_id.in_(ids))
+            .group_by(DailyPrice.ticker_id)
+        ).all()
+    )
+    newest: dict[str, date] = {}
+    for x in listings:
+        d = last.get(x.id)
+        if d is not None and (x.market not in newest or d > newest[x.market]):
+            newest[x.market] = d
+    stale = [
+        x
+        for x in listings
+        if x.market in newest and (last.get(x.id) is None or last[x.id] < newest[x.market])
+    ]
+    # Oldest first: those are the ones most worth a look.
+    stale.sort(key=lambda x: (last.get(x.id) or date.min, x.symbol))
+    detail = None
+    if stale:
+        markets = ", ".join(f"{m} {d.isoformat()}" for m, d in sorted(newest.items()))
+        detail = f"{len(stale)} tickers behind their market's newest bar ({markets})."
+    return _check("stale_bars", len(stale), [x.symbol for x in stale], detail)
+
+
+def _window_bars(
+    db: Session, listings: Sequence[_Listing], start: date
+) -> tuple[dict[int, set[date]], dict[int, int]]:
+    """Bar dates per ticker since ``start``, and per ticker the count of malformed bars."""
+    ids = [x.id for x in listings]
+    bars: dict[int, set[date]] = defaultdict(set)
+    bad: dict[int, int] = defaultdict(int)
+    rows = db.execute(
+        select(
+            DailyPrice.ticker_id,
+            DailyPrice.date,
+            DailyPrice.open,
+            DailyPrice.high,
+            DailyPrice.low,
+            DailyPrice.close,
+        ).where(DailyPrice.ticker_id.in_(ids), DailyPrice.date >= start)
+    ).all()
+    for tid, d, o, h, lo, c in rows:
+        bars[tid].add(d)
+        values = (o, h, lo, c)
+        if any(v is None or v <= 0 for v in values) or (
+            h is not None and lo is not None and h < lo
+        ):
+            bad[tid] += 1
+    return bars, bad
+
+
+def _missing_sessions(
+    listings: Sequence[_Listing], bars: dict[int, set[date]], sessions: dict[str, set[date]]
+) -> dict:
+    gaps: list[tuple[int, _Listing]] = []
+    for x in listings:
+        own = bars.get(x.id)
+        if not own:
+            continue
+        first, last = min(own), max(own)
+        missing = [d for d in sessions.get(x.market, ()) if first <= d <= last and d not in own]
+        if missing:
+            gaps.append((len(missing), x))
+    gaps.sort(key=lambda g: (-g[0], g[1].symbol))
+    detail = None
+    if gaps:
+        total = sum(n for n, _ in gaps)
+        detail = (
+            f"{total} missing sessions over {len(gaps)} tickers in the last "
+            f"{settings.DATA_HEALTH_LOOKBACK_DAYS} days."
+        )
+    return _check("missing_sessions", len(gaps), [x.symbol for _, x in gaps], detail)
+
+
+def _zero_null_ohlc(listings: Sequence[_Listing], bad: dict[int, int]) -> dict:
+    hits = sorted(((bad[x.id], x) for x in listings if bad.get(x.id)), key=lambda h: -h[0])
+    detail = None
+    if hits:
+        detail = (
+            f"{sum(n for n, _ in hits)} bars with a null or non-positive price, or high < low, "
+            f"in the last {settings.DATA_HEALTH_LOOKBACK_DAYS} days."
+        )
+    return _check("zero_null_ohlc", len(hits), [x.symbol for _, x in hits], detail)
+
+
+def _history_rewrites(db: Session, listings: Sequence[_Listing], since: datetime) -> dict:
+    by_id = {x.id: x for x in listings}
+    pct = settings.DATA_HEALTH_REWRITE_PCT
+    change = func.abs(PriceRevision.new_close - PriceRevision.old_close) / func.abs(
+        PriceRevision.old_close
+    )
+    rows = db.execute(
+        select(PriceRevision.ticker_id, func.count(), func.max(change))
+        .where(
+            PriceRevision.ticker_id.in_(list(by_id)),
+            PriceRevision.detected_at >= since,
+            PriceRevision.old_close != 0,
+            change * 100 > pct,
+        )
+        .group_by(PriceRevision.ticker_id)
+    ).all()
+    hits = sorted(rows, key=lambda r: (-float(r[2]), by_id[r[0]].symbol))
+    detail = None
+    if hits:
+        detail = (
+            f"{sum(int(r[1]) for r in hits)} stored closes changed by more than {pct:g}% in the "
+            f"last {settings.DATA_HEALTH_LOOKBACK_DAYS} days (largest "
+            f"{max(float(r[2]) for r in hits) * 100:.1f}%)."
+        )
+    return _check("history_rewrites", len(hits), [by_id[r[0]].symbol for r in hits], detail)
+
+
+def _cutoff_at(day: date, cutoff: time | None, tz: str) -> datetime:
+    """When the bar of local ``day`` became final: the market cutoff, or the end of the day."""
+    if cutoff is None:
+        return datetime.combine(day + timedelta(days=1), time(0), zone(tz))
+    return datetime.combine(day, cutoff, zone(tz))
+
+
+def missed_trading_days(index: Index, last_ok: datetime | None, now: datetime) -> int | None:
+    """Trading days whose bar cutoff (+ grace) has passed with no successful sync after it.
+
+    ``None`` when the index never synced. Capped at ``MAX_MISSED_DAYS``.
+    """
+    if last_ok is None:
+        return None
+    tz = index.timezone or "Asia/Jakarta"
+    cutoff = market_cutoff(index.exchange, index.asset_class)
+    round_the_clock = cutoff is None
+    market = market_code(index.exchange, index.asset_class)
+    holidays = set(settings.MARKET_HOLIDAYS.get(market, ()))
+    grace = timedelta(minutes=settings.DATA_HEALTH_SYNC_GRACE_MINUTES)
+    day = now.astimezone(zone(tz)).date()
+    missed = 0
+    for _ in range(MAX_MISSED_DAYS * 3 + 14):
+        if round_the_clock or (day.weekday() < 5 and day not in holidays):
+            final_at = _cutoff_at(day, cutoff, tz)
+            if final_at + grace <= now:
+                if last_ok >= final_at:
+                    break
+                missed += 1
+                if missed >= MAX_MISSED_DAYS:
+                    break
+        day -= timedelta(days=1)
+    return missed
+
+
+def _sync_missed(db: Session, indexes: Sequence[Index], now: datetime) -> dict:
+    last_ok = dict(
+        db.execute(
+            select(SyncJob.index_id, func.max(SyncJob.completed_at))
+            .where(SyncJob.status == "completed", SyncJob.index_id.in_([i.id for i in indexes]))
+            .group_by(SyncJob.index_id)
+        ).all()
+    )
+    worst_days = 0
+    late: list[tuple[int, str, str]] = []
+    for index in indexes:
+        last = last_ok.get(index.id)
+        missed = missed_trading_days(index, last, now)
+        if missed is None:
+            late.append((0, index.code, f"{index.code} never synced"))
+            worst_days = max(worst_days, THRESHOLDS["sync_missed"]["warn"])
+        elif missed:
+            last_text = last.isoformat() if last else "never"
+            late.append((missed, index.code, f"{index.code} {missed} (last {last_text})"))
+            worst_days = max(worst_days, missed)
+    late.sort(key=lambda x: (-x[0], x[1]))
+    detail = None
+    if late:
+        detail = "Trading days missed: " + "; ".join(x[2] for x in late) + "."
+    return _check("sync_missed", worst_days, [x[1] for x in late], detail)
+
+
+def last_run_at(db: Session, index: Index | None) -> datetime | None:
+    stmt = select(func.max(SyncJob.completed_at)).where(SyncJob.status.in_(FINISHED_JOB_STATUSES))
+    if index is not None:
+        stmt = stmt.where(SyncJob.index_id == index.id)
+    return db.scalar(stmt)
+
+
+def run_data_checks(db: Session, index: Index | None = None, now: datetime | None = None) -> dict:
+    """The ``GET /health/data`` body for one index, or every active index when ``None``."""
+    now = now or datetime.now(timezone.utc)
+    if index is not None:
+        indexes = [index]
+    else:
+        indexes = list(
+            db.scalars(select(Index).where(Index.is_active.is_(True)).order_by(Index.code))
+        )
+    listings = _listings(db, index) if indexes else []
+    start = now.date() - timedelta(days=settings.DATA_HEALTH_LOOKBACK_DAYS)
+    if listings:
+        bars, bad = _window_bars(db, listings, start)
+        checks = [
+            _stale_bars(db, listings),
+            _missing_sessions(listings, bars, _sessions(listings, bars)),
+            _zero_null_ohlc(listings, bad),
+            _history_rewrites(
+                db, listings, now - timedelta(days=settings.DATA_HEALTH_LOOKBACK_DAYS)
+            ),
+        ]
+    else:
+        checks = [_check(c, 0, [], None) for c in CHECK_IDS if c != "sync_missed"]
+    checks.append(_sync_missed(db, indexes, now))
+    return {
+        "generated_at": now,
+        "last_run_at": last_run_at(db, index),
+        "index": index.code if index is not None else None,
+        "status": worst(c["status"] for c in checks),
+        "checks": checks,
+    }
+
+
+def prune_revisions(db: Session, now: datetime | None = None) -> int:
+    """Delete ``price_revisions`` older than ``DATA_HEALTH_RETENTION_DAYS``; returns the count."""
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=settings.DATA_HEALTH_RETENTION_DAYS)
+    result: Any = db.execute(delete(PriceRevision).where(PriceRevision.detected_at < cutoff))
+    db.commit()
+    return int(result.rowcount or 0)

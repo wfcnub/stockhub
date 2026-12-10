@@ -31,6 +31,9 @@ function row(overrides: Partial<FundamentalsRow>): FundamentalsRow {
     name: 'Bank Central Asia Tbk',
     sector: 'Financial Services',
     index_code: 'LQ45',
+    exchange: 'IDX',
+    currency: 'IDR',
+    asset_class: 'equity',
     as_of: '2026-12-05',
     stale: false,
     pe_ratio: 22.4,
@@ -166,9 +169,29 @@ describe('FundamentalsScreener', () => {
       },
       expect.anything(),
     );
-    expect(api.getFundamentalsCoverage).toHaveBeenCalledWith('LQ45', expect.anything());
+    expect(api.getFundamentalsCoverage).toHaveBeenCalledWith({ index_code: 'LQ45' }, expect.anything());
     expect(screen.getByLabelText('P/E minimum')).toHaveValue('5');
     expect(screen.getByLabelText('P/E maximum')).toHaveValue('15');
+  });
+
+  it('sends the market filters (#148) to the screener and coverage, and keeps them when the form applies', async () => {
+    const user = userEvent.setup();
+    renderTab('mode=fundamentals&exchange=NASDAQ&asset_class=equity');
+    await screen.findAllByTestId('fundamentals-row');
+    expect(api.getFundamentalsScreener).toHaveBeenCalledWith(
+      expect.objectContaining({ exchange: 'NASDAQ', asset_class: 'equity' }),
+      expect.anything(),
+    );
+    expect(api.getFundamentalsCoverage).toHaveBeenCalledWith(
+      { exchange: 'NASDAQ', asset_class: 'equity' },
+      expect.anything(),
+    );
+
+    await user.type(screen.getByLabelText('Sector'), 'Technology');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(nav.replace.mock.calls.at(-1)?.[0]).toBe(
+      '/screener?mode=fundamentals&sector=Technology&exchange=NASDAQ&asset_class=equity',
+    );
   });
 
   it('applies the form to the URL on submit and resets to the first page', async () => {

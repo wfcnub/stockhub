@@ -5,11 +5,22 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from app.models import DailyPrice, Ticker, in_index
 from app.services._coerce import as_int
 from app.services.liquidity import fetch_ticker_median_traded_values
+
+# Ticker columns a market screener reads; the market fields go on each row (#148).
+_SCREENER_TICKER_COLUMNS = (
+    Ticker.id,
+    Ticker.symbol,
+    Ticker.name,
+    Ticker.exchange,
+    Ticker.currency,
+    Ticker.asset_class,
+)
 
 DEFAULT_LOOKBACK_BARS = 60
 DEFAULT_PIVOT_LEFT_WINDOW = 3
@@ -875,11 +886,12 @@ class TriangleDetectorService:
         days: int = 7,
         index_id: Optional[int] = None,
         min_traded_value: Optional[float] = None,
+        ticker_filters: Sequence[ColumnElement[bool]] = (),
     ) -> List[Dict[str, object]]:
         cutoff_timestamp = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp())
 
-        tickers_query = self.db.query(Ticker.id, Ticker.symbol, Ticker.name).filter(
-            Ticker.is_active
+        tickers_query = self.db.query(*_SCREENER_TICKER_COLUMNS).filter(
+            Ticker.is_active, *ticker_filters
         )
         if index_id is not None:
             tickers_query = tickers_query.filter(in_index(index_id))
@@ -903,6 +915,9 @@ class TriangleDetectorService:
                     {
                         "symbol": ticker.symbol,
                         "name": ticker.name,
+                        "exchange": ticker.exchange,
+                        "currency": ticker.currency,
+                        "asset_class": ticker.asset_class,
                         **event,
                     }
                 )
