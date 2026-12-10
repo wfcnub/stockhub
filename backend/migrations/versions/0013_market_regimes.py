@@ -4,11 +4,9 @@ A new ``market_regimes`` table written by ``python -m app.regime compute``. No e
 is touched.
 
 Revision ID: 0013
-Revises: 0010
+Revises: 0012
 Create Date: 2026-12-10
 
-Chained onto 0010 (head after #193). If #192 (0012, corporate_actions) merges first, this is
-re-chained onto 0012 at merge.
 """
 
 from collections.abc import Sequence
@@ -17,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0013"
-down_revision: str | Sequence[str] | None = "0010"
+down_revision: str | Sequence[str] | None = "0012"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

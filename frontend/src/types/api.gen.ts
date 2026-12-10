@@ -530,6 +530,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/signals/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Detector Versions
+         * @description Per-horizon AuditStats of two detector versions over all their buckets (#188).
+         */
+        get: operations["compare_detector_versions_api_v1_signals_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/signals/confluence": {
         parameters: {
             query?: never;
@@ -806,6 +826,26 @@ export interface paths {
          *     Includes the most recent fundamental metrics.
          */
         get: operations["get_ticker_api_v1_tickers__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickers/{symbol}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ticker Actions
+         * @description Stored dividends and splits of a ticker, oldest first (#192).
+         */
+        get: operations["get_ticker_actions_api_v1_tickers__symbol__actions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1195,6 +1235,37 @@ export interface components {
             strategy_id: string;
             /** Sub Type */
             sub_type: string;
+        };
+        /**
+         * CorporateActionItem
+         * @description One dividend or split (#192).
+         */
+        CorporateActionItem: {
+            /**
+             * Action Type
+             * @enum {string}
+             */
+            action_type: "dividend" | "split";
+            /** Ex Date */
+            ex_date: string;
+            /** History */
+            history?: ("consistent" | "unadjusted" | "unknown") | null;
+            /** Value */
+            value: number;
+        };
+        /**
+         * CorporateActionsResponse
+         * @description Response for GET /tickers/{symbol}/actions (#192).
+         */
+        CorporateActionsResponse: {
+            /** Actions */
+            actions: components["schemas"]["CorporateActionItem"][];
+            /** Currency */
+            currency: string;
+            /** Source */
+            source: string;
+            /** Symbol */
+            symbol: string;
         };
         /** DataHealthCheck */
         DataHealthCheck: {
@@ -2986,6 +3057,42 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * VersionCompareHorizon
+         * @description One grading horizon of GET /signals/compare: stats for both versions side by side.
+         */
+        VersionCompareHorizon: {
+            a: components["schemas"]["AuditStatsResponse"];
+            b: components["schemas"]["AuditStatsResponse"];
+            /** Baseline Excess Diff Pct */
+            baseline_excess_diff_pct: number | null;
+            /** Horizon */
+            horizon: number;
+            /** Win Rate Diff */
+            win_rate_diff: number | null;
+        };
+        /**
+         * VersionCompareResponse
+         * @description Response envelope for GET /api/v1/signals/compare (#188).
+         */
+        VersionCompareResponse: {
+            /** Computed At */
+            computed_at: string | null;
+            /** Default Version */
+            default_version: string;
+            /** Detector Id */
+            detector_id: string;
+            /** Horizons */
+            horizons: components["schemas"]["VersionCompareHorizon"][];
+            /** Scope */
+            scope: string;
+            /** Version A */
+            version_a: string;
+            /** Version B */
+            version_b: string;
+            /** Versions */
+            versions: string[];
+        };
         /** WatchlistActiveSignal */
         WatchlistActiveSignal: {
             /** Detector Id */
@@ -4544,6 +4651,62 @@ export interface operations {
             };
         };
     };
+    compare_detector_versions_api_v1_signals_compare_get: {
+        parameters: {
+            query: {
+                /** @description Registered detector ID (e.g. divergence) */
+                detector_id: string;
+                /** @description Baseline version; defaults to the detector's default version */
+                version_a?: string | null;
+                /** @description Candidate version; defaults to the newest version other than version_a */
+                version_b?: string | null;
+                /** @description Optional index scope (e.g. JCI); omit for ALL markets */
+                index_code?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionCompareResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_signal_confluence_api_v1_signals_confluence_get: {
         parameters: {
             query?: {
@@ -5150,6 +5313,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TickerDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticker_actions_api_v1_tickers__symbol__actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporateActionsResponse"];
                 };
             };
             /** @description Not Found */

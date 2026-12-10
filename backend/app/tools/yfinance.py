@@ -4,13 +4,14 @@ Yahoo Finance tools for downloading stock data
 
 import atexit
 import logging
+import math
 import os
 import shutil
 import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Optional, TypeVar
 
 import pandas as pd
@@ -323,6 +324,38 @@ def split_batch_frame(
         frame.index.name = "Date"
         out[sym] = _clean_history(frame)
     return out
+
+
+def fetch_actions(symbol: str, suffix: str = "") -> list[tuple[date, str, float]]:
+    """Every cash dividend and stock split Yahoo knows for a symbol (#192).
+
+    Returns ``(ex_date, "dividend" | "split", value)`` rows, oldest first: the dividend per
+    share in the quote currency, or the split ratio as new shares per old share. Yahoo omits
+    the ``Stock Splits`` column when a symbol never split.
+    """
+    configure_cache()
+    full_symbol = _full_symbol(symbol, suffix)
+    ticker = yf.Ticker(full_symbol, session=get_session())
+    frame = yahoo_call(lambda: ticker.actions, what=f"{full_symbol} actions")
+    return parse_actions(frame)
+
+
+def parse_actions(frame: Optional[pd.DataFrame]) -> list[tuple[date, str, float]]:
+    """Turn a yfinance ``actions`` frame into positive, finite action rows."""
+    if frame is None or frame.empty:
+        return []
+    rows: list[tuple[date, str, float]] = []
+    for column, kind in (("Dividends", "dividend"), ("Stock Splits", "split")):
+        if column not in frame.columns:
+            continue
+        for stamp, raw in frame[column].items():
+            value = float(raw) if raw is not None else 0.0
+            if not math.isfinite(value) or value <= 0 or (kind == "split" and value == 1.0):
+                continue
+            day = stamp.date() if hasattr(stamp, "date") else stamp
+            rows.append((day, kind, value))
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return rows
 
 
 # One retry after a short pause when Yahoo returns no company name (a transient crumb or

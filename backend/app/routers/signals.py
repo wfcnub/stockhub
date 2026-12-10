@@ -12,7 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.detectors import SignalDetector, detector_metadata, get_detector, list_detectors
+from app.detectors import (
+    SignalDetector,
+    detector_metadata,
+    detector_versions,
+    get_detector,
+    list_detectors,
+)
 from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
 from app.models import Index, SignalBucketStats, SignalEvent, SignalOutcome, Ticker
 from app.schemas.common import INT64_MAX, NO_NUL_PATTERN, NoNulStr, errors
@@ -22,6 +28,7 @@ from app.schemas.signal_history import (
     SignalSummaryResponse,
     SimilarSignalsResponse,
     TickerSignalHistoryResponse,
+    VersionCompareResponse,
 )
 from app.services.ticker_lookup import find_ticker
 from app.signals.confluence import compute_confluence
@@ -720,6 +727,123 @@ def get_signals_summary(
         "tiers": tiers,
         "stats": _agg_to_dict(agg, horizon),
         "computed_at": None,
+    }
+
+
+def _version_key(version: str) -> tuple:
+    """Sort key: numeric dotted parts compare as numbers, anything else as text."""
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in version.split("."))
+
+
+def _diff(a: float | None, b: float | None) -> float | None:
+    return round(b - a, 6) if a is not None and b is not None else None
+
+
+@router.get(
+    "/signals/compare",
+    response_model=VersionCompareResponse,
+    responses=errors(400, 404),
+)
+def compare_detector_versions(
+    detector_id: str = Query(
+        ...,
+        min_length=1,
+        max_length=64,
+        pattern=NO_NUL_PATTERN,
+        description="Registered detector ID (e.g. divergence)",
+    ),
+    version_a: str | None = Query(
+        None,
+        min_length=1,
+        max_length=32,
+        pattern=NO_NUL_PATTERN,
+        description="Baseline version; defaults to the detector's default version",
+    ),
+    version_b: str | None = Query(
+        None,
+        min_length=1,
+        max_length=32,
+        pattern=NO_NUL_PATTERN,
+        description="Candidate version; defaults to the newest version other than version_a",
+    ),
+    index_code: str | None = Query(
+        None,
+        max_length=20,
+        pattern=NO_NUL_PATTERN,
+        description="Optional index scope (e.g. JCI); omit for ALL markets",
+    ),
+    db: Session = Depends(get_db),
+):
+    """Per-horizon AuditStats of two detector versions over all their buckets (#188)."""
+    try:
+        detector = get_detector(detector_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown detector: {detector_id}") from exc
+    scope = _resolve_scope(db, index_code)
+
+    stored = db.scalars(
+        select(SignalBucketStats.detector_version)
+        .where(SignalBucketStats.detector_id == detector.id)
+        .distinct()
+    ).all()
+    versions = sorted(set(detector_versions(detector.id)) | set(stored), key=_version_key)
+
+    a = version_a or detector.version
+    others = [v for v in versions if v != a]
+    b = version_b or (others[-1] if others else None)
+    if b is None:
+        raise HTTPException(
+            status_code=400, detail=f"{detector.id} has only one version ({a}); nothing to compare"
+        )
+    unknown = [v for v in (a, b) if v not in versions]
+    if unknown:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Unknown version for {detector.id}: {', '.join(unknown)} "
+            f"(known: {', '.join(versions)})",
+        )
+    if a == b:
+        raise HTTPException(status_code=400, detail="version_a and version_b must differ")
+
+    rows = db.scalars(
+        select(SignalBucketStats).where(
+            SignalBucketStats.detector_id == detector.id,
+            SignalBucketStats.detector_version.in_([a, b]),
+            SignalBucketStats.bucket_hash == ALL_BUCKET_HASH,
+            SignalBucketStats.scope == scope,
+        )
+    ).all()
+    by_key = {(r.detector_version, int(r.horizon_bars)): r for r in rows}
+    horizons = sorted(set(DEFAULT_HORIZONS) | {h for _, h in by_key})
+
+    def stats(version: str, horizon: int) -> dict[str, Any]:
+        row = by_key.get((version, horizon))
+        return _stats_row_to_dict(row) if row is not None else _empty_audit_stats(horizon)
+
+    out = []
+    for h in horizons:
+        sa, sb = stats(a, h), stats(b, h)
+        out.append(
+            {
+                "horizon": h,
+                "a": sa,
+                "b": sb,
+                "baseline_excess_diff_pct": _diff(
+                    sa["baseline_excess_pct"], sb["baseline_excess_pct"]
+                ),
+                "win_rate_diff": _diff(sa["win_rate"], sb["win_rate"]),
+            }
+        )
+    computed = max((r.computed_at for r in rows), default=None)
+    return {
+        "detector_id": detector.id,
+        "scope": scope,
+        "version_a": a,
+        "version_b": b,
+        "default_version": detector.version,
+        "versions": versions,
+        "horizons": out,
+        "computed_at": computed.isoformat() if computed else None,
     }
 
 
