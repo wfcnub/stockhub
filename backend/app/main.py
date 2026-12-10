@@ -14,6 +14,7 @@ from app.routers import (
     fundamentals,
     indexes,
     indicators,
+    journal,
     prices,
     signals,
     stats,
@@ -66,6 +67,7 @@ app.include_router(signals.router, prefix="/api/v1", tags=["signals"])
 app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 app.include_router(watchlists.router, prefix="/api/v1", tags=["watchlists"])
 app.include_router(fundamentals.router, prefix="/api/v1", tags=["fundamentals"])
+app.include_router(journal.router, prefix="/api/v1", tags=["journal"])
 
 
 @app.get("/", response_model=RootResponse)
