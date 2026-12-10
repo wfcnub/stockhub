@@ -1,0 +1,111 @@
+"""The macro and cross-asset series StockHub tracks (#143).
+
+Yahoo is used where its daily bar is reliable; FRED where it is the reference source. Each
+series has a clock (``tz``) and a ``final_after`` local time: a Yahoo bar dated today is stored
+only after that time, the same rule as prices (#141). ``final_after=None`` means the bar is
+final when the local day ends (crypto, FX). FRED only publishes final values, so FRED series
+need no cutoff.
+
+Known gaps (no reliable free daily source checked on 2026-12-10):
+
+- Newcastle coal (Yahoo ``MTF=F``: no data), Malaysian CPO (``FCPO=F``: not found), LME nickel
+  (``NI=F``: not found). FRED carries the IMF *monthly* averages, stored as the ``*_M`` series.
+- Indonesia 10-year government bond yield: no free daily or monthly series found (FRED's OECD
+  ``IRLTLT01IDM156N`` does not exist). Left out until a source is agreed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import time
+from typing import Literal, Optional
+
+Source = Literal["yahoo", "fred"]
+Frequency = Literal["daily", "monthly"]
+
+
+@dataclass(frozen=True)
+class MacroSeriesDef:
+    code: str
+    name: str
+    source: Source
+    source_symbol: str
+    unit: str
+    tz: str = "America/New_York"
+    final_after: Optional[time] = None
+    frequency: Frequency = "daily"
+
+
+# US futures and index bars close at 17:00 New York (CME/ICE settlement window); 17:15 leaves
+# a margin. These cutoffs are assumptions like the #141 market cutoffs.
+_NY_FUTURES = time(17, 15)
+
+SERIES: tuple[MacroSeriesDef, ...] = (
+    MacroSeriesDef("USDIDR", "USD/IDR exchange rate", "yahoo", "IDR=X", "IDR", tz="Europe/London"),
+    MacroSeriesDef("USDSGD", "USD/SGD exchange rate", "yahoo", "SGD=X", "SGD", tz="Europe/London"),
+    MacroSeriesDef("USDHKD", "USD/HKD exchange rate", "yahoo", "HKD=X", "HKD", tz="Europe/London"),
+    MacroSeriesDef("USDMYR", "USD/MYR exchange rate", "yahoo", "MYR=X", "MYR", tz="Europe/London"),
+    MacroSeriesDef("USDJPY", "USD/JPY exchange rate", "yahoo", "JPY=X", "JPY", tz="Europe/London"),
+    MacroSeriesDef("DXY", "US Dollar Index", "yahoo", "DX-Y.NYB", "index", final_after=_NY_FUTURES),
+    MacroSeriesDef(
+        "GOLD",
+        "Gold futures (COMEX front month)",
+        "yahoo",
+        "GC=F",
+        "USD/oz",
+        final_after=_NY_FUTURES,
+    ),
+    MacroSeriesDef(
+        "BRENT",
+        "Brent crude futures (front month)",
+        "yahoo",
+        "BZ=F",
+        "USD/bbl",
+        final_after=_NY_FUTURES,
+    ),
+    MacroSeriesDef("BTC", "Bitcoin", "yahoo", "BTC-USD", "USD", tz="UTC"),
+    MacroSeriesDef("ETH", "Ether", "yahoo", "ETH-USD", "USD", tz="UTC"),
+    MacroSeriesDef(
+        "VIX", "CBOE Volatility Index", "yahoo", "^VIX", "index", final_after=_NY_FUTURES
+    ),
+    MacroSeriesDef("US10Y", "US 10-year Treasury yield (constant maturity)", "fred", "DGS10", "%"),
+    MacroSeriesDef(
+        "COAL_M",
+        "Coal, Australian (IMF monthly average)",
+        "fred",
+        "PCOALAUUSDM",
+        "USD/t",
+        frequency="monthly",
+    ),
+    MacroSeriesDef(
+        "CPO_M", "Palm oil (IMF monthly average)", "fred", "PPOILUSDM", "USD/t", frequency="monthly"
+    ),
+    MacroSeriesDef(
+        "NICKEL_M",
+        "Nickel (IMF monthly average)",
+        "fred",
+        "PNICKUSDM",
+        "USD/t",
+        frequency="monthly",
+    ),
+)
+
+SERIES_BY_CODE: dict[str, MacroSeriesDef] = {s.code: s for s in SERIES}
+
+# FX series are all quoted as units of the currency per 1 USD (Yahoo ``XXX=X``), so any cross
+# rate is a ratio of two of them. Currency -> series code.
+FX_SERIES: dict[str, str] = {
+    s.code[3:]: s.code
+    for s in SERIES
+    if s.code.startswith("USD") and s.source_symbol.endswith("=X")
+}
+FX_CURRENCIES: tuple[str, ...] = ("USD", *FX_SERIES)
+
+
+def get_series(code: str) -> MacroSeriesDef:
+    try:
+        return SERIES_BY_CODE[code.strip().upper()]
+    except KeyError:
+        raise KeyError(
+            f"unknown macro series {code!r}; known: {', '.join(SERIES_BY_CODE)}"
+        ) from None
