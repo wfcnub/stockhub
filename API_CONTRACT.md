@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.18.1)
+# StockHub API Contract (v1.18.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1750,9 +1750,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.18.2 | 2026-12-11 | `GET /fx/rates` (#247): `quote` is accepted as an alias of `quotes` (it was silently ignored, so all pairs came back), and `date` without a requested date is now the newest observation used instead of `null`. Same fields. |
 | 1.18.1 | 2026-12-10 | Data health `stale_bars`: tickers with zero volume on their last 20 bars (suspended-like) are no longer counted, only named in `detail`. On prod, 74 of the 87 IDX tickers behind on 2026-12-10 were such names, whose flat filler bars the source posts a day late. Response shape unchanged. |
 | 1.18.0 | 2026-12-10 | Market regime (#144), additive: `GET /market/regime` (section 19); macro series gain the index levels `JKSE`, `SPX`, `NDX100`. |
-| 1.17.2 | 2026-12-11 | `GET /fx/rates` (#247): `quote` is accepted as an alias of `quotes` (it was silently ignored, so all pairs came back), and `date` without a requested date is now the newest observation used instead of `null`. Same fields. |
 | 1.17.0 | 2026-12-10 | Added `GET /tickers/{symbol}/actions` (#192): stored dividends and splits, with a per-split `history` check of the stored price scale. Additive only. |
 | 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
 | 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |
