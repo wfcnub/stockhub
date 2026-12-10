@@ -231,7 +231,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                   Add an index
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  The code and suffix are what Yahoo Finance uses, for example .JK for IDX.
+                  The code and suffix are what Yahoo Finance uses, for example .JK for IDX; US listings have no suffix.
                 </p>
               </div>
               <AdminActionsNotice />

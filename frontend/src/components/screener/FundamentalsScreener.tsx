@@ -109,8 +109,8 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
 
       <Card className="gap-0 py-0">
         <p className="border-b px-4 py-2.5 text-xs text-muted-foreground">
-          Market cap and traded value in rupiah (T trillion, B billion); yield and ROE in percent. A dash means Yahoo
-          Finance reported no value.
+          Market cap and traded value in each ticker&apos;s quote currency, rupiah for IDX (T trillion, B billion);
+          yield and ROE in percent. A dash means Yahoo Finance reported no value.
         </p>
         <FundamentalsTable
           rows={rows}

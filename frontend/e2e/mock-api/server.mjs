@@ -39,7 +39,42 @@ const TICKERS = [
   sector,
   industry,
   index: i % 3 === 2 ? 'IDX30' : 'LQ45',
+  // Multi-market fields (#140, API 1.9.0).
+  exchange: 'IDX',
+  currency: 'IDR',
+  asset_class: 'equity',
+  timezone: 'Asia/Jakarta',
+  canonical_id: `IDX:${symbol}`,
 }));
+
+// One listing outside IDX, for EXCHANGE:SYMBOL routing and currency formatting (#147). It stays out of
+// TICKERS so IDX counts and screeners are unchanged, and GET /tickers lists it only for ?exchange=NASDAQ.
+const FOREIGN_TICKERS = [
+  {
+    symbol: 'AAPL',
+    name: 'Apple Inc.',
+    sector: 'Technology',
+    industry: 'Consumer Electronics',
+    index: null,
+    exchange: 'NASDAQ',
+    currency: 'USD',
+    asset_class: 'equity',
+    timezone: 'America/New_York',
+    canonical_id: 'NASDAQ:AAPL',
+  },
+];
+
+/** Resolves `BBCA`, `IDX:BBCA` or `NASDAQ%3AAAPL` the way the API does: a bare symbol prefers IDX. */
+function resolveTicker(raw) {
+  const ref = decodeURIComponent(raw).trim().toUpperCase();
+  const colon = ref.indexOf(':');
+  if (colon > 0) {
+    const exchange = ref.slice(0, colon);
+    const symbol = ref.slice(colon + 1);
+    return [...TICKERS, ...FOREIGN_TICKERS].find((x) => x.exchange === exchange && x.symbol === symbol);
+  }
+  return TICKERS.find((x) => x.symbol === ref) ?? FOREIGN_TICKERS.find((x) => x.symbol === ref);
+}
 
 const DAY = 86400;
 function buildSeries() {
@@ -858,7 +893,17 @@ function handle(url) {
     return [200, { status: 'idle' }];
   }
   if (p === '/tickers') {
-    let list = TICKERS;
+    const csv = (name) =>
+      (q.get(name) || '')
+        .split(',')
+        .map((x) => x.trim().toUpperCase())
+        .filter(Boolean);
+    const exchanges = csv('exchange');
+    const assetClasses = csv('asset_class').map((x) => x.toLowerCase());
+    let list = exchanges.length
+      ? [...TICKERS, ...FOREIGN_TICKERS].filter((x) => exchanges.includes(x.exchange))
+      : TICKERS;
+    if (assetClasses.length) list = list.filter((x) => assetClasses.includes(x.asset_class));
     const s = (q.get('search') || '').toLowerCase();
     if (s) list = list.filter((x) => x.symbol.toLowerCase().includes(s) || x.name.toLowerCase().includes(s));
     if (q.get('index')) list = list.filter((x) => x.index === q.get('index'));
@@ -875,12 +920,12 @@ function handle(url) {
   }
   m = p.match(/^\/tickers\/([^/]+)$/);
   if (m) {
-    const tk = TICKERS.find((x) => x.symbol === decodeURIComponent(m[1]).toUpperCase());
+    const tk = resolveTicker(m[1]);
     if (!tk) return [404, { detail: 'Ticker not found' }];
     return {
       ...tk,
       key_metrics: {
-        market_cap: 1.12e15,
+        market_cap: tk.currency === 'USD' ? 3.4e12 : 1.12e15,
         pe_ratio: 22.4,
         pbv: 4.6,
         dividend_yield: 2.85,

@@ -26,9 +26,7 @@ export const PAGES: AppPage[] = [
     name: 'home',
     path: '/',
     ready: async (page) => {
-      await expect(
-        page.getByRole('heading', { name: 'Charts and signal screens for Indonesian stocks' }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Charts and signal screens for listed stocks' })).toBeVisible();
       await expect(page.getByText('Jakarta Composite Index').first()).toBeVisible();
       await noSkeletons(page);
     },

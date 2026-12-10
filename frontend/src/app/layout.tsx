@@ -12,9 +12,9 @@ const geistSans = Geist({ subsets: ['latin'], variable: '--font-sans' });
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'StockHub: charts and signal screener for Indonesian stocks',
+  title: 'StockHub: charts and signal screener for listed stocks',
   description:
-    'Price charts, RSI divergence and triangle pattern screening for stocks listed on the Indonesia Stock Exchange.',
+    'Price charts, RSI divergence and triangle pattern screening for stocks on the Indonesia Stock Exchange and other markets.',
 };
 
 export const viewport: Viewport = {
