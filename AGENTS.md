@@ -164,7 +164,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 - Yahoo returns an empty frame, not an exception, for delisted, dropped or suspended IDX symbols (it only logs "possibly delisted"); the sync counts those as failed (`NoPriceDataError`).
 - IDX symbols always need the `.JK` suffix: bare codes such as `META`, `POOL` and `TECH` are other companies on foreign markets.
 - Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
-- Today's bar is stored only after the IDX close (`SYNC_BAR_FINAL_AFTER`, default 17:00 WIB). The 17:00 figure is not yet checked against an official IDX source.
+- Today's bar is stored only after the listing's close on its own IANA clock (#141): IDX `SYNC_BAR_FINAL_AFTER` (default 17:00 WIB), other markets `MARKET_BAR_FINAL_AFTER` (JSON override); `crypto`/`fx` wait for the local day to end. The 17:00 IDX figure and the non-IDX default cutoffs are assumptions, not yet checked against official exchange sources.
 - The worker CLI does not create the index row; create it first through `POST /indexes` or `POST /sync/init-index`.
 
 ### Environment facts (codenv dev host)
