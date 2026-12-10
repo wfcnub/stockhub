@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AuditStats, SignalHistoryEvent } from '@/types';
+import type { DetectorRegistryEntry } from '@/lib/chartPageState';
+import { CHART_DETECTOR_REGISTRY } from '@/lib/chartPageState';
 import {
+  applyEdgeGate,
+  isEdgeGated,
+  resolveEdgeStatus,
+  toEdgeStatus,
   buildSignalMarkers,
   describeTrackRecordEdge,
   findEventForChartInteraction,
@@ -27,6 +33,7 @@ function makeStats(overrides: Partial<AuditStats> = {}): AuditStats {
     avg_mfe_pct: 4.5,
     avg_mae_pct: -2.1,
     low_sample: false,
+    edge_status: 'unproven',
     ...overrides,
   };
 }
@@ -168,5 +175,61 @@ describe('buildSignalMarkers & chart interaction lookup', () => {
     expect(formatSignedPct(3.456)).toBe('+3.46%');
     expect(formatSignedPct(-1.2)).toBe('-1.20%');
     expect(formatSignedPct(null)).toBe('—');
+  });
+});
+
+describe('edge gate (#186)', () => {
+  const registry: DetectorRegistryEntry[] = [
+    {
+      ...CHART_DETECTOR_REGISTRY[0],
+      edgeStatus: 'no_edge',
+      strategies: [
+        { id: 'BULLISH_CONFIRMED', maturity: 'experimental', edge_status: 'unproven', track_record: null },
+        { id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', edge_status: 'no_edge', track_record: null },
+        // No edge_status: older backends omit it, so the detector status must win.
+        { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null } as unknown as DetectorRegistryEntry['strategies'][number],
+      ],
+    },
+    { ...CHART_DETECTOR_REGISTRY[1], edgeStatus: 'edge' },
+  ];
+
+  it('narrows only the three known statuses', () => {
+    expect(toEdgeStatus('edge')).toBe('edge');
+    expect(toEdgeStatus('no_edge')).toBe('no_edge');
+    expect(toEdgeStatus('unproven')).toBe('unproven');
+    expect(toEdgeStatus('EDGE')).toBeNull();
+    expect(toEdgeStatus(undefined)).toBeNull();
+    expect(toEdgeStatus(null)).toBeNull();
+  });
+
+  it('prefers the row status, then the strategy, then the detector version', () => {
+    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_AGGRESSIVE', 'edge')).toBe('edge');
+    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_CONFIRMED')).toBe('unproven');
+    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_AGGRESSIVE')).toBe('no_edge');
+    // Strategy without a status falls back to the detector version.
+    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_EMERGING')).toBe('no_edge');
+    expect(resolveEdgeStatus(registry, 'triangle', 'BREAKOUT_BULLISH')).toBe('edge');
+  });
+
+  it('returns null when no backend status exists (pre-v1.4.0), so nothing is hidden', () => {
+    expect(resolveEdgeStatus(CHART_DETECTOR_REGISTRY, 'divergence', 'BULLISH_AGGRESSIVE')).toBeNull();
+    expect(resolveEdgeStatus(registry, 'unknown_detector', null)).toBeNull();
+    expect(isEdgeGated(null)).toBe(false);
+  });
+
+  it('hides only no_edge rows by default and shows every state when opted in', () => {
+    const rows = [
+      { id: 'a', status: 'edge' as const },
+      { id: 'b', status: 'no_edge' as const },
+      { id: 'c', status: 'unproven' as const },
+      { id: 'd', status: null },
+    ];
+    const gated = applyEdgeGate(rows, false, (row) => row.status);
+    expect(gated.visible.map((row) => row.id)).toEqual(['a', 'c', 'd']);
+    expect(gated.hiddenCount).toBe(1);
+
+    const open = applyEdgeGate(rows, true, (row) => row.status);
+    expect(open.visible.map((row) => row.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(open.hiddenCount).toBe(0);
   });
 });

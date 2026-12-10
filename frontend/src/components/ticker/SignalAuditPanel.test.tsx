@@ -5,6 +5,7 @@ import type { SignalHistoryEvent, TickerSignalHistoryResponse } from '@/types';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
 import { SignalAuditPanel } from './SignalAuditPanel';
 
+// Fixture mimics a backend that predates edge_status, so it is cast past the generated type.
 const HYDRATED_DETECTORS = hydrateDetectorRegistry([
   {
     id: 'divergence',
@@ -51,7 +52,7 @@ const HYDRATED_DETECTORS = hydrateDetectorRegistry([
       { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null },
     ],
   },
-]);
+] as unknown as Parameters<typeof hydrateDetectorRegistry>[0]);
 
 const SAMPLE_EVENT: SignalHistoryEvent = {
   id: 102,
@@ -155,6 +156,7 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mfe_pct: 2.9,
       avg_mae_pct: -3.2,
       low_sample: true,
+      edge_status: 'unproven',
     },
   },
   view_summary: {
@@ -176,6 +178,7 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mfe_pct: 2.1,
       avg_mae_pct: -3.5,
       low_sample: true,
+      edge_status: 'unproven',
     },
   },
   similar_summary: {
@@ -197,12 +200,57 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mfe_pct: 3.8,
       avg_mae_pct: -2.9,
       low_sample: false,
+      edge_status: 'unproven',
       matched_keys: { sub_type: 'hidden', grade: 'neutral' },
     },
   },
 };
 
 describe('SignalAuditPanel', () => {
+  it('badges chart signal layers with the edge-gate status of the detector and its no_edge strategies (#186)', () => {
+    const gated = HYDRATED_DETECTORS.map((detector) => ({
+      ...detector,
+      edgeStatus: 'no_edge' as const,
+      strategies: detector.strategies.map((strategy) => ({
+        ...strategy,
+        edge_status: strategy.id === 'BULLISH_CONFIRMED' ? ('unproven' as const) : ('no_edge' as const),
+      })),
+    }));
+    render(
+      <SignalAuditPanel
+        symbol="BBNI"
+        detectors={gated}
+        histLayers={['divergence']}
+        horizon={20}
+        selectedSignalId={null}
+        history={EMPTY_HISTORY}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText('No edge').length).toBe(2);
+    expect(screen.getByTestId('audit-no-edge-divergence')).toHaveTextContent(/Bullish Aggressive, Bullish Emerging/i);
+  });
+
+  it('renders no edge-status badge on layers when the backend reports none', () => {
+    render(
+      <SignalAuditPanel
+        symbol="BBNI"
+        detectors={HYDRATED_DETECTORS}
+        histLayers={['divergence']}
+        horizon={20}
+        selectedSignalId={null}
+        history={EMPTY_HISTORY}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('[data-edge-status]')).toBeNull();
+  });
+
   it('renders empty pre-backfill state cleanly with low sample badge', () => {
     render(
       <SignalAuditPanel

@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.6.0)
+# StockHub API Contract (v1.8.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -42,6 +42,12 @@
 | `/watchlists/{watchlist_id}/items/{symbol}` | DELETE | Remove a ticker from a watchlist |
 | `/screener/fundamentals` | GET | Fundamentals screener: P/E, P/BV, dividend yield, ROE, market cap with liquidity and signal filters |
 | `/screener/fundamentals/coverage` | GET | Per-field fundamentals coverage for active tickers |
+| `/journal/trades` | GET | List journal trades with P&L, R and linked signal outcome |
+| `/journal/trades` | POST | Log a trade |
+| `/journal/trades/{trade_id}` | GET | One journal trade |
+| `/journal/trades/{trade_id}` | PATCH | Edit, close or reopen a trade |
+| `/journal/trades/{trade_id}` | DELETE | Delete a journal trade |
+| `/journal/summary` | GET | Win rate, average R and signal agreement over closed trades |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -652,7 +658,7 @@ Returns recent divergence signals across market.
 }
 ```
 
-`edge_status` (v1.6.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
+`edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
 
 ---
 
@@ -793,7 +799,7 @@ Detection notes:
   - 2+ closes: confirmed breakout (high baseline).
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
-- `edge_status` (v1.6.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
+- `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
 - `404`: `Index not found` when `index_code` is unknown/inactive
@@ -1039,10 +1045,10 @@ Shared `AuditStats` shape:
 ```
 `low_sample` is `true` when `n < 30`. `expectancy_pct` is mean `exit_return_pct` across resolved signals (invalidated signals are booked at the close of their invalidation bar, net of round-trip `fee_bps`).
 
-`edge_status` (#186, v1.6.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
+`edge_status` (#186, v1.8.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
 - `edge`: `baseline_excess_ci_low > 0`
 - `no_edge`: `baseline_excess_ci_high < 0`
-- `unproven`: the CI straddles 0, `low_sample` is `true`, or no CI is stored yet (stats rebuilt before v1.6.0 read as `unproven` until the next post-sync rebuild).
+- `unproven`: the CI straddles 0, `low_sample` is `true`, or no CI is stored yet (stats rebuilt before v1.8.0 read as `unproven` until the next post-sync rebuild).
 
 The backend never filters on `edge_status`; clients decide what to show.
 
@@ -1312,6 +1318,69 @@ Query: `index_code` (optional). How many active tickers have each field in their
 ```
 
 (Example numbers, not measured.) `fields` lists `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `market_cap` in that order; `coverage_pct` is `null` when there are no active tickers.
+## 15. Trade journal
+
+Manual bookkeeping of real trades (#191). There is no broker connection and no order execution: every entry is typed in by the user. Single-user, like watchlists. Prices are in the ticker's quote currency; `quantity` is shares (not lots). Fees are absolute amounts in the same currency. Malformed JSON bodies return `400`, invalid fields `422`.
+
+### Trade row
+
+```json
+{
+  "id": 7, "symbol": "BBCA", "side": "long", "status": "closed",
+  "entry_date": "2026-03-03", "entry_price": 1000.0, "quantity": 100.0, "entry_fees": 150.0,
+  "exit_date": "2026-03-20", "exit_price": 1100.0, "exit_fees": 250.0,
+  "stop_price": 950.0, "target_price": 1200.0,
+  "thesis": "Bullish divergence at support", "exit_note": null,
+  "gross_pnl": 10000.0, "net_pnl": 9600.0, "net_return_pct": 9.6,
+  "initial_risk": 5000.0, "r_multiple": 1.92, "holding_days": 17,
+  "signal_event_id": 123,
+  "signal": {
+    "event_id": 123, "detector_id": "divergence", "detector_version": "1.0.0",
+    "direction": "bullish", "sub_type": "regular", "signal_date": "2026-03-02", "entry_price": 1000.0,
+    "side_matches": true, "horizon": 20, "outcome_status": "hit", "outcome_net_return_pct": 5.0,
+    "agrees": true
+  },
+  "created_at": "...", "updated_at": "..."
+}
+```
+
+- `status` is `closed` when `exit_date` and `exit_price` are set, else `open`. The P&L fields and `holding_days` are `null` for open trades.
+- `gross_pnl = (exit_price - entry_price) * quantity`, sign-flipped for `short`. `net_pnl = gross_pnl - entry_fees - exit_fees`. `net_return_pct = net_pnl / (entry_price * quantity) * 100`.
+- `initial_risk = |entry_price - stop_price| * quantity` when the stop is on the losing side of entry (below for long, above for short), else `null`. `r_multiple = net_pnl / initial_risk`.
+- `signal` is the linked signal event and its outcome at the default horizon (20 bars). `side_matches` is true for long + bullish or short + bearish. `agrees` is set only for a closed trade whose signal outcome is resolved: true when the trade made money and the signal hit, or lost money and the signal did not. `signal` is `null` when no event is linked or the event was deleted.
+
+### GET /journal/trades
+
+Query: `symbol` (optional), `status` (`open` or `closed`, optional), `limit` (1-500, default 100), `offset` (default 0). Returns `{"total": 4, "trades": [row, ...]}`, newest `entry_date` first.
+
+### POST /journal/trades
+
+Body: `symbol`, `side` (`long` default, or `short`), `entry_date`, `entry_price`, `quantity`, and optionally `entry_fees` (default 0), `exit_date` + `exit_price` (together), `exit_fees` (default 0), `stop_price`, `target_price`, `signal_event_id`, `thesis`, `exit_note` (each up to 2000 characters). Prices and quantity must be positive, `exit_date` not before `entry_date`. Returns `201` with the row. `404` unknown symbol or signal event, `400` when the signal belongs to another ticker, `409` when the journal already holds 10,000 trades.
+
+### GET /journal/trades/{trade_id}
+
+The row, or `404`.
+
+### PATCH /journal/trades/{trade_id}
+
+Partial update: omitted fields stay, an explicit `null` clears an optional field. Close a trade by sending `exit_date` and `exit_price`; reopen it by clearing both. The symbol cannot change. Returns `200` with the row. `400` when the merged trade breaks a rule above, a required field is set to `null`, or the signal belongs to another ticker; `404` unknown trade or signal event.
+
+### DELETE /journal/trades/{trade_id}
+
+`204`, or `404`.
+
+### GET /journal/summary
+
+```json
+{
+  "open_trades": 1, "closed_trades": 3, "wins": 1, "losses": 1, "win_rate": 0.33,
+  "avg_r": -0.03, "r_trades": 3, "avg_net_return_pct": -0.1, "total_net_pnl": -300.0,
+  "linked_closed_trades": 2, "signal_agreement_rate": 1.0, "low_sample": true,
+  "by_detector": [{"detector_id": "divergence", "closed_trades": 1, "wins": 1, "win_rate": 1.0, "avg_r": 1.97}]
+}
+```
+
+Over closed trades only. `wins` have `net_pnl > 0`, `losses` `net_pnl < 0`; break-even trades count in neither but stay in `win_rate`'s denominator. `avg_r` averages trades that have an `r_multiple`. `total_net_pnl` adds amounts in each trade's quote currency, so it is meaningful only while all trades share one currency; prefer `avg_r` and `avg_net_return_pct`. `signal_agreement_rate` is the share of `agrees = true` among linked trades where it is set. `by_detector` groups linked closed trades by the signal's detector. `low_sample` is true under 30 closed trades.
 
 ---
 
@@ -1341,7 +1410,13 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 - Container and production: `NEXT_PUBLIC_API_URL=/api/v1` (set at build time). The browser calls the Next.js server, which proxies to `BACKEND_INTERNAL_URL` (runtime, e.g. `http://backend:8000`; optional `BACKEND_PROXY_TIMEOUT_MS`, default 60000). The backend itself is not published.
 
 ### Frontend proxy rules (`frontend/src/app/api/[...path]/route.ts`)
-- Only `GET` and `HEAD` on `/api/v1/*` are forwarded. `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` return `405` with `{ "detail": ... }` and `Allow: GET, HEAD` until the backend has an admin token. So `POST /sync/start`, `POST /sync/stop`, `POST /indexes`, `PATCH /indexes/{id}`, `DELETE /indexes/{id}` and the `/sync/*` admin routes are unavailable through the proxy, and the UI shows them as disabled (`NEXT_PUBLIC_ADMIN_ACTIONS` overrides this).
+- `GET` and `HEAD` on `/api/v1/*` are forwarded.
+- Writes are forwarded only for user data, on an anchored method + path allow-list: `POST /watchlists`, `PATCH`/`DELETE /watchlists/{id}`, `POST /watchlists/{id}/items`, `DELETE /watchlists/{id}/items/{symbol}`, `POST /journal/trades`, `PATCH`/`DELETE /journal/trades/{id}`. A forwarded write must:
+  - come from the same origin: `Origin` (or `Referer` when `Origin` is missing) must match the request host (`Host`, or `X-Forwarded-Host` behind the tunnel), else `403`;
+  - carry an `application/json` body for `POST`/`PATCH` (`DELETE` has none), else `415`;
+  - be at most 16 KB, measured on the bytes read rather than `Content-Length`, else `413`.
+  Upstream redirects are not followed for writes.
+- Every other write, and `PUT`/`OPTIONS`, returns `405` with `{ "detail": ... }` and `Allow: GET, HEAD` until the backend has an admin token. So `POST /sync/start`, `POST /sync/stop`, `POST /indexes`, `PATCH /indexes/{id}`, `DELETE /indexes/{id}` and the `/sync/*` admin routes are unavailable through the proxy, and the UI shows them as disabled (`NEXT_PUBLIC_ADMIN_ACTIONS` overrides this).
 - Paths outside `/api/v1` (`/docs`, `/openapi.json`, `/health`) and `.`/`..` segments return `404`.
 - If the backend is unreachable the proxy returns `502 { "detail": "Backend unavailable" }`; on timeout it returns `504`.
 - Only allow-listed headers are forwarded. Request: `accept`, `accept-language`, `if-none-match`, `if-modified-since`. Cookies, `Authorization` and the Cloudflare Access JWT never reach the backend. Response: `content-type`, `cache-control`, `etag`, `last-modified`, `expires`, `content-language`.
@@ -1360,7 +1435,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.6.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
+| 1.8.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
+| 1.6.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |
+| 1.6.0 | 2026-12-10 | Added the trade journal (#191): `GET/POST /journal/trades`, `GET/PATCH/DELETE /journal/trades/{trade_id}`, `GET /journal/summary`. Additive only. |
 | 1.5.0 | 2026-12-10 | Added the fundamentals screener (#194): `GET /screener/fundamentals` and `GET /screener/fundamentals/coverage`. Additive only; `GET /screener` is unchanged. |
 | 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
