@@ -11,9 +11,11 @@ import http.client
 import ipaddress
 import socket
 import ssl
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+
+from app.config import settings
 
 Resolver = Callable[[str, int], list[str]]
 
@@ -27,11 +29,62 @@ def _system_resolver(host: str, port: int) -> list[str]:
     return list(dict.fromkeys(str(info[4][0]) for info in infos))
 
 
-def _is_public(address: str) -> bool:
+def _parse_ip(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     ip = ipaddress.ip_address(address.split("%", 1)[0])
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
+    return ip
+
+
+def _is_public(address: str) -> bool:
+    ip = _parse_ip(address)
     return ip.is_global and not ip.is_multicast
+
+
+# Cloud metadata endpoints that are not covered by is_link_local (AWS IPv6, Alibaba).
+_METADATA_ADDRESSES = frozenset(
+    {
+        ipaddress.ip_address("fd00:ec2::254"),
+        ipaddress.ip_address("100.100.100.200"),
+    }
+)
+
+
+def _is_lan_allowed(address: str) -> bool:
+    """Addresses an allow-listed target may use: private LAN ranges, never the dangerous ones."""
+    ip = _parse_ip(address)
+    if (
+        ip.is_loopback
+        or ip.is_link_local
+        or ip.is_unspecified
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip in _METADATA_ADDRESSES
+    ):
+        return False
+    return True
+
+
+def _normalize_allowed(allowed: Iterable[str] | None) -> frozenset[str]:
+    items = settings.ALERT_WEBHOOK_ALLOWED_TARGETS if allowed is None else allowed
+    out: set[str] = set()
+    for item in items:
+        text = item.strip().lower()
+        if not text:
+            continue
+        try:
+            out.add(str(_parse_ip(text)))
+        except ValueError:
+            out.add(text)
+    return frozenset(out)
+
+
+def _host_key(host: str) -> str:
+    text = host.strip().lower().rstrip(".")
+    try:
+        return str(_parse_ip(text))
+    except ValueError:
+        return text
 
 
 @dataclass(frozen=True)
@@ -42,8 +95,18 @@ class VettedTarget:
     ip: str
 
 
-def vet_url(url: str, *, resolver: Resolver = _system_resolver) -> VettedTarget:
-    """Validate ``url`` and return the vetted address to connect to."""
+def vet_url(
+    url: str,
+    *,
+    resolver: Resolver = _system_resolver,
+    allowed_targets: Iterable[str] | None = None,
+) -> VettedTarget:
+    """Validate ``url`` and return the vetted address to connect to.
+
+    ``allowed_targets`` (default: ``ALERT_WEBHOOK_ALLOWED_TARGETS``) lists exact hosts or IPs that
+    may resolve to private LAN addresses (#218). Matching is on the URL host only, never a
+    suffix or range. Loopback, link-local, metadata, unspecified and multicast stay blocked.
+    """
     if len(url) > 500:
         raise UnsafeUrlError("url is too long")
     parts = urlsplit(url)
@@ -64,8 +127,13 @@ def vet_url(url: str, *, resolver: Resolver = _system_resolver) -> VettedTarget:
         raise UnsafeUrlError(f"cannot resolve host: {host}") from exc
     if not addresses:
         raise UnsafeUrlError(f"cannot resolve host: {host}")
+    lan_ok = _host_key(host) in _normalize_allowed(allowed_targets)
     for address in addresses:
-        if not _is_public(address):
+        try:
+            allowed = _is_lan_allowed(address) if lan_ok else _is_public(address)
+        except ValueError as exc:
+            raise UnsafeUrlError("host resolves to an invalid address") from exc
+        if not allowed:
             raise UnsafeUrlError("host resolves to a non-public address")
     path = parts.path or "/"
     if parts.query:

@@ -96,8 +96,15 @@ Also de-duplicate on `X-StockHub-Delivery-Id`: a delivery can arrive twice if yo
   hostname is resolved once; if ANY address is private, loopback, link-local, CGNAT, multicast or
   reserved the URL is rejected. The connection then goes to that exact vetted IP (TLS still
   verifies the hostname), so DNS rebinding cannot swap the address. URLs are validated when a
-  subscription is created and again on every delivery. Receivers on a private LAN are therefore
-  not supported; use a public https endpoint.
+  subscription is created and again on every delivery. By default receivers on a private LAN are
+  therefore not supported; use a public https endpoint.
+- **LAN receivers (opt-in).** Set `ALERT_WEBHOOK_ALLOWED_TARGETS` (comma separated, default empty,
+  in `/opt/stockhub/alerts.env`) to exact hostnames or IP addresses, for example
+  `hooks.lan,192.168.100.54`. No wildcards, CIDR ranges, ports or URLs (the setting is rejected at
+  startup). Only a URL whose host is listed exactly may resolve to a private LAN address. Loopback,
+  link-local (including 169.254.169.254), cloud metadata, unspecified, multicast and reserved
+  addresses stay blocked even when listed, and if any resolved address is one of those the URL is
+  rejected. IP pinning, `https` only, no redirects and the response cap are unchanged.
 
 ## Administration (CLI, run inside the backend container)
 
