@@ -1,0 +1,191 @@
+"""Corporate actions (#192): parsing, storage, split-scale check and the actions endpoint."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date, timedelta
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+
+from app.actions.__main__ import main as cli_main
+from app.actions.service import (
+    CONSISTENT,
+    UNADJUSTED,
+    UNKNOWN,
+    classify_split,
+    select_tickers,
+    split_checks,
+    store_actions,
+    sync_actions,
+)
+from app.db.database import get_db
+from app.main import app
+from app.models import CorporateAction, DailyPrice, Index, Ticker
+from app.tools.yfinance import parse_actions
+
+SPLIT_DAY = date(2021, 10, 13)  # BBCA 1:5 split (Yahoo: Stock Splits 5.0)
+
+
+@pytest.fixture
+def db_session(migrated_url: str) -> Iterator[Session]:
+    engine = create_engine(migrated_url)
+    try:
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    def _override():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def _ticker(db: Session, symbol: str, closes: dict[date, float]) -> Ticker:
+    index = db.scalar(select(Index).where(Index.code == "JCI"))
+    if index is None:
+        index = Index(code="JCI", name="Jakarta", yfinance_suffix=".JK")
+        db.add(index)
+        db.flush()
+    t = Ticker(symbol=symbol, index_id=index.id)
+    db.add(t)
+    db.flush()
+    for d, c in closes.items():
+        db.add(DailyPrice(ticker_id=t.id, date=d, open=c, high=c, low=c, close=c, volume=1))
+    db.flush()
+    return t
+
+
+def _around_split(before: float, after: float) -> dict[date, float]:
+    return {
+        SPLIT_DAY - timedelta(days=2): before,
+        SPLIT_DAY - timedelta(days=1): before,
+        SPLIT_DAY: after,
+        SPLIT_DAY + timedelta(days=1): after,
+    }
+
+
+# ----------------------------------------------------------------------------- pure
+
+
+def test_parse_actions_keeps_positive_dividends_and_real_splits():
+    idx = pd.to_datetime(["2008-01-28", "2021-10-13", "2026-06-17", "2026-07-01"]).tz_localize(
+        "Asia/Jakarta"
+    )
+    frame = pd.DataFrame(
+        {"Dividends": [0.0, 0.0, 20.0, float("nan")], "Stock Splits": [2.0, 5.0, 0.0, 1.0]},
+        index=idx,
+    )
+    assert parse_actions(frame) == [
+        (date(2008, 1, 28), "split", 2.0),
+        (SPLIT_DAY, "split", 5.0),
+        (date(2026, 6, 17), "dividend", 20.0),
+    ]
+    # Yahoo leaves out "Stock Splits" for symbols that never split (e.g. BREN.JK)
+    only_div = pd.DataFrame({"Dividends": [1.5]}, index=idx[:1])
+    assert parse_actions(only_div) == [(date(2008, 1, 28), "dividend", 1.5)]
+    assert parse_actions(pd.DataFrame()) == [] and parse_actions(None) == []
+
+
+@pytest.mark.parametrize(
+    ("prev", "close", "ratio", "expected"),
+    [
+        (36600.0, 7525.0, 5.0, UNADJUSTED),  # BBCA stored before the 1:5 split, then after it
+        (7320.0, 7525.0, 5.0, CONSISTENT),  # Yahoo today: 7320 -> 7525 across 2021-10-13
+        (1790.0, 1520.0, 5.0, CONSISTENT),  # a -15% limit-down day is still not a split
+        (100.0, 1000.0, 0.1, UNADJUSTED),  # 10:1 reverse split, unadjusted
+        (100.0, 98.0, 1.1, UNKNOWN),  # a 10% bonus issue cannot be told from a normal move
+        (None, 100.0, 5.0, UNKNOWN),
+    ],
+)
+def test_classify_split(prev, close, ratio, expected):
+    assert classify_split(prev, close, ratio) == expected
+
+
+# ----------------------------------------------------------------------------- DB
+
+
+def test_store_actions_is_idempotent_and_updates_a_changed_value(db_session: Session):
+    t = _ticker(db_session, "BBCA", {})
+    rows = [(SPLIT_DAY, "split", 5.0), (date(2026, 6, 17), "dividend", 20.0)]
+    assert store_actions(db_session, t.id, rows) == 2
+    assert store_actions(db_session, t.id, rows) == 0
+    assert store_actions(db_session, t.id, [(date(2026, 6, 17), "dividend", 21.0)]) == 0
+    stored = {
+        (a.ex_date, a.action_type): a.value
+        for a in db_session.scalars(select(CorporateAction)).all()
+    }
+    assert stored == {(SPLIT_DAY, "split"): 5.0, (date(2026, 6, 17), "dividend"): 21.0}
+
+
+def test_split_checks_flag_unadjusted_history_only(db_session: Session):
+    raw = _ticker(db_session, "BBCA", _around_split(36600.0, 7525.0))
+    adjusted = _ticker(db_session, "BBRI", _around_split(7320.0, 7525.0))
+    outside = _ticker(db_session, "TLKM", {date(2024, 1, 2): 4000.0})
+    for t in (raw, adjusted, outside):
+        store_actions(db_session, t.id, [(SPLIT_DAY, "split", 5.0)])
+    checks = {c.symbol: c for c in split_checks(db_session, [raw, adjusted, outside])}
+    assert checks["BBCA"].status == UNADJUSTED and checks["BBCA"].prev_close == 36600.0
+    assert checks["BBRI"].status == CONSISTENT
+    assert "TLKM" not in checks  # the split predates its stored history
+
+
+def test_sync_actions_uses_the_yahoo_symbol_and_survives_a_failure(db_session: Session):
+    a = _ticker(db_session, "BBCA", {})
+    b = _ticker(db_session, "FAIL", {})
+    calls: list[tuple[str, str]] = []
+
+    def fetch(symbol: str, suffix: str):
+        calls.append((symbol, suffix))
+        if symbol == "FAIL":
+            raise RuntimeError("yahoo down")
+        return [(SPLIT_DAY, "split", 5.0)]
+
+    result = sync_actions(db_session, [a, b], fetch)
+    assert ("BBCA", ".JK") in calls
+    assert (result.tickers, result.new_actions, result.failed) == (1, 1, ["FAIL: RuntimeError"])
+    assert db_session.scalar(select(func.count()).select_from(CorporateAction)) == 1
+    assert [t.symbol for t in select_tickers(db_session, None, ["bbca"])] == ["BBCA"]
+
+
+def test_actions_endpoint(client: TestClient, db_session: Session):
+    t = _ticker(db_session, "BBCA", _around_split(36600.0, 7525.0))
+    store_actions(
+        db_session, t.id, [(SPLIT_DAY, "split", 5.0), (date(2026, 6, 17), "dividend", 20)]
+    )
+    db_session.flush()
+    r = client.get("/api/v1/tickers/BBCA/actions")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["symbol"] == "BBCA" and body["source"] == "yahoo"
+    assert body["actions"] == [
+        {"ex_date": "2021-10-13", "action_type": "split", "value": 5.0, "history": "unadjusted"},
+        {"ex_date": "2026-06-17", "action_type": "dividend", "value": 20.0, "history": None},
+    ]
+    assert client.get("/api/v1/tickers/NOPE/actions").status_code == 404
+
+
+def test_cli_check_exit_code(db_session: Session, monkeypatch):
+    t = _ticker(db_session, "BBCA", _around_split(36600.0, 7525.0))
+    store_actions(db_session, t.id, [(SPLIT_DAY, "split", 5.0)])
+    db_session.commit()
+    try:
+        monkeypatch.setattr("app.db.database.SessionLocal", lambda: Session(db_session.bind))
+        assert cli_main(["check", "--symbols", "BBCA"]) == 2
+    finally:
+        db_session.execute(CorporateAction.__table__.delete())
+        db_session.execute(DailyPrice.__table__.delete())
+        db_session.execute(Ticker.__table__.delete())
+        db_session.execute(Index.__table__.delete())
+        db_session.commit()

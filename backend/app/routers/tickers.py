@@ -2,11 +2,19 @@ import json
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker, in_index
+from app.models import (
+    CorporateAction,
+    DailyPrice,
+    Index,
+    KeyMetric,
+    TechnicalIndicator,
+    Ticker,
+    in_index,
+)
 from app.routers.market_filters import MarketFilter
 from app.schemas.common import (
     DIGITS_ONLY,
@@ -16,7 +24,12 @@ from app.schemas.common import (
     QueryInt,
     errors,
 )
-from app.schemas.market import ChartResponse, TickerDetail, TickerListResponse
+from app.schemas.market import (
+    ChartResponse,
+    CorporateActionsResponse,
+    TickerDetail,
+    TickerListResponse,
+)
 from app.services.ticker_lookup import find_ticker
 
 
@@ -173,6 +186,36 @@ def get_ticker(symbol: NoNulStr, db: Session = Depends(get_db)):
         response["key_metrics"] = None
 
     return response
+
+
+@router.get("/{symbol}/actions", response_model=CorporateActionsResponse, responses=errors(404))
+def get_ticker_actions(symbol: NoNulStr, db: Session = Depends(get_db)):
+    """Stored dividends and splits of a ticker, oldest first (#192)."""
+    from app.actions.service import split_checks
+
+    ticker = find_ticker(db, symbol)
+    if not ticker:
+        raise HTTPException(status_code=404, detail="Ticker not found")
+    actions = db.scalars(
+        select(CorporateAction)
+        .where(CorporateAction.ticker_id == ticker.id)
+        .order_by(CorporateAction.ex_date, CorporateAction.action_type)
+    ).all()
+    history = {c.ex_date: c.status for c in split_checks(db, [ticker])}
+    return {
+        "symbol": ticker.symbol,
+        "currency": ticker.currency,
+        "source": "yahoo",
+        "actions": [
+            {
+                "ex_date": a.ex_date.isoformat(),
+                "action_type": a.action_type,
+                "value": a.value,
+                "history": history.get(a.ex_date) if a.action_type == "split" else None,
+            }
+            for a in actions
+        ],
+    }
 
 
 @router.get(

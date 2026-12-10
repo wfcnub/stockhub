@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.13.0)
+# StockHub API Contract (v1.17.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -20,6 +20,7 @@
 | `/tickers` | GET | List tickers with pagination, filters, and sorting |
 | `/tickers/{symbol}` | GET | Ticker profile and latest key metrics |
 | `/tickers/{symbol}/chart` | GET | Unified price + indicator historical data |
+| `/tickers/{symbol}/actions` | GET | Stored dividends and splits, with a split-scale check (#192) |
 | `/prices/{symbol}` | GET | Raw historical OHLCV data |
 | `/prices/{symbol}/latest` | GET | Latest OHLCV snapshot |
 | `/indicators/{ticker_symbol}` | GET | Indicator time series for a ticker |
@@ -327,6 +328,28 @@ Notes:
 ```json
 { "detail": "Ticker not found" }
 ```
+
+### GET /tickers/{symbol}/actions
+
+Stored corporate actions of a ticker (#192), oldest first, from `python -m app.actions sync` (Yahoo). This is the source for the chart Overlays layer (ex-dividend markers, #149).
+
+```json
+{
+  "symbol": "BBCA",
+  "currency": "IDR",
+  "source": "yahoo",
+  "actions": [
+    {"ex_date": "2021-10-13", "action_type": "split", "value": 5.0, "history": "consistent"},
+    {"ex_date": "2026-06-17", "action_type": "dividend", "value": 20.0, "history": null}
+  ]
+}
+```
+
+- `value`: the dividend per share in `currency`, or the split ratio as new shares per old share (5.0 = 1:5; 0.1 = 10:1 reverse).
+- `history` applies to splits inside the stored price history; it is `null` for dividends and for splits outside it. `consistent` means the stored closes on each side of the ex-date are on one scale. `unadjusted` means they jump by about the split ratio: the older bars were stored before Yahoo rescaled them, and signals graded across that date are wrong until the ticker is re-synced (see AGENTS.md, regrade path). `unknown` means the ratio is too small (under 1.25x either way) to tell from a normal session.
+- Prices stay Yahoo's adjusted series (splits and dividends). Yahoo has no as-traded series to store: its unadjusted `Close` is split-adjusted too. A raw series can be derived from the adjusted closes and these actions. Rights issues are a gap.
+
+**Errors:** `404` unknown ticker.
 
 ### GET /tickers/{symbol}/chart
 
@@ -1616,6 +1639,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.17.0 | 2026-12-10 | Added `GET /tickers/{symbol}/actions` (#192): stored dividends and splits, with a per-split `history` check of the stored price scale. Additive only. |
 | 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
 | 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |

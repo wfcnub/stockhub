@@ -282,3 +282,24 @@ class LatestIndicatorsResponse(BaseModel):
     ticker: str
     date: str | None
     indicators: list[LatestIndicatorRow]
+
+
+class CorporateActionItem(BaseModel):
+    """One dividend or split (#192)."""
+
+    ex_date: str
+    action_type: Literal["dividend", "split"]
+    # Dividend per share in the quote currency, or new shares per old share for a split.
+    value: float
+    # Splits inside the stored price history: whether the stored bars around the ex-date are
+    # on one scale. Null for dividends and for splits outside the stored history.
+    history: Literal["consistent", "unadjusted", "unknown"] | None = None
+
+
+class CorporateActionsResponse(BaseModel):
+    """Response for GET /tickers/{symbol}/actions (#192)."""
+
+    symbol: str
+    currency: str
+    source: str
+    actions: list[CorporateActionItem]

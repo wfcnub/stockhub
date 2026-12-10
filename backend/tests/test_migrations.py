@@ -36,6 +36,7 @@ APP_TABLES = {
     "webhook_subscriptions",
     "webhook_deliveries",
     "index_tickers",
+    "corporate_actions",
 }
 
 

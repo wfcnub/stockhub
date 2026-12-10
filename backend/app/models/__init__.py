@@ -1,5 +1,6 @@
 from app.db.database import Base, SessionLocal, engine, get_db
 from app.models.alerts import ApiKey, WebhookDelivery, WebhookSubscription
+from app.models.corporate_action import CorporateAction
 from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.journal import JournalTrade
@@ -36,4 +37,5 @@ __all__ = [
     "ApiKey",
     "WebhookSubscription",
     "WebhookDelivery",
+    "CorporateAction",
 ]
