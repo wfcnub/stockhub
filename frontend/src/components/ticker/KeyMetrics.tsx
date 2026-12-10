@@ -3,18 +3,24 @@
 import type { KeyMetrics as KeyMetricsType } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { formatDate, formatNumber, formatPercent, formatRupiahCompact } from '@/lib/format';
+import { DEFAULT_CURRENCY, formatDate, formatMoneyCompact, formatNumber, formatPercent } from '@/lib/format';
+import { HOME_EXCHANGE } from '@/lib/symbols';
 
 interface KeyMetricsProps {
   symbol: string;
   name: string | null;
   sector: string | null;
   metrics: KeyMetricsType | null;
+  /** Listing exchange and quote currency (#147); a missing value means IDX and rupiah. */
+  exchange?: string | null;
+  currency?: string | null;
 }
 
-export function KeyMetrics({ symbol, name, sector, metrics }: KeyMetricsProps) {
+export function KeyMetrics({ symbol, name, sector, metrics, exchange, currency }: KeyMetricsProps) {
+  const quoteCurrency = (currency || DEFAULT_CURRENCY).toUpperCase();
+  const listing = (exchange || HOME_EXCHANGE).toUpperCase();
   const metricsData = [
-    { label: 'Market cap (IDR)', value: formatRupiahCompact(metrics?.market_cap) },
+    { label: `Market cap (${quoteCurrency})`, value: formatMoneyCompact(metrics?.market_cap, quoteCurrency) },
     { label: 'P/E ratio', value: formatNumber(metrics?.pe_ratio) },
     { label: 'PBV', value: formatNumber(metrics?.pbv) },
     { label: 'Dividend yield', value: formatPercent(metrics?.dividend_yield) },
@@ -28,6 +34,9 @@ export function KeyMetrics({ symbol, name, sector, metrics }: KeyMetricsProps) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="font-mono text-3xl font-bold tracking-tight md:text-4xl">{symbol}</h2>
+            <Badge variant="outline" title={`Listed on ${listing}, quoted in ${quoteCurrency}`}>
+              {listing} · {quoteCurrency}
+            </Badge>
             {sector ? <Badge variant="secondary">{sector}</Badge> : null}
           </div>
           <p className="mt-1 truncate text-base text-muted-foreground md:text-lg">{name}</p>

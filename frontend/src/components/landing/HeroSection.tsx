@@ -24,12 +24,12 @@ export function HeroSection() {
     >
       <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="max-w-2xl">
-          <p className="text-sm font-semibold text-muted-foreground">IDX market data</p>
+          <p className="text-sm font-semibold text-muted-foreground">Market data</p>
           <h2
             id="hero-title"
             className="mt-2 text-4xl leading-[1.05] font-extrabold tracking-tight text-balance md:text-6xl"
           >
-            Charts and signal screens for Indonesian stocks
+            Charts and signal screens for listed stocks
           </h2>
 
           {isLoading ? (
