@@ -42,6 +42,8 @@ import type {
   WatchlistItemCreate,
   WatchlistSummary,
   WatchlistsListResponse,
+  ConfluenceParams,
+  ConfluenceResponse,
 } from '@/types';
 
 // Re-exported because pages import it from '@/lib/api'.
@@ -428,6 +430,10 @@ export function getSignalSummary(
   options: RequestOptions = {},
 ): Promise<SignalSummaryResponse> {
   return request(client.get<SignalSummaryResponse>('/signals/summary', withSignal({ params }, options)));
+}
+
+export function getConfluence(params: ConfluenceParams, options: RequestOptions = {}): Promise<ConfluenceResponse> {
+  return request(client.get<ConfluenceResponse>('/signals/confluence', withSignal({ params }, options)));
 }
 
 export function getSimilarSignals(
