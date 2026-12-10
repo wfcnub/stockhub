@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { HOME_EXCHANGE } from '@/lib/symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -92,7 +93,19 @@ export function SwitchField({
   );
 }
 
-export function SymbolCell({ symbol, name, href }: { symbol: string; name: string | null; href: string }) {
+export function SymbolCell({
+  symbol,
+  name,
+  href,
+  exchange,
+}: {
+  symbol: string;
+  name: string | null;
+  href: string;
+  /** Shown before the name for markets other than IDX (#148), so a mixed list says where each row trades. */
+  exchange?: string | null;
+}) {
+  const market = exchange && exchange.toUpperCase() !== HOME_EXCHANGE ? exchange.toUpperCase() : null;
   return (
     <div className="min-w-0">
       <Link
@@ -101,7 +114,11 @@ export function SymbolCell({ symbol, name, href }: { symbol: string; name: strin
       >
         {symbol}
       </Link>
-      <p className="max-w-[14rem] truncate text-xs text-muted-foreground">{name}</p>
+      <p className="max-w-[14rem] truncate text-xs text-muted-foreground">
+        {market ? <span className="font-medium">{market}</span> : null}
+        {market && name ? ' · ' : null}
+        {name}
+      </p>
     </div>
   );
 }

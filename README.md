@@ -128,6 +128,9 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Mode switch: divergence screener, triangle screener or fundamentals screener
 - Configurable detection windows and filters per mode
 - "Add to watchlist" in each expanded row
+- Market bar (#148): Exchange and Asset class filters for every tab, sent to the server as `exchange` and
+  `asset_class` and kept in the URL. Rows outside IDX show their exchange, link to `/tickers/EXCHANGE:SYMBOL`, and
+  show prices and amounts in their own currency (`US$ 12,40 B`); rupiah amounts stay bare.
 - Fundamentals tab (`/screener?mode=fundamentals`): filter active tickers by index, sector, P/E, P/BV, dividend
   yield, ROE, market cap (`10T`, `500B`), 20-day traded value and active signals, then sort on the server by any
   metric. Missing Yahoo values show as a dash, data older than the stale window is flagged, and a coverage card shows

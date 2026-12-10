@@ -7,6 +7,7 @@ import { ControlShell } from '@/components/layout/ControlShell';
 import { DivergenceScreener } from '@/components/screener/DivergenceScreener';
 import { EdgeGateToggle } from '@/components/screener/EdgeGateToggle';
 import { FundamentalsScreener } from '@/components/screener/FundamentalsScreener';
+import { MarketFilterBar } from '@/components/screener/MarketFilterBar';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -14,6 +15,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
 import { applyEdgeGate, resolveEdgeStatus } from '@/lib/signalAudit';
+import { applyMarketParams } from '@/lib/markets';
+import type { MarketFilter } from '@/lib/markets';
 import {
   DEFAULT_AGGRESSIVE_RIGHT_MAX,
   DEFAULT_AGGRESSIVE_RIGHT_MIN,
@@ -53,6 +56,7 @@ import type {
   DivergenceWindowField,
   GradeFilter,
   ScreenerMode,
+  ScreenerTicker,
   SignalFilter,
   StrategyFilter,
   TriangleDirectionFilter,
@@ -85,6 +89,7 @@ function ScreenerContent() {
   const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
   const [minTradedValue, setMinTradedValue] = useState<number | null>(initial.minTradedValue);
   const [showExperimental, setShowExperimental] = useState(initial.showExperimental);
+  const [market, setMarket] = useState<MarketFilter>(initial.market);
   const [divergenceSettings, setDivergenceSettings] = useState<DivergenceSettings>(initial.divergence);
   const {
     pivotLeft: pivotLeftWindow,
@@ -112,13 +117,13 @@ function ScreenerContent() {
   }, [triangleIncludePotential, triangleIncludeBreakouts, triangleStateFilter]);
 
   const buildDivergenceTickerHref = useCallback(
-    (symbol: string) => divergenceTickerHref(symbol, { includeInvalidated }),
+    (ticker: ScreenerTicker) => divergenceTickerHref(ticker, { includeInvalidated }),
     [includeInvalidated],
   );
 
   const buildTriangleTickerHref = useCallback(
-    (symbol: string) => {
-      return triangleTickerHref(symbol, {
+    (ticker: ScreenerTicker) => {
+      return triangleTickerHref(ticker, {
         type: triangleTypeFilter,
         state: triangleStateFilter,
         direction: triangleDirectionFilter,
@@ -159,6 +164,7 @@ function ScreenerContent() {
       includeInvalidated,
     },
     minTradedValue,
+    market,
   );
   const divergenceQuery = useQuery({
     ...divergenceScreenerQuery(lookbackDays, divergenceParams),
@@ -182,6 +188,7 @@ function ScreenerContent() {
     },
     effectiveTriangleState,
     minTradedValue,
+    market,
   );
   // Neither "potential" nor "breakout" selected: nothing to ask the server for.
   const triangleQuery = useQuery({
@@ -217,6 +224,7 @@ function ScreenerContent() {
       lookbackDays,
       minTradedValue,
       showExperimental,
+      market,
       divergence: {
         pivotLeft: pivotLeftWindow,
         confirmedMin: confirmedRightMin,
@@ -255,6 +263,7 @@ function ScreenerContent() {
     lookbackDays,
     minTradedValue,
     showExperimental,
+    market,
     pivotLeftWindow,
     confirmedRightMin,
     confirmedRightMax,
@@ -399,7 +408,21 @@ function ScreenerContent() {
 
     setMode(nextMode);
     setPage(0);
-    if (nextMode === 'fundamentals') router.replace('/screener?mode=fundamentals', { scroll: false });
+    if (nextMode === 'fundamentals') {
+      const params = applyMarketParams(new URLSearchParams({ mode: 'fundamentals' }), market);
+      router.replace(`/screener?${params.toString()}`, { scroll: false });
+    }
+  };
+
+  // One market filter for every tab; the fundamentals tab reads it from the URL.
+  const handleMarketChange = (next: MarketFilter) => {
+    setMarket(next);
+    setPage(0);
+    if (mode === 'fundamentals') {
+      const params = applyMarketParams(new URLSearchParams(searchParams.toString()), next);
+      params.delete('page');
+      router.replace(`/screener?${params.toString()}`, { scroll: false });
+    }
   };
 
   const divergenceCounts = summarizeDivergences(divergenceResults);
@@ -432,6 +455,7 @@ function ScreenerContent() {
           />
         ) : null}
       </div>
+      <MarketFilterBar value={market} onChange={handleMarketChange} />
 
       {mode === 'fundamentals' ? (
         <FundamentalsScreener detectors={detectors} />

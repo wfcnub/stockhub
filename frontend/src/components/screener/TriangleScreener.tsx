@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
-import { formatCompact, formatDecimal, formatNumber } from '@/lib/format';
+import { formatAmountCompact, formatDecimal, formatNumber } from '@/lib/format';
 import {
   getTriangleConfidenceTier,
   getTriangleVolumeTier,
@@ -40,6 +40,7 @@ import {
   toTriangleStateFilter,
   toTriangleTypeFilter,
   triangleStrategyId,
+  type ScreenerTicker,
   type TriangleDirectionFilter,
   type TriangleStateFilter,
   type TriangleSummary,
@@ -84,7 +85,7 @@ export interface TriangleScreenerProps {
   onIndexCodeChange: (value: string) => void;
   onReset: () => void;
   onApply: () => void;
-  getTickerHref: (symbol: string) => string;
+  getTickerHref: (ticker: ScreenerTicker) => string;
 }
 
 function DirectionCell({ direction }: { direction: BreakoutDirection | null }) {
@@ -154,7 +155,12 @@ export function TriangleScreener({
         id: 'symbol',
         header: 'Symbol',
         cell: ({ row }) => (
-          <SymbolCell symbol={row.original.symbol} name={row.original.name} href={getTickerHref(row.original.symbol)} />
+          <SymbolCell
+            symbol={row.original.symbol}
+            name={row.original.name}
+            exchange={row.original.exchange}
+            href={getTickerHref(row.original)}
+          />
         ),
       },
       {
@@ -213,7 +219,9 @@ export function TriangleScreener({
         id: 'avg_traded_value_20d',
         header: '20d avg value',
         cell: ({ row }) => (
-          <span className="text-muted-foreground tabular-nums">{formatCompact(row.original.avg_traded_value_20d)}</span>
+          <span className="text-muted-foreground tabular-nums">
+            {formatAmountCompact(row.original.avg_traded_value_20d, row.original.currency)}
+          </span>
         ),
       },
       {

@@ -17,7 +17,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { DetectorRegistryEntry } from '@/lib/chartPageState';
-import { formatCompact, formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
+import { marketQueryParams } from '@/lib/markets';
+import { tickerHref } from '@/lib/symbols';
+import { formatAmountCompact, formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
 import {
   DEFAULT_FUNDAMENTALS_FILTERS,
   FIELD_LABELS,
@@ -72,7 +74,12 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
   const [state, setState] = useFundamentalsUrlState();
   const params = useMemo(() => toFundamentalsQueryParams(state), [state]);
   const screener = useQuery(fundamentalsScreenerQuery(params));
-  const coverage = useQuery(fundamentalsCoverageQuery(state.filters.indexCode || null));
+  const coverage = useQuery(
+    fundamentalsCoverageQuery({
+      ...(state.filters.indexCode ? { index_code: state.filters.indexCode } : {}),
+      ...marketQueryParams(state.market),
+    }),
+  );
 
   const data = screener.data;
   const total = data?.total ?? 0;
@@ -406,7 +413,7 @@ const COLUMNS: Column[] = [
     sort: 'symbol',
     render: (row) => (
       <div className="min-w-0 [&_p]:max-w-[9rem]">
-        <SymbolCell symbol={row.symbol} name={row.name} href={`/tickers/${row.symbol}`} />
+        <SymbolCell symbol={row.symbol} name={row.name} exchange={row.exchange} href={tickerHref(row)} />
         {row.sector ? <p className="max-w-[11rem] truncate text-xs text-muted-foreground">{row.sector}</p> : null}
       </div>
     ),
@@ -418,7 +425,7 @@ const COLUMNS: Column[] = [
     align: 'right',
     render: (row) => (
       <Metric row={row} field="market_cap">
-        {formatCompact(row.market_cap)}
+        {formatAmountCompact(row.market_cap, row.currency)}
       </Metric>
     ),
   },
@@ -482,7 +489,7 @@ const COLUMNS: Column[] = [
     label: 'Traded 20d',
     sort: 'avg_traded_value_20d',
     align: 'right',
-    render: (row) => formatCompact(row.avg_traded_value_20d),
+    render: (row) => formatAmountCompact(row.avg_traded_value_20d, row.currency),
   },
   {
     key: 'active_signals',

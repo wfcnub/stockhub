@@ -44,3 +44,37 @@ export function parseAssetClass(raw: string | null | undefined): string {
   const value = (raw ?? '').trim().toLowerCase();
   return ASSET_CLASS_OPTIONS.some((option) => option.value === value) ? value : '';
 }
+
+/** The exchange and asset-class filters shared by /tickers and every /screener tab; `''` means any. */
+export interface MarketFilter {
+  exchange: string;
+  assetClass: string;
+}
+
+export const ANY_MARKET: MarketFilter = { exchange: '', assetClass: '' };
+
+/** The market filter from URL parameters `exchange` and `asset_class`; unknown values are dropped. */
+export function parseMarketFilter(get: (key: string) => string | null): MarketFilter {
+  return { exchange: parseExchange(get('exchange')), assetClass: parseAssetClass(get('asset_class')) };
+}
+
+/** Sets (or removes) `exchange` and `asset_class`; the same names are used in the URL and the API. */
+export function applyMarketParams(params: URLSearchParams, market: MarketFilter): URLSearchParams {
+  if (market.exchange) params.set('exchange', market.exchange);
+  else params.delete('exchange');
+  if (market.assetClass) params.set('asset_class', market.assetClass);
+  else params.delete('asset_class');
+  return params;
+}
+
+/** The market filter as API query parameters, leaving out "any". */
+export function marketQueryParams(market: MarketFilter): { exchange?: string; asset_class?: string } {
+  return {
+    ...(market.exchange ? { exchange: market.exchange } : {}),
+    ...(market.assetClass ? { asset_class: market.assetClass } : {}),
+  };
+}
+
+export function hasMarketFilter(market: MarketFilter): boolean {
+  return Boolean(market.exchange || market.assetClass);
+}
