@@ -380,7 +380,9 @@ test.describe('watchlists', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
     await expect(page.getByRole('list', { name: 'Watchlists' }).getByText(`${name} renamed`)).toHaveCount(0);
     await expect(page.getByTestId('watchlist-detail').getByText('Core banks')).toBeVisible();
-    expect(problems).toEqual([]);
+    // The duplicate add above is meant to answer 409 (and the browser logs it); nothing else may fail.
+    const expectedConflict = /\b409\b.*\/api\/v1\/watchlists\/\d+\/items$/;
+    expect(problems.filter((problem) => !expectedConflict.test(problem))).toEqual([]);
   });
 
   test('a ticker page adds its symbol to a new list from the popover', async ({ page }) => {
