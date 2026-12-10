@@ -26,6 +26,28 @@
             ],
             "title": "Avg Mfe Pct"
           },
+          "baseline_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci High"
+          },
+          "baseline_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci Low"
+          },
           "baseline_excess_pct": {
             "anyOf": [
               {
@@ -58,6 +80,16 @@
               }
             ],
             "title": "Ci Low"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "expectancy_pct": {
             "anyOf": [
@@ -380,6 +412,16 @@
             "title": "Directions",
             "type": "array"
           },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
           "horizons": {
             "items": {
               "type": "integer"
@@ -458,6 +500,16 @@
       "DetectorStrategyResponse": {
         "description": "Per-strategy maturity label and measured track record.",
         "properties": {
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -702,6 +754,16 @@
           "confirmation_timestamp": {
             "title": "Confirmation Timestamp",
             "type": "integer"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "grade": {
             "enum": [
@@ -2250,6 +2312,28 @@
             ],
             "title": "Avg Mfe Pct"
           },
+          "baseline_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci High"
+          },
+          "baseline_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci Low"
+          },
           "baseline_excess_pct": {
             "anyOf": [
               {
@@ -2282,6 +2366,16 @@
               }
             ],
             "title": "Ci Low"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "expectancy_pct": {
             "anyOf": [
@@ -3312,6 +3406,16 @@
           "confidence_score": {
             "title": "Confidence Score",
             "type": "integer"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "formation_start_timestamp": {
             "title": "Formation Start Timestamp",

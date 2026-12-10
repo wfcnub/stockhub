@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.3.1)
+# StockHub API Contract (v1.4.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -614,6 +614,7 @@ Returns recent divergence signals across market.
       "symbol": "BBCA",
       "name": "Bank Central Asia Tbk",
       "avg_traded_value_20d": 512000000000.0,
+      "edge_status": "no_edge",
       "is_invalidated": false,
       "strategy_type": "BULLISH_AGGRESSIVE",
       "type": "regular",
@@ -641,6 +642,8 @@ Returns recent divergence signals across market.
   ]
 }
 ```
+
+`edge_status` (v1.4.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
 
 ---
 
@@ -738,6 +741,7 @@ Returns recent triangle signals across market.
       "symbol": "BBCA",
       "name": "Bank Central Asia Tbk",
       "avg_traded_value_20d": 512000000000.0,
+      "edge_status": "unproven",
       "triangle_type": "symmetrical",
       "state": "breakout",
       "breakout_direction": "bullish",
@@ -780,6 +784,7 @@ Detection notes:
   - 2+ closes: confirmed breakout (high baseline).
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
+- `edge_status` (v1.4.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
 - `404`: `Index not found` when `index_code` is unknown/inactive
@@ -996,7 +1001,7 @@ Known legacy deviation:
 
 ## 12. Signal History, Audit Stats & Detector Registry
 
-Read-only endpoints over persisted `signal_events`, `signal_outcomes`, and `signal_bucket_stats` (see `SIGNAL_HISTORY.md` and `DB_DESIGN.md` v1.4.0).
+Read-only endpoints over persisted `signal_events`, `signal_outcomes`, and `signal_bucket_stats` (see `SIGNAL_HISTORY.md` and `DB_DESIGN.md` v1.5.0).
 
 Shared `AuditStats` shape:
 ```json
@@ -1016,17 +1021,28 @@ Shared `AuditStats` shape:
   "avg_mae_pct": -2.1,
   "invalidation_rate": 0.1429,
   "baseline_excess_pct": 0.41,
+  "baseline_excess_ci_low": -0.22,
+  "baseline_excess_ci_high": 1.05,
   "low_sample": false,
-  "horizon": 20
+  "horizon": 20,
+  "edge_status": "unproven"
 }
 ```
 `low_sample` is `true` when `n < 30`. `expectancy_pct` is mean `exit_return_pct` across resolved signals (invalidated signals are booked at the close of their invalidation bar, net of round-trip `fee_bps`).
+
+`edge_status` (#186, v1.4.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
+- `edge`: `baseline_excess_ci_low > 0`
+- `no_edge`: `baseline_excess_ci_high < 0`
+- `unproven`: the CI straddles 0, `low_sample` is `true`, or no CI is stored yet (stats rebuilt before v1.4.0 read as `unproven` until the next post-sync rebuild).
+
+The backend never filters on `edge_status`; clients decide what to show.
 
 ### GET /detectors
 
 Returns all registered signal detector plugins with per-detector and per-strategy `maturity` (`stable` | `experimental`) and their latest measured `track_record` sourced from `signal_bucket_stats` (`scope="ALL"`). No numbers are hardcoded; `track_record` is `null` before backfill.
 
 - Divergence strategies `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` are marked `experimental`; `BULLISH_CONFIRMED` and triangle `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` are `stable`.
+- `edge_status` on each detector (current `version`, `bucket_hash="all"`) and each strategy is the status at the detector's `default_horizon` (20 bars), `scope="ALL"`; it is `unproven` when no stats exist. Every `AuditStats` inside `track_record.horizons` also carries its own `edge_status` for that horizon.
 
 **Response:**
 ```json
@@ -1045,6 +1061,7 @@ Returns all registered signal detector plugins with per-detector and per-strateg
       "bucket_keys": ["sub_type", "grade"],
       "overlay_kind": "lines",
       "default_params": {},
+      "edge_status": "no_edge",
       "track_record": {
         "source": "signal_bucket_stats",
         "detector_version": "1.0.0",
@@ -1052,9 +1069,9 @@ Returns all registered signal detector plugins with per-detector and per-strateg
         "horizons": { "20": "<AuditStats>" }
       },
       "strategies": [
-        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "track_record": null },
-        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "track_record": null },
-        { "id": "BULLISH_EMERGING", "maturity": "experimental", "track_record": null }
+        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "edge_status": "unproven", "track_record": null },
+        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "edge_status": "unproven", "track_record": null },
+        { "id": "BULLISH_EMERGING", "maturity": "experimental", "edge_status": "unproven", "track_record": null }
       ]
     }
   ]
@@ -1121,7 +1138,7 @@ Returns persisted historical signal events, per-horizon graded outcomes, and tic
 
 ### GET /signals/summary
 
-Returns market-wide `AuditStats` for a detector and optional bucket filters (from `signal_bucket_stats` for full/no bucket filters, or aggregated on demand for partial bucket filters).
+Returns market-wide `AuditStats` for a detector and optional bucket filters (from `signal_bucket_stats` for full/no bucket filters, or aggregated on demand for partial bucket filters). `stats.edge_status` is the per-bucket edge gate at the requested `horizon` (default 20).
 
 **Query Parameters:**
 | Name | Type | Default | Description |
@@ -1222,6 +1239,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.4.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |
 | 1.2.10 | 2026-12-09 | `GET /sync/progress` now returns `200 {"status": "idle"}` (no job fields) when `sync_id` is omitted and no sync job is active, instead of `404` (#126). Explicit unknown `sync_id` still returns `404`. |

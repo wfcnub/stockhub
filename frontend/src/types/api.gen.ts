@@ -643,12 +643,22 @@ export interface components {
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
             avg_mfe_pct: number | null;
+            /** Baseline Excess Ci High */
+            baseline_excess_ci_high?: number | null;
+            /** Baseline Excess Ci Low */
+            baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
             ci_low: number | null;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Expectancy Pct */
             expectancy_pct: number | null;
             /** Hits */
@@ -749,6 +759,12 @@ export interface components {
             description: string;
             /** Directions */
             directions: string[];
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Horizons */
             horizons: number[];
             /** Id */
@@ -775,6 +791,12 @@ export interface components {
          * @description Per-strategy maturity label and measured track record.
          */
         DetectorStrategyResponse: {
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Id */
             id: string;
             /**
@@ -876,6 +898,12 @@ export interface components {
             confirmation_degree: number;
             /** Confirmation Timestamp */
             confirmation_timestamp: number;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /**
              * Grade
              * @enum {string}
@@ -1351,12 +1379,22 @@ export interface components {
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
             avg_mfe_pct: number | null;
+            /** Baseline Excess Ci High */
+            baseline_excess_ci_high?: number | null;
+            /** Baseline Excess Ci Low */
+            baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
             ci_low: number | null;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Expectancy Pct */
             expectancy_pct: number | null;
             /** Hits */
@@ -1704,6 +1742,12 @@ export interface components {
             confidence_level: "low" | "medium" | "high";
             /** Confidence Score */
             confidence_score: number;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
             /** Invalidation Level */

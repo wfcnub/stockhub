@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.4.0)
+# StockHub Database Design (v1.5.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -306,6 +306,8 @@ Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_ve
 | avg_mae_pct | DOUBLE PRECISION | NULL |
 | invalidation_rate | DOUBLE PRECISION | NULL |
 | baseline_excess_pct | DOUBLE PRECISION | NULL |
+| baseline_excess_ci_low | DOUBLE PRECISION | NULL (95% cluster-bootstrap CI of `baseline_excess_pct`, #186) |
+| baseline_excess_ci_high | DOUBLE PRECISION | NULL |
 | low_sample | BOOLEAN | NOT NULL, DEFAULT true |
 | computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
@@ -517,6 +519,8 @@ CREATE TABLE signal_bucket_stats (
     avg_mae_pct DOUBLE PRECISION,
     invalidation_rate DOUBLE PRECISION,
     baseline_excess_pct DOUBLE PRECISION,
+    baseline_excess_ci_low DOUBLE PRECISION,
+    baseline_excess_ci_high DOUBLE PRECISION,
     low_sample BOOLEAN DEFAULT true NOT NULL,
     computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_signal_bucket_stats PRIMARY KEY (detector_id, detector_version, bucket_hash, horizon_bars, scope)
@@ -529,6 +533,7 @@ CREATE TABLE signal_bucket_stats (
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.5.0 | 2026-12-10 | Revision `0004` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
 | 1.4.0 | 2026-12-09 | Revision `0003`: added `signal_events`, `signal_outcomes`, and `signal_bucket_stats` tables for persisted historical signal detection, outcome grading, and market-wide bucket statistics (#132). |
 | 1.3.1 | 2026-12-07 | No schema change. `key_metrics` and `tickers.name`/`sector`/`industry` are now filled by the sync worker (see the `key_metrics` section). `sync_status.status = 'error'` with `error_message` `NoPriceDataError: ...` marks a ticker the source has no data for on a first or full sync. |
 | 1.3.0 | 2026-11-15 | Revision `0002`: `sync_jobs.failed_tickers INTEGER NOT NULL DEFAULT 0`. Sync upserts use `ON CONFLICT` on `uq_prices_ticker_id_date` and `uq_technical_indicators_natural_key` and skip unchanged rows. |
