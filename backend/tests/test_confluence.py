@@ -1,0 +1,315 @@
+"""Signal confluence score (#151): pure components and the /signals/confluence endpoint."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.detectors import list_detectors
+from app.main import app
+from app.models import (
+    DailyPrice,
+    Index,
+    KeyMetric,
+    SignalBucketStats,
+    SignalEvent,
+    SignalOutcome,
+    Ticker,
+)
+from app.signals.confluence import (
+    PendingSignal,
+    agreement,
+    decay_clock,
+    drop_stale_and_duplicates,
+    freshness,
+    is_invalidated,
+    liquidity_component,
+    percentile_rank,
+)
+from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash
+
+# ----------------------------------------------------------------------------- pure
+
+
+def test_percentile_rank_best_is_one_and_ties_share_upper_rank():
+    assert percentile_rank([1.0, 2.0, 3.0, 4.0], 4.0) == 1.0
+    assert percentile_rank([1.0, 2.0, 2.0, 4.0], 2.0) == 0.75
+    assert percentile_rank([], 1.0) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("excess", "window", "half"),
+    [
+        ({5: 0.2, 10: 0.6, 20: 1.0, 60: 0.4}, 20, 8.75),  # half of 1.0 reached between 5 and 10
+        ({5: 1.0, 10: 0.5, 20: 0.1, 60: -0.2}, 5, 2.5),  # interpolated from E(0)=0
+        ({5: -0.1, 10: -0.3, 20: 0.0, 60: None}, None, None),  # no positive excess: no window
+        ({}, None, None),
+    ],
+)
+def test_decay_clock(excess, window, half):
+    w, h = decay_clock(excess)
+    assert w == window
+    if half is None:
+        assert h is None
+    else:
+        assert h == pytest.approx(half, abs=0.01)
+
+
+def test_component_bounds():
+    assert freshness(0, 20) == 1.0
+    assert freshness(10, 20) == 0.5
+    assert freshness(30, 20) == 0.0
+    assert freshness(0, None) == 0.0
+    # opposite-direction signals subtract; clamped to [0, 1]
+    assert agreement(2, 0, 2) == 1.0
+    assert agreement(1, 1, 2) == 0.0
+    assert agreement(1, 2, 2) == 0.0
+    assert agreement(3, 0, 2) == 1.0
+    # liquidity saturates at the median: screens thin names, does not reward mega-caps
+    assert liquidity_component(0.25) == 0.5
+    assert liquidity_component(0.5) == 1.0
+    assert liquidity_component(0.99) == 1.0
+    assert liquidity_component(None) == 0.0
+
+
+def test_invalidation_by_direction():
+    assert is_invalidated("bullish", 90.0, 95.0)
+    assert not is_invalidated("bullish", 96.0, 95.0)
+    assert is_invalidated("bearish", 110.0, 105.0)
+    assert not is_invalidated("bullish", None, 95.0)
+    assert not is_invalidated("bullish", 90.0, None)
+
+
+def _sig(event_id, ticker_id, *, age=1, day=date(2026, 12, 9), inv=95.0, strategy="S"):
+    detector = list_detectors()[0]
+    return PendingSignal(
+        event_id=event_id,
+        ticker_id=ticker_id,
+        symbol=f"T{ticker_id}",
+        index_id=1,
+        detector=detector,
+        strategy_id=strategy,
+        direction="bullish",
+        sub_type="regular",
+        signal_date=day,
+        age_bars=age,
+        invalidation_level=inv,
+    )
+
+
+def test_drop_stale_invalidated_and_duplicates():
+    signals = [
+        _sig(1, 1, day=date(2026, 12, 1), age=6),
+        _sig(2, 1, day=date(2026, 12, 8), age=2),  # newer repeat of the same strategy wins
+        _sig(3, 2, age=25),  # older than the 20-bar horizon: stale grading
+        _sig(4, 3, inv=105.0),  # bullish, close 100 is already below invalidation 105
+        _sig(5, 4, strategy="OTHER"),
+    ]
+    kept = drop_stale_and_duplicates(signals, {1: 100.0, 2: 100.0, 3: 100.0, 4: 100.0})
+    assert sorted(s.event_id for s in kept) == [2, 5]
+
+
+# ----------------------------------------------------------------------------- API
+
+TODAY = date(2026, 12, 10)
+
+
+@pytest.fixture()
+def db_session(migrated_url: str) -> Iterator[Session]:
+    engine = create_engine(migrated_url)
+    try:
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def client(db_session: Session) -> Iterator[TestClient]:
+    def _override():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _sessions(n: int) -> list[date]:
+    days: list[date] = []
+    d = TODAY
+    while len(days) < n:
+        if d.weekday() < 5:
+            days.append(d)
+        d -= timedelta(days=1)
+    return sorted(days)
+
+
+def _stats(db: Session, strategy: str, horizon: int, *, excess: float, ci=(0.0, 0.0), low=False):
+    db.add(
+        SignalBucketStats(
+            detector_id="divergence",
+            detector_version=next(d.version for d in list_detectors() if d.id == "divergence"),
+            bucket_hash=compute_strategy_bucket_hash(strategy),
+            horizon_bars=horizon,
+            scope=SCOPE_ALL,
+            bucket={},
+            n=10 if low else 400,
+            hits=200,
+            misses=200,
+            invalidated=0,
+            pending=0,
+            win_rate=0.5,
+            expectancy_pct=0.1,
+            ci_low=None,
+            ci_high=None,
+            win_rate_ci_low=None,
+            win_rate_ci_high=None,
+            avg_mfe_pct=None,
+            avg_mae_pct=None,
+            invalidation_rate=None,
+            baseline_excess_pct=excess,
+            baseline_excess_ci_low=ci[0],
+            baseline_excess_ci_high=ci[1],
+            low_sample=low,
+            computed_at=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        )
+    )
+
+
+@pytest.fixture()
+def market(db_session: Session) -> dict[str, Ticker]:
+    """Six JCI banks with prices and fundamentals; signals on three of them."""
+    db = db_session
+    index = Index(code="JCI", name="Jakarta")
+    db.add(index)
+    db.flush()
+    days = _sessions(30)
+    tickers: dict[str, Ticker] = {}
+    # symbol: (close, volume, roe, pbv)
+    spec = {
+        "AAAA": (100.0, 5_000_000, 20.0, 1.0),
+        "BBBB": (100.0, 1_000_000, 10.0, 3.0),
+        "CCCC": (100.0, 100_000, 5.0, -2.0),  # negative equity: P/BV missing, not "cheap"
+        "DDDD": (100.0, 3_000_000, 15.0, 57_000.0),  # bad data: P/BV missing
+        "EEEE": (100.0, 2_000_000, 12.0, 2.0),
+        "FFFF": (100.0, 4_000_000, 8.0, 1.5),
+    }
+    for symbol, (close, volume, roe, pbv) in spec.items():
+        t = Ticker(symbol=symbol, index_id=index.id, sector="Financials")
+        db.add(t)
+        db.flush()
+        tickers[symbol] = t
+        for d in days:
+            db.add(
+                DailyPrice(
+                    ticker_id=t.id,
+                    date=d,
+                    open=close,
+                    high=close,
+                    low=close,
+                    close=close,
+                    volume=volume,
+                )
+            )
+        db.add(KeyMetric(ticker_id=t.id, observation_date=TODAY, roe=roe, pbv=pbv))
+
+    div = next(d for d in list_detectors() if d.id == "divergence")
+
+    def event(t: Ticker, age: int, strategy: str, *, direction="bullish", inv=90.0, key=""):
+        e = SignalEvent(
+            ticker_id=t.id,
+            detector_id="divergence",
+            detector_version=div.version,
+            params_hash="p",
+            dedup_key=f"{t.symbol}-{age}-{strategy}-{key}",
+            signal_date=days[-1 - age],
+            direction=direction,
+            sub_type=strategy,
+            entry_price=100.0,
+            invalidation_level=inv,
+            target_level=None,
+            geometry={},
+            context={"strategy_type": strategy},
+            bucket={},
+        )
+        db.add(e)
+        db.flush()
+        db.add(SignalOutcome(event_id=e.id, horizon_bars=20, status="pending", fee_bps=0.0))
+
+    event(tickers["AAAA"], 2, "BULLISH_CONFIRMED")
+    event(tickers["BBBB"], 4, "BULLISH_CONFIRMED")
+    event(tickers["BBBB"], 10, "BULLISH_CONFIRMED", key="old")  # older repeat: dropped
+    event(tickers["CCCC"], 1, "BULLISH_EMERGING")  # experimental, unproven: edge scores 0
+    event(tickers["DDDD"], 1, "BULLISH_CONFIRMED", inv=120.0)  # already invalidated
+    event(tickers["EEEE"], 25, "BULLISH_CONFIRMED")  # past the horizon: stale
+
+    for h, e in {5: 0.5, 10: 1.0, 20: 1.5, 60: 0.8}.items():
+        _stats(db, "BULLISH_CONFIRMED", h, excess=e, ci=(0.4, 2.6) if h == 20 else (0.1, 1.0))
+    _stats(db, "BULLISH_EMERGING", 20, excess=0.2, ci=(-1.0, 1.4))
+    db.commit()
+    return tickers
+
+
+def test_confluence_ranks_live_signals(client: TestClient, market) -> None:
+    r = client.get(
+        "/api/v1/signals/confluence", params={"index_code": "JCI", "include_experimental": True}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["direction"] == "bullish"
+    assert body["as_of"] == TODAY.isoformat()
+    assert body["weights"]["edge"] == pytest.approx(0.4)
+    symbols = [i["symbol"] for i in body["items"]]
+    # DDDD (invalidated) and EEEE (stale) are excluded; BBBB appears once
+    assert symbols == ["AAAA", "BBBB", "CCCC"]
+    assert body["total"] == 3
+
+    a, b, c = body["items"]
+    assert a["components"]["edge"] == 1.0
+    assert a["components"]["freshness"] == pytest.approx(1 - 2 / 20)
+    assert [s["age_bars"] for s in b["signals"]] == [4]
+    assert b["signals"][0]["edge_window_bars"] == 20
+    assert b["signals"][0]["half_edge_bars"] == pytest.approx(7.5)
+    # unproven bucket: edge 0, no decay window (only a 20-bar row), still listed
+    assert c["components"]["edge"] == 0.0
+    assert c["signals"][0]["edge_status"] == "unproven"
+    # negative-equity P/BV is missing, not cheap; ROE still counts
+    assert "pbv" in c["missing"] and "roe" not in c["missing"]
+    # thin name: lowest traded value in the index
+    assert c["components"]["liquidity"] < a["components"]["liquidity"] == 1.0
+    assert 0 <= c["score"] < b["score"] < a["score"] <= 100
+
+
+def test_confluence_filters_and_paging(client: TestClient, market) -> None:
+    # experimental strategies (CCCC's BULLISH_EMERGING) are hidden by default
+    default = client.get("/api/v1/signals/confluence").json()
+    assert [i["symbol"] for i in default["items"]] == ["AAAA", "BBBB"]
+
+    r = client.get(
+        "/api/v1/signals/confluence",
+        params={
+            "include_experimental": True,
+            "min_traded_value": 50_000_000,
+            "limit": 1,
+            "offset": 1,
+        },
+    )
+    body = r.json()
+    assert body["total"] == 2  # CCCC's 10M median traded value is below the floor
+    assert [i["symbol"] for i in body["items"]] == ["BBBB"]
+
+    bearish = client.get("/api/v1/signals/confluence", params={"direction": "bearish"}).json()
+    assert bearish["items"] == []
+
+    assert (
+        client.get("/api/v1/signals/confluence", params={"index_code": "NOPE"}).status_code == 404
+    )
+    assert client.get("/api/v1/signals/confluence", params={"direction": "up"}).status_code == 422
