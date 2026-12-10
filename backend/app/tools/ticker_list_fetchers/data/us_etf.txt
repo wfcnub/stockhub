@@ -1,0 +1,8 @@
+# Curated US ETF list (#142). No live source: this file IS the list; removing a line deactivates the ETF on the next sync.
+# Create the index with exchange US and asset_class etf.
+SPY
+QQQ
+EIDO
+GLD
+USO
+TLT

@@ -96,6 +96,23 @@ class Settings(BaseSettings):
     # Refresh tickers.name/sector/industry and today's key_metrics row from the data source
     # after a ticker's prices (one extra request per synced ticker; failures never fail a ticker).
     SYNC_COMPANY_INFO: bool = True
+    # Skip the company-info refresh while the ticker's newest key_metrics row is younger than
+    # this many days (#142: 7 = weekly, for large US indexes). 0 = refresh on every sync that
+    # wrote prices (the behaviour before #142).
+    SYNC_COMPANY_INFO_MAX_AGE_DAYS: int = Field(default=0, ge=0)
+
+    # Yahoo request pacing (#142, see app/tools/rate_limit.py). Names match deploy/.env.example.
+    # Minimum seconds between request starts across all sync threads (+ up to 50% jitter);
+    # 0 = no pacing.
+    YFINANCE_RATE_LIMIT_DELAY: float = Field(default=0.0, ge=0.0)
+    # Retries of a "Too Many Requests" answer, with exponential backoff from
+    # YFINANCE_BACKOFF_SECONDS (5, 10, 20 s ...). Other errors are not retried here.
+    YFINANCE_MAX_RETRIES: int = Field(default=3, ge=0)
+    YFINANCE_BACKOFF_SECONDS: float = Field(default=5.0, ge=0.0)
+    # Tickers per batched price download (one yf.download call for many symbols). 1 = one
+    # request per ticker (the behaviour before #142). A symbol missing from a batch result is
+    # fetched on its own.
+    YFINANCE_BATCH_SIZE: int = Field(default=1, ge=1, le=200)
 
     # Per-market grading cost profile overrides (#140), JSON {"MARKET": "profile"}, e.g.
     # {"US_EQ": "us_zero_commission"}. Empty = each market's signed-off default
