@@ -4,10 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
-import type { AuditStats, DetectorMaturity, SignalSummaryParams } from '@/types';
+import type { AuditStats, DetectorMaturity, EdgeStatus, SignalSummaryParams } from '@/types';
 import { SIGNAL_AUDIT_HORIZONS, type SignalAuditHorizon } from '@/lib/chartPageState';
 import { signalSummaryQuery } from '@/lib/queries';
 import { describeTrackRecordEdge, formatRatePct, formatSignedPct, formatWinRateDisplay } from '@/lib/signalAudit';
+import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,8 @@ export interface ScreenerRowAuditPanelProps {
   detectorId: string;
   strategyLabel: string;
   maturity: DetectorMaturity;
+  /** Edge-gate verdict of this row (#186); null when the backend has not reported one. */
+  edgeStatus?: EdgeStatus | null;
   strategyTrackRecord: AuditStats | null;
   summaryParams: Omit<SignalSummaryParams, 'horizon'>;
   auditHref: string;
@@ -40,6 +43,7 @@ export function ScreenerRowAuditPanel({
   symbol,
   strategyLabel,
   maturity,
+  edgeStatus = null,
   strategyTrackRecord,
   summaryParams,
   auditHref,
@@ -61,6 +65,7 @@ export function ScreenerRowAuditPanel({
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-foreground">Similar setups · {strategyLabel}</span>
           <MaturityBadge maturity={maturity} />
+          <EdgeStatusBadge status={edgeStatus} />
           {Object.entries(bucketKeys).map(([k, v]) => (
             <Badge key={k} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
               {k}: {v}

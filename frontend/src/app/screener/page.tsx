@@ -5,12 +5,14 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { DivergenceScreener } from '@/components/screener/DivergenceScreener';
+import { EdgeGateToggle } from '@/components/screener/EdgeGateToggle';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
+import { applyEdgeGate, resolveEdgeStatus } from '@/lib/signalAudit';
 import {
   DEFAULT_AGGRESSIVE_RIGHT_MAX,
   DEFAULT_AGGRESSIVE_RIGHT_MIN,
@@ -41,6 +43,7 @@ import {
   resolveTriangleState,
   summarizeDivergences,
   summarizeTriangles,
+  triangleStrategyId,
   triangleTickerHref,
   updateDivergenceWindow,
 } from '@/lib/screenerLogic';
@@ -80,6 +83,7 @@ function ScreenerContent() {
 
   const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
   const [minTradedValue, setMinTradedValue] = useState<number | null>(initial.minTradedValue);
+  const [showExperimental, setShowExperimental] = useState(initial.showExperimental);
   const [divergenceSettings, setDivergenceSettings] = useState<DivergenceSettings>(initial.divergence);
   const {
     pivotLeft: pivotLeftWindow,
@@ -209,6 +213,7 @@ function ScreenerContent() {
       page,
       lookbackDays,
       minTradedValue,
+      showExperimental,
       divergence: {
         pivotLeft: pivotLeftWindow,
         confirmedMin: confirmedRightMin,
@@ -246,6 +251,7 @@ function ScreenerContent() {
     page,
     lookbackDays,
     minTradedValue,
+    showExperimental,
     pivotLeftWindow,
     confirmedRightMin,
     confirmedRightMax,
@@ -267,25 +273,56 @@ function ScreenerContent() {
     searchParams,
   ]);
 
-  const filteredDivergenceResults = useMemo(
-    () =>
-      filterDivergenceResults(divergenceResults, {
-        strategy: strategyFilter,
-        signal: signalFilter,
-        grade: gradeFilter,
-      }),
-    [gradeFilter, divergenceResults, signalFilter, strategyFilter],
+  const detectorsResult = useQuery(detectorsQuery());
+  const detectors = useMemo(
+    () => hydrateDetectorRegistry(detectorsResult.data?.detectors),
+    [detectorsResult.data?.detectors],
   );
 
-  const filteredTriangleResults = useMemo(
+  // Edge gate (#186): `no_edge` rows are hidden unless the user opts into experimental signals.
+  const divergenceGate = useMemo(
     () =>
-      filterTriangleResults(
-        triangleResults,
-        { type: triangleTypeFilter, direction: triangleDirectionFilter, minConfidence: triangleMinConfidence },
-        effectiveTriangleState,
+      applyEdgeGate(
+        filterDivergenceResults(divergenceResults, {
+          strategy: strategyFilter,
+          signal: signalFilter,
+          grade: gradeFilter,
+        }),
+        showExperimental,
+        (item) => resolveEdgeStatus(detectors, 'divergence', item.strategy_type, item.edge_status),
       ),
-    [effectiveTriangleState, triangleResults, triangleTypeFilter, triangleDirectionFilter, triangleMinConfidence],
+    [gradeFilter, divergenceResults, signalFilter, strategyFilter, showExperimental, detectors],
   );
+  const filteredDivergenceResults = divergenceGate.visible;
+
+  const triangleGate = useMemo(
+    () =>
+      applyEdgeGate(
+        filterTriangleResults(
+          triangleResults,
+          { type: triangleTypeFilter, direction: triangleDirectionFilter, minConfidence: triangleMinConfidence },
+          effectiveTriangleState,
+        ),
+        showExperimental,
+        (item) => resolveEdgeStatus(detectors, 'triangle', triangleStrategyId(item), item.edge_status),
+      ),
+    [
+      effectiveTriangleState,
+      triangleResults,
+      triangleTypeFilter,
+      triangleDirectionFilter,
+      triangleMinConfidence,
+      showExperimental,
+      detectors,
+    ],
+  );
+  const filteredTriangleResults = triangleGate.visible;
+  const activeHiddenCount = mode === 'divergence' ? divergenceGate.hiddenCount : triangleGate.hiddenCount;
+
+  const handleShowExperimentalChange = (checked: boolean) => {
+    setShowExperimental(checked);
+    setPage(0);
+  };
 
   const activeFilteredCount = mode === 'divergence' ? filteredDivergenceResults.length : filteredTriangleResults.length;
 
@@ -361,12 +398,6 @@ function ScreenerContent() {
     setPage(0);
   };
 
-  const detectorsResult = useQuery(detectorsQuery());
-  const detectors = useMemo(
-    () => hydrateDetectorRegistry(detectorsResult.data?.detectors),
-    [detectorsResult.data?.detectors],
-  );
-
   const divergenceCounts = summarizeDivergences(divergenceResults);
   const triangleCounts = summarizeTriangles(triangleResults);
   const { totalPages, visibleStart, visibleEnd } = getVisibleRange(activeFilteredCount, page, itemsPerPage);
@@ -381,17 +412,25 @@ function ScreenerContent() {
           : 'Recent triangle setups and breakouts, scored by confidence.'
       }
     >
-      <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
-        {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
-        <TabsList aria-label="Screening mode">
-          <TabsTrigger value="divergence" aria-controls={undefined}>
-            Divergence
-          </TabsTrigger>
-          <TabsTrigger value="triangle" aria-controls={undefined}>
-            Triangle
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
+          {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
+          <TabsList aria-label="Screening mode">
+            <TabsTrigger value="divergence" aria-controls={undefined}>
+              Divergence
+            </TabsTrigger>
+            <TabsTrigger value="triangle" aria-controls={undefined}>
+              Triangle
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <EdgeGateToggle
+          checked={showExperimental}
+          onCheckedChange={handleShowExperimentalChange}
+          hiddenCount={activeHiddenCount}
+          isLoading={isLoading}
+        />
+      </div>
 
       {mode === 'divergence' ? (
         <DivergenceScreener
