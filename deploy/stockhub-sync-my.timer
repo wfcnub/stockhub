@@ -1,0 +1,13 @@
+[Unit]
+Description=StockHub data sync on weekdays after the Kuala Lumpur close (KLSE)
+
+[Timer]
+# Bursa Malaysia closes at 17:00 MYT (no DST in Malaysia): 18:15 MYT = 17:15 WIB Monday to Friday.
+# Staggered 15 minutes after SGX (17:00 WIB) and 15 minutes before JCI (17:30 WIB).
+# Keep disabled until the Asia market wave (#142) lands in production.
+Unit=stockhub-sync@my.service
+OnCalendar=Mon..Fri 18:15 Asia/Kuala_Lumpur
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=StockHub data sync on weekdays after the Tokyo close (NIKKEI)
+
+[Timer]
+# TSE closes at 15:30 JST (no DST in Japan): 16:30 JST = 14:30 WIB Monday to Friday.
+# Keep disabled until the Asia market wave (#142) lands in production.
+Unit=stockhub-sync@jp.service
+OnCalendar=Mon..Fri 16:30 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

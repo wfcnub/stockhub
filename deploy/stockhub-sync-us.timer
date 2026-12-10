@@ -1,0 +1,13 @@
+[Unit]
+Description=StockHub data sync on weekdays after the US market close (SP500, NDX, US_ETF)
+
+[Timer]
+# NYSE/Nasdaq close at 16:00 ET (America/New_York handles EST/EDT transitions automatically):
+# 17:30 ET = 05:30 WIB (EST) / 04:30 WIB (EDT), clear of 00:30-01:00 WIB backups and 08:15 WIB briefs.
+# Keep disabled until Wave 1 (#142) lands in production.
+Unit=stockhub-sync@us.service
+OnCalendar=Mon..Fri 17:30 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

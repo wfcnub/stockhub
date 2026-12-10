@@ -1,0 +1,12 @@
+[Unit]
+Description=StockHub data sync on weekdays after the Hong Kong close (HKEX)
+
+[Timer]
+# HKEX closes at 16:00 HKT (no DST in Hong Kong): 17:30 HKT = 16:30 WIB Monday to Friday.
+# Keep disabled until the Asia market wave (#142) lands in production.
+Unit=stockhub-sync@hk.service
+OnCalendar=Mon..Fri 17:30 Asia/Hong_Kong
+Persistent=true
+
+[Install]
+WantedBy=timers.target

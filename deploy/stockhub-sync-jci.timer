@@ -1,0 +1,11 @@
+[Unit]
+Description=StockHub data sync on weekdays after the IDX close (JCI)
+
+[Timer]
+# IDX closes at 16:00 WIB (no DST in Indonesia): start at 17:30 WIB Monday to Friday
+Unit=stockhub-sync@jci.service
+OnCalendar=Mon..Fri 17:30 Asia/Jakarta
+Persistent=true
+
+[Install]
+WantedBy=timers.target
