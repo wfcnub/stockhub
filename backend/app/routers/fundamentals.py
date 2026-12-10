@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.detectors import get_detector
 from app.detectors.base import DEFAULT_HORIZON
-from app.models import DailyPrice, Index, KeyMetric, SignalEvent, SignalOutcome, Ticker
+from app.models import DailyPrice, Index, KeyMetric, SignalEvent, SignalOutcome, Ticker, in_index
 from app.schemas.common import NO_NUL_PATTERN, errors
 from app.schemas.fundamentals import FundamentalsCoverageResponse, FundamentalsScreenerResponse
 from app.services.liquidity import fetch_ticker_median_traded_values
@@ -65,7 +65,7 @@ def _tickers(db: Session, index: Index | None) -> list[tuple[Ticker, str]]:
         .where(Ticker.is_active.is_(True), Index.is_active.is_(True))
     )
     if index is not None:
-        stmt = stmt.where(Ticker.index_id == index.id)
+        stmt = stmt.where(in_index(index.id))
     return [(t, str(code)) for t, code in db.execute(stmt.order_by(Ticker.symbol)).all()]
 
 

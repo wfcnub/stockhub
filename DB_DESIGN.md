@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.8.0)
+# StockHub Database Design (v1.9.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -106,6 +106,10 @@ Stores market index metadata and global sync timestamps.
 | code | VARCHAR(20) | UNIQUE, NOT NULL | e.g., "JCI" |
 | name | VARCHAR(255) | NOT NULL | Full index name |
 | yfinance_suffix | VARCHAR(10) | NOT NULL, DEFAULT '' | Yahoo Finance suffix (e.g., ".JK" for IDX) |
+| exchange | VARCHAR(16) | NOT NULL, DEFAULT 'IDX' | Listing exchange of the members (#140), e.g. `IDX`, `NASDAQ`, `NYSEARCA`, `SGX` |
+| currency | VARCHAR(3) | NOT NULL, DEFAULT 'IDR' | ISO 4217 quote currency |
+| timezone | VARCHAR(64) | NOT NULL, DEFAULT 'Asia/Jakarta' | IANA timezone of the exchange |
+| asset_class | VARCHAR(16) | NOT NULL, DEFAULT 'equity' | `equity`, `etf`, `index`, `fx`, `crypto`, `rate` or `commodity` |
 | ticker_count | INTEGER | NOT NULL, DEFAULT 0 | Number of tickers in index |
 | is_active | BOOLEAN | NOT NULL, DEFAULT true | Soft delete flag |
 | last_synced_at | TIMESTAMPTZ | NULL | Used for Hero section stats |
@@ -119,9 +123,14 @@ Basic information for each listed company.
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | id | SERIAL | PRIMARY KEY | Auto-generated ID |
-| symbol | VARCHAR(20) | UNIQUE, NOT NULL | e.g., "BBCA" |
+| symbol | VARCHAR(20) | NOT NULL; UNIQUE with `exchange` (`uq_tickers_exchange_symbol`) | e.g., "BBCA" |
+| exchange | VARCHAR(16) | NOT NULL, DEFAULT 'IDX' | Listing exchange (#140); `EXCHANGE:SYMBOL` is the canonical id, e.g. `IDX:BBCA` |
+| currency | VARCHAR(3) | NOT NULL, DEFAULT 'IDR' | Quote currency of prices |
+| timezone | VARCHAR(64) | NOT NULL, DEFAULT 'Asia/Jakarta' | IANA timezone of the listing |
+| asset_class | VARCHAR(16) | NOT NULL, DEFAULT 'equity' | As on `indexes` |
+| provider_symbol | VARCHAR(32) | NULL | Full data-source symbol when it differs from `symbol` + home index suffix (e.g. `BRK-B`) |
 | name | VARCHAR(255) | NULL | Company name |
-| index_id | INTEGER | NOT NULL, REFERENCES indexes(id) ON DELETE CASCADE | Indexed (`ix_tickers_index_id`) |
+| index_id | INTEGER | NOT NULL, REFERENCES indexes(id) ON DELETE CASCADE | Home index (the index that first added it). Indexed (`ix_tickers_index_id`). Membership is in `index_tickers`. |
 | sector | VARCHAR(100) | NULL | Business category |
 | industry | VARCHAR(100) | NULL | Industry classification |
 | is_active | BOOLEAN | NOT NULL, DEFAULT true | Soft delete flag |
@@ -270,7 +279,8 @@ Forward outcome grades per `(event_id, horizon_bars)` over trading-bar horizons 
 | net_return_pct | DOUBLE PRECISION | NULL (bar-H net return research field) |
 | exit_return_pct | DOUBLE PRECISION | NULL (bar-H net return for hit/miss; invalidation-bar close net return for invalidated) |
 | exit_bar | INTEGER | NULL |
-| fee_bps | DOUBLE PRECISION | NOT NULL |
+| fee_bps | DOUBLE PRECISION | NOT NULL (round-trip cost used to grade) |
+| fee_profile | VARCHAR(32) | NULL (#140: cost profile name, e.g. `idx`, `id_retail`, `us_zero_commission`, `placeholder`; NULL on rows graded before 0008) |
 | mfe_pct | DOUBLE PRECISION | NULL |
 | mae_pct | DOUBLE PRECISION | NULL |
 | bars_to_invalidation | INTEGER | NULL |
@@ -410,6 +420,16 @@ One row per subscription and signal event.
 
 ---
 
+### 13. index_tickers
+Index membership (#140). One listing can belong to several indexes (e.g. JCI and LQ45, or S&P 500 and Nasdaq-100). Every ticker has a row for its home index; the sync adds and deactivates rows per index. `tickers.is_active` is false only when no active membership is left.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| index_id | INTEGER | PK, FK -> indexes.id ON DELETE CASCADE |
+| ticker_id | INTEGER | PK, FK -> tickers.id ON DELETE CASCADE, indexed (`ix_index_tickers_ticker_id`) |
+| is_active | BOOLEAN | NOT NULL, DEFAULT true |
+| added_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -432,7 +452,7 @@ One row per subscription and signal event.
 
 ## SQL Schema
 
-Generated from Alembic revisions `0001_baseline` and `0002_sync_jobs_failed_tickers` (`uv run alembic upgrade head --sql`, without the `alembic_version` table).
+Generated from Alembic revisions `0001_baseline` and `0002_sync_jobs_failed_tickers`, with later revisions marked inline (`uv run alembic upgrade head --sql`, without the `alembic_version` table).
 
 ```sql
 CREATE TABLE indexes (
@@ -440,6 +460,10 @@ CREATE TABLE indexes (
     code VARCHAR(20) NOT NULL,
     name VARCHAR(255) NOT NULL,
     yfinance_suffix VARCHAR(10) DEFAULT '' NOT NULL,
+    exchange VARCHAR(16) DEFAULT 'IDX' NOT NULL,  -- added in 0008
+    currency VARCHAR(3) DEFAULT 'IDR' NOT NULL,  -- added in 0008
+    timezone VARCHAR(64) DEFAULT 'Asia/Jakarta' NOT NULL,  -- added in 0008
+    asset_class VARCHAR(16) DEFAULT 'equity' NOT NULL,  -- added in 0008
     ticker_count INTEGER DEFAULT 0 NOT NULL,
     is_active BOOLEAN DEFAULT true NOT NULL,
     last_synced_at TIMESTAMP WITH TIME ZONE,
@@ -451,6 +475,11 @@ CREATE TABLE indexes (
 CREATE TABLE tickers (
     id SERIAL NOT NULL,
     symbol VARCHAR(20) NOT NULL,
+    exchange VARCHAR(16) DEFAULT 'IDX' NOT NULL,  -- added in 0008
+    currency VARCHAR(3) DEFAULT 'IDR' NOT NULL,  -- added in 0008
+    timezone VARCHAR(64) DEFAULT 'Asia/Jakarta' NOT NULL,  -- added in 0008
+    asset_class VARCHAR(16) DEFAULT 'equity' NOT NULL,  -- added in 0008
+    provider_symbol VARCHAR(32),  -- added in 0008
     name VARCHAR(255),
     index_id INTEGER NOT NULL,
     sector VARCHAR(100),
@@ -459,8 +488,20 @@ CREATE TABLE tickers (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_tickers PRIMARY KEY (id),
     CONSTRAINT fk_tickers_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE,
-    CONSTRAINT uq_tickers_symbol UNIQUE (symbol)
+    CONSTRAINT uq_tickers_exchange_symbol UNIQUE (exchange, symbol)  -- 0008; was uq_tickers_symbol UNIQUE (symbol)
 );
+
+CREATE TABLE index_tickers (  -- added in 0008
+    index_id INTEGER NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    is_active BOOLEAN DEFAULT true NOT NULL,
+    added_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_index_tickers PRIMARY KEY (index_id, ticker_id),
+    CONSTRAINT fk_index_tickers_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE,
+    CONSTRAINT fk_index_tickers_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_index_tickers_ticker_id ON index_tickers (ticker_id);
 
 CREATE INDEX ix_tickers_index_id ON tickers (index_id);
 
@@ -583,6 +624,7 @@ CREATE TABLE signal_outcomes (
     exit_return_pct DOUBLE PRECISION,
     exit_bar INTEGER,
     fee_bps DOUBLE PRECISION NOT NULL,
+    fee_profile VARCHAR(32),  -- added in 0008
     mfe_pct DOUBLE PRECISION,
     mae_pct DOUBLE PRECISION,
     bars_to_invalidation INTEGER,
@@ -730,6 +772,7 @@ CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (s
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
 | 1.8.0 | 2026-12-10 | Revision `0007` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
 | 1.7.0 | 2026-12-10 | Revision `0006`: added `api_keys`, `webhook_subscriptions` and `webhook_deliveries` tables (#155). Expand-only. |
 | 1.6.0 | 2026-12-10 | Revision `0005`: added `journal_trades` (#191). Expand-only. |

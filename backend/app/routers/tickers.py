@@ -1,14 +1,49 @@
 import json
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker
-from app.schemas.common import INT32_MAX, NO_NUL_PATTERN, NoNulStr, errors
+from app.markets import ASSET_CLASSES, EXCHANGES
+from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker, in_index
+from app.schemas.common import (
+    DIGITS_ONLY,
+    INT32_MAX,
+    NO_NUL_PATTERN,
+    NoNulStr,
+    QueryInt,
+    errors,
+)
 from app.schemas.market import ChartResponse, TickerDetail, TickerListResponse
+from app.services.ticker_lookup import find_ticker
+
+
+def _market_fields(t: Ticker) -> dict[str, Any]:
+    return {
+        "exchange": t.exchange,
+        "currency": t.currency,
+        "asset_class": t.asset_class,
+        "timezone": t.timezone,
+        "canonical_id": t.canonical_id,
+    }
+
+
+def _csv_codes(raw: str | None, known: Any, name: str, *, upper: bool) -> list[str]:
+    """Parse a comma-separated filter; unknown codes are a 400 (#140)."""
+    if not raw:
+        return []
+    codes = [c.strip().upper() if upper else c.strip().lower() for c in raw.split(",")]
+    codes = [c for c in codes if c]
+    unknown = sorted(set(codes) - set(known))
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown {name}: {', '.join(unknown)}. Known: {', '.join(sorted(known))}.",
+        )
+    return codes
+
 
 router = APIRouter(prefix="/tickers", tags=["tickers"])
 
@@ -20,9 +55,21 @@ def get_tickers(
     ),
     index: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by index code"),
     sector: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by sector"),
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0, le=INT32_MAX),
-    skip: Optional[int] = Query(None, ge=0, le=INT32_MAX, description="Alias for offset"),
+    exchange: Optional[str] = Query(
+        None,
+        pattern=NO_NUL_PATTERN,
+        description="Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+    ),
+    asset_class: Optional[str] = Query(
+        None,
+        pattern=NO_NUL_PATTERN,
+        description="Filter by asset class, comma-separated for several (e.g. equity,etf)",
+    ),
+    limit: QueryInt = Query(50, ge=1, le=500),
+    offset: QueryInt = Query(0, ge=0, le=INT32_MAX),
+    skip: Annotated[
+        Optional[int], Query(ge=0, le=INT32_MAX, description="Alias for offset"), DIGITS_ONLY
+    ] = None,
     sort_by: str = Query(
         "symbol", pattern=NO_NUL_PATTERN, description="Sort field: symbol or name"
     ),
@@ -40,10 +87,17 @@ def get_tickers(
     if index:
         index_obj = db.query(Index).filter(Index.code == index.upper()).first()
         if index_obj:
-            query = query.filter(Ticker.index_id == index_obj.id)
+            query = query.filter(in_index(index_obj.id))
 
     if sector:
         query = query.filter(Ticker.sector.ilike(f"%{sector}%"))
+
+    exchanges = _csv_codes(exchange, EXCHANGES, "exchange", upper=True)
+    if exchanges:
+        query = query.filter(Ticker.exchange.in_(exchanges))
+    asset_classes = _csv_codes(asset_class, ASSET_CLASSES, "asset_class", upper=False)
+    if asset_classes:
+        query = query.filter(Ticker.asset_class.in_(asset_classes))
 
     if search:
         search_term = f"%{search.upper()}%"
@@ -85,6 +139,7 @@ def get_tickers(
                 "sector": t.sector,
                 "industry": t.industry,
                 "index": t.index.code if t.index else None,
+                **_market_fields(t),
             }
             for t in tickers
         ],
@@ -98,7 +153,7 @@ def get_ticker(symbol: NoNulStr, db: Session = Depends(get_db)):
 
     Includes the most recent fundamental metrics.
     """
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")
 
@@ -119,6 +174,7 @@ def get_ticker(symbol: NoNulStr, db: Session = Depends(get_db)):
         "sector": ticker.sector,
         "industry": ticker.industry,
         "index": index.code if index else None,
+        **_market_fields(ticker),
     }
 
     # Add key metrics if available
@@ -164,7 +220,7 @@ def get_ticker_chart(
     """
     from datetime import date, timedelta
 
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")
 

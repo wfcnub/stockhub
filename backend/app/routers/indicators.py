@@ -5,13 +5,13 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models.indicator import TechnicalIndicator
-from app.models.ticker import Ticker
 from app.schemas.common import INT32_MAX, NO_NUL_PATTERN, NoNulStr, NotFoundBody
 from app.schemas.market import (
     AvailableIndicatorTypesResponse,
     IndicatorsResponse,
     LatestIndicatorsResponse,
 )
+from app.services.ticker_lookup import find_ticker
 
 router = APIRouter(prefix="/indicators", tags=["indicators"])
 
@@ -83,7 +83,7 @@ def get_indicators(
     - **indicator_type**: Optional filter - sma, ema, macd, macd_sma, macd_ema, rsi, vwap
     - **window_period**: Optional filter for MA periods
     """
-    ticker = db.query(Ticker).filter(Ticker.symbol == ticker_symbol.upper()).first()
+    ticker = find_ticker(db, ticker_symbol)
     if not ticker:
         return {"error": "Ticker not found"}
 
@@ -128,7 +128,7 @@ def get_latest_indicators(ticker_symbol: NoNulStr, db: Session = Depends(get_db)
     Get the most recent indicator values for a ticker.
     Returns the latest computed values for all indicator types.
     """
-    ticker = db.query(Ticker).filter(Ticker.symbol == ticker_symbol.upper()).first()
+    ticker = find_ticker(db, ticker_symbol)
     if not ticker:
         return {"error": "Ticker not found"}
 

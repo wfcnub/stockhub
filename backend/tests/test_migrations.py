@@ -33,6 +33,7 @@ APP_TABLES = {
     "api_keys",
     "webhook_subscriptions",
     "webhook_deliveries",
+    "index_tickers",
 }
 
 

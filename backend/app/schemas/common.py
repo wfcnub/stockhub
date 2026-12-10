@@ -1,6 +1,7 @@
+import re
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
 
 INT32_MAX = 2_147_483_647
 INT64_MAX = 9_223_372_036_854_775_807
@@ -14,6 +15,21 @@ def _reject_nul(value: str) -> str:
 
 
 NoNulStr = Annotated[str, AfterValidator(_reject_nul)]
+
+_INT_TEXT = re.compile(r"[+-]?\d+")
+
+
+def _digits_only(value: Any) -> Any:
+    # Pydantic's lax int also takes "0.0" or "1e3" from a query string; the schema says integer.
+    if isinstance(value, str) and not _INT_TEXT.fullmatch(value.strip()):
+        raise ValueError("must be an integer")
+    return value
+
+
+QueryInt = Annotated[int, BeforeValidator(_digits_only)]
+# For an optional int query parameter: Annotated[int | None, Query(...), DIGITS_ONLY] = None
+# (wrapping QueryInt in Optional would emit "ge"/"le" instead of minimum/maximum in OpenAPI).
+DIGITS_ONLY = BeforeValidator(_digits_only)
 
 
 class ErrorDetail(BaseModel):

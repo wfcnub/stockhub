@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models.price import DailyPrice
-from app.models.ticker import Ticker
 from app.schemas.common import NoNulStr, errors
 from app.schemas.market import LatestPriceResponse, PriceHistoryResponse
+from app.services.ticker_lookup import find_ticker
 
 router = APIRouter(prefix="/prices", tags=["prices"])
 
@@ -22,7 +22,7 @@ def get_price_history(
 ):
     """Get historical price data for a ticker"""
 
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail=f"Ticker {symbol} not found")
 
@@ -57,7 +57,7 @@ def get_price_history(
 def get_latest_price(symbol: NoNulStr, db: Session = Depends(get_db)):
     """Get the latest price for a ticker"""
 
-    ticker = db.query(Ticker).filter(Ticker.symbol == symbol.upper()).first()
+    ticker = find_ticker(db, symbol)
     if not ticker:
         raise HTTPException(status_code=404, detail=f"Ticker {symbol} not found")
 

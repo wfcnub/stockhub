@@ -27,6 +27,7 @@ from app.schemas.watchlist import (
     WatchlistSummary,
 )
 from app.services.liquidity import fetch_ticker_median_traded_values
+from app.services.ticker_lookup import find_ticker
 from app.signals.stats import LOW_SAMPLE_THRESHOLD
 
 router = APIRouter(prefix="/watchlists", tags=["watchlists"])
@@ -158,7 +159,7 @@ def add_watchlist_item(
     """Add a ticker by symbol. 404 for an unknown symbol, 409 if it is already on the list."""
     watchlist = _get_watchlist_or_404(db, watchlist_id)
     symbol = body.symbol.strip().upper()
-    ticker = db.execute(select(Ticker).where(Ticker.symbol == symbol)).scalar_one_or_none()
+    ticker = find_ticker(db, symbol)
     if ticker is None:
         raise HTTPException(status_code=404, detail=f"Ticker '{symbol}' not found")
     current = _summary(db, watchlist)
@@ -187,11 +188,16 @@ def remove_watchlist_item(
     """Remove a ticker from a watchlist. 404 if the list or the item does not exist."""
     watchlist = _get_watchlist_or_404(db, watchlist_id)
     normalized = symbol.strip().upper()
-    item = db.execute(
-        select(WatchlistItem)
-        .join(Ticker, Ticker.id == WatchlistItem.ticker_id)
-        .where(WatchlistItem.watchlist_id == watchlist.id, Ticker.symbol == normalized)
-    ).scalar_one_or_none()
+    ticker = find_ticker(db, normalized)
+    item = (
+        None
+        if ticker is None
+        else db.execute(
+            select(WatchlistItem).where(
+                WatchlistItem.watchlist_id == watchlist.id, WatchlistItem.ticker_id == ticker.id
+            )
+        ).scalar_one_or_none()
+    )
     if item is None:
         raise HTTPException(
             status_code=404, detail=f"{normalized} is not on watchlist '{watchlist.name}'"
