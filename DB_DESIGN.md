@@ -168,7 +168,7 @@ Historical fundamental data for valuation tracking.
 | observation_date | DATE | NOT NULL | Date metric was recorded |
 | market_cap | BIGINT | NULL | Valuation on that date |
 | pe_ratio | DOUBLE PRECISION | NULL | Price-to-earnings ratio |
-| pbv | DOUBLE PRECISION | NULL | Price-to-book value |
+| pbv | DOUBLE PRECISION | NULL | Price-to-book value; NULL when Yahoo's book value is in another currency than the price, or above 1000 (#233) |
 | dividend_yield | DOUBLE PRECISION | NULL | Dividend yield percentage |
 | eps | DOUBLE PRECISION | NULL | Earnings per share |
 | roe | DOUBLE PRECISION | NULL | Return on equity |

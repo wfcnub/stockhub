@@ -133,6 +133,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
   show prices and amounts in their own currency (`US$ 12,40 B`); rupiah amounts stay bare.
   Min traded value is typed in the selected exchange's currency (USD presets 1M/10M/50M on NASDAQ); with
   any exchange it stays IDR and applies in each listing's own currency. Changing currency clears it.
+- Amounts in (#148): Native, USD or IDR. Traded value and market cap are converted with `GET /fx/rates`
+  (marked ≈, native amount in the tooltip); prices stay native. The choice is kept per browser.
 - Fundamentals tab (`/screener?mode=fundamentals`): filter active tickers by index, sector, P/E, P/BV, dividend
   yield, ROE, market cap (`10T`, `500B`), 20-day traded value and active signals, then sort on the server by any
   metric. Missing Yahoo values show as a dash, data older than the stale window is flagged, and a coverage card shows

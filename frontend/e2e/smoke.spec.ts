@@ -57,6 +57,12 @@ test.describe('market filters (#148)', () => {
     await expect(aapl).toBeVisible();
     await expect(aapl).toHaveAttribute('href', '/tickers/NASDAQ%3AAAPL?mode=divergence');
     await expect(page.getByText('US$ 12,40 B')).toBeVisible();
+    // Amounts in IDR through /fx/rates; native again afterwards so later steps see US$ amounts.
+    await page.getByRole('radio', { name: 'IDR' }).click();
+    await expect(page.getByText('≈ Rp 203,36 T')).toBeVisible();
+    await expect(page.getByText(/converted at daily closes of 09 Dec 2026/)).toBeVisible();
+    await page.getByRole('radio', { name: 'Native' }).click();
+    await expect(page.getByText('US$ 12,40 B')).toBeVisible();
     await expect(page.getByRole('link', { name: 'BBCA' })).toHaveCount(0);
 
     await page.getByRole('tab', { name: 'Fundamentals' }).click();

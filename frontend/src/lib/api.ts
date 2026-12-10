@@ -9,6 +9,7 @@ import type {
   DivergenceConfigParams,
   DivergenceScreenerResponse,
   FundamentalsCoverageResponse,
+  FxRatesResponse,
   FundamentalsScreenerParams,
   FundamentalsScreenerResponse,
   Index,
@@ -422,6 +423,14 @@ export function getFundamentalsCoverage(
   return request(
     client.get<FundamentalsCoverageResponse>('/screener/fundamentals/coverage', withSignal({ params }, options)),
   );
+}
+
+/** `GET /fx/rates` (#143): the newest daily cross rates; base USD and every other currency by default. */
+export function getFxRates(
+  params: { base?: string; quotes?: string; date?: string } = {},
+  options: RequestOptions = {},
+): Promise<FxRatesResponse> {
+  return request(client.get<FxRatesResponse>('/fx/rates', withSignal({ params }, options)));
 }
 
 // ============ Signal History & Detector Registry ============

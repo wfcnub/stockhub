@@ -4,6 +4,7 @@ import {
   getDetectors,
   getDivergenceScreener,
   getFundamentalsCoverage,
+  getFxRates,
   getFundamentalsScreener,
   getIndexes,
   getJournalSummary,
@@ -66,6 +67,7 @@ export const queryKeys = {
   fundamentalsCoverage: (params: FundamentalsCoverageParams) => ['screener-fundamentals-coverage', params] as const,
   syncProgress: (syncId?: string) => ['sync-progress', syncId ?? 'active'] as const,
   dataHealth: (index: string | null) => ['data-health', index ?? 'all'] as const,
+  fxRates: () => ['fx-rates', 'USD'] as const,
   detectors: () => ['detectors'] as const,
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
     ['ticker-signal-history', symbol, params] as const,
@@ -158,6 +160,14 @@ export const fundamentalsCoverageQuery = (params: FundamentalsCoverageParams) =>
   queryOptions({
     queryKey: queryKeys.fundamentalsCoverage(params),
     queryFn: ({ signal }) => getFundamentalsCoverage(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+/** Daily closes change once a day; the USD-based table converts between any two currencies. */
+export const fxRatesQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.fxRates(),
+    queryFn: ({ signal }) => getFxRates({}, { signal }),
     staleTime: SLOW_STALE_TIME,
   });
 

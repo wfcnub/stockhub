@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   getSignalSummary: vi.fn(),
   getFundamentalsScreener: vi.fn(),
   getFundamentalsCoverage: vi.fn(),
+  getFxRates: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
@@ -42,6 +43,15 @@ function lastReplacedUrl(): string {
 
 beforeEach(() => {
   nav.replace.mockReset();
+  window.localStorage.clear();
+  api.getFxRates.mockReset().mockResolvedValue({
+    base: 'USD',
+    date: null,
+    as_of: '2026-12-09',
+    source: 'yahoo',
+    rates: { IDR: 16_400, SGD: 1.34 },
+    dates: { IDR: '2026-12-09', SGD: '2026-12-09' },
+  });
   api.getDivergenceScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getTriangleScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getIndexes.mockReset().mockResolvedValue([]);
@@ -291,6 +301,67 @@ describe('screener URL defaults', () => {
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(4));
     expect(api.getDivergenceScreener.mock.calls[3][1].min_traded_value).toBeUndefined();
     expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue('');
+  });
+
+  it('shows amounts natively, or converted to USD or IDR with /fx/rates, and remembers the choice', async () => {
+    const row = (symbol: string, exchange: string, currency: string, value: number) => ({
+      symbol,
+      name: symbol,
+      exchange,
+      currency,
+      asset_class: 'equity',
+      type: 'regular',
+      strategy_type: 'BULLISH_CONFIRMED',
+      grade: 'neutral',
+      line_style: 'dashed',
+      color_hex: '#f472b6',
+      p1: { timestamp: 1700000000, low: 100, rsi_14: 28 },
+      p2: { timestamp: 1700500000, low: 99, rsi_14: 34 },
+      signal_timestamp: 1700600000,
+      confirmation_timestamp: 1700600000,
+      invalidation_level: null,
+      is_invalidated: false,
+      action: 'Confirmed divergence setup',
+      avg_traded_value_20d: value,
+    });
+    api.getDivergenceScreener.mockResolvedValue({
+      lookback_days: 7,
+      count: 2,
+      results: [row('BBCA', 'IDX', 'IDR', 16_400_000_000_000), row('AAPL', 'NASDAQ', 'USD', 12_400_000_000)],
+    });
+    const user = userEvent.setup();
+    const { unmount } = renderScreener();
+    const rowOf = async (symbol: string) =>
+      within((await screen.findByRole('link', { name: symbol })).closest('tr') as HTMLElement);
+
+    expect((await rowOf('BBCA')).getByText('16,40 T')).toBeInTheDocument();
+    expect((await rowOf('AAPL')).getByText('US$ 12,40 B')).toBeInTheDocument();
+    expect(api.getFxRates).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'USD' }));
+    expect(await (await rowOf('BBCA')).findByText('≈ US$ 1,00 B')).toHaveAttribute(
+      'title',
+      'Rp 16,40 T at 09 Dec 2026 rates',
+    );
+    expect((await rowOf('AAPL')).getByText('US$ 12,40 B')).toBeInTheDocument();
+    expect(screen.getByText(/converted at daily closes of 09 Dec 2026 \(Yahoo\)/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'IDR' }));
+    expect(await (await rowOf('AAPL')).findByText('≈ Rp 203,36 T')).toBeInTheDocument();
+    expect(window.localStorage.getItem('stockhub.amountCurrency')).toBe('IDR');
+    unmount();
+
+    // The choice survives a reload.
+    renderScreener();
+    expect(await (await rowOf('AAPL')).findByText('≈ Rp 203,36 T')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'IDR' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('keeps native amounts and says so when exchange rates fail', async () => {
+    window.localStorage.setItem('stockhub.amountCurrency', 'USD');
+    api.getFxRates.mockRejectedValue(new Error('Not Found (HTTP 404)'));
+    renderScreener();
+    expect(await screen.findByText(/Exchange rates are unavailable/)).toBeInTheDocument();
   });
 
   it('does not write tri_right=0 (or any default) when switching to triangle mode', async () => {

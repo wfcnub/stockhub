@@ -33,6 +33,7 @@
 | `/detectors` | GET | Registered signal detectors, maturity labels, and measured track records |
 | `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
 | `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
+| `/signals/compare` | GET | Two versions of one detector side by side, per horizon (#188) |
 | `/signals/confluence` | GET | Per-ticker confluence score over live pending signals (ranking aid) |
 | `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
 | `/watchlists` | GET | List watchlists with item counts |
@@ -1231,6 +1232,42 @@ Tier filters are not bucket keys (bucket hashes and `signal_bucket_stats` are un
 
 **Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key; `422` invalid tier value.
 
+### GET /signals/compare
+
+Compares two versions of one detector per grading horizon (#188), using the all-bucket rows of `signal_bucket_stats`. First use: divergence `1.0.0` vs `1.1.0` (#187).
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| detector_id | string | required | Registered detector ID |
+| version_a | string | detector's default version | Baseline version |
+| version_b | string | newest other version | Candidate version |
+| index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
+
+```json
+{
+  "detector_id": "divergence",
+  "scope": "ALL",
+  "version_a": "1.0.0",
+  "version_b": "1.1.0",
+  "default_version": "1.0.0",
+  "versions": ["1.0.0", "1.1.0"],
+  "horizons": [
+    {"horizon": 20, "a": {"n": 500, "win_rate": 0.52, "baseline_excess_pct": 0.4, "...": "AuditStats"},
+     "b": {"n": 480, "win_rate": 0.55, "baseline_excess_pct": 1.0, "...": "AuditStats"},
+     "baseline_excess_diff_pct": 0.6, "win_rate_diff": 0.03}
+  ],
+  "computed_at": "2026-12-10T00:00:00+00:00"
+}
+```
+
+- `a` and `b` are the full `AuditStats` (n, win rate with CI, expectancy with CI, baseline excess with its bootstrap CI, invalidation rate, MFE/MAE, `low_sample`, `edge_status`). A version without stats at a horizon gets the empty stats (`n` 0, nulls).
+- `horizons` always lists 5, 10, 20 and 60 (plus any other stored horizon), ascending.
+- `baseline_excess_diff_pct` and `win_rate_diff` are `b - a`, or null when either side is null. A difference is not a significance test: compare the two CIs, and treat `low_sample` rows as unproven.
+- `versions` lists the registered versions plus any version with stored stats, in version order.
+
+**Errors:** `404` unknown `detector_id`, version or `index_code`; `400` `version_a` equals `version_b`, or the detector has only one version.
+
 ### GET /signals/confluence
 
 Ranks tickers by the confluence of their **live pending** signals at the 20-bar default horizon (#151). It is a ranking aid, not a recommendation; the UI must say so. Read-only, no schema change.
@@ -1243,7 +1280,7 @@ Ranks tickers by the confluence of their **live pending** signals at the 20-bar 
 | `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
 | `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
 | `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
-| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". Missing both scores 0.5. |
+| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". A missing sub-metric scores 0.5 (neutral) and is listed in `missing`, so a missing P/BV never lifts the component (#233). |
 
 Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUIDITY`, `_FUNDAMENTALS` (normalised by their sum) and are echoed in `weights`.
 
@@ -1686,6 +1723,8 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.17.0 | 2026-12-10 | Added `GET /tickers/{symbol}/actions` (#192): stored dividends and splits, with a per-split `history` check of the stored price scale. Additive only. |
+| 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
+| 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |
 | 1.14.0 | 2026-12-10 | Data health (#193, #226), additive: `GET /health/data?index=` with the `stale_bars`, `missing_sessions`, `zero_null_ohlc`, `history_rewrites` and `sync_missed` checks (section 18). |
 | 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
