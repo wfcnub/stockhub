@@ -57,6 +57,83 @@ export const DEFAULT_TRIANGLE_MIN_CONFIDENCE = 0;
 /** Matches the backend `le=1e18` limit on `min_traded_value`. */
 export const MAX_MIN_TRADED_VALUE = 1e18;
 
+/** Quick IDR presets for the 20-day minimum traded value filter. */
+export const LIQUIDITY_PRESETS = [
+  { label: '500M', value: 500_000_000 },
+  { label: '1B', value: 1_000_000_000 },
+  { label: '5B', value: 5_000_000_000 },
+] as const;
+
+export type LiquidityParseResult =
+  | { status: 'empty'; value: null }
+  | { status: 'partial'; value: null }
+  | { status: 'valid'; value: number }
+  | { status: 'capped'; value: number }
+  | { status: 'invalid'; value: null };
+
+const LIQUIDITY_SUFFIX_MULTIPLIERS: Record<string, number> = {
+  k: 1e3,
+  m: 1e6,
+  b: 1e9,
+  t: 1e12,
+};
+
+const COMMA_NUMBER_PATTERN = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+const PLAIN_NUMBER_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
+const SCIENTIFIC_NUMBER_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)[eE][+-]?\d+$/;
+
+function isPartialLiquidityInput(normalized: string): boolean {
+  return (
+    normalized === '0' ||
+    normalized === '.' ||
+    normalized === '0.' ||
+    /^\d+\.$/.test(normalized) ||
+    /^\d{1,3}(?:,\d{3})*,$/.test(normalized) ||
+    /^[0-9]*\.?[0-9]*[eE][+-]?$/.test(normalized)
+  );
+}
+
+/**
+ * Parses a user-entered minimum traded value (IDR). Accepts plain numbers, comma-grouped
+ * numbers (`1,000,000,000`), scientific notation (`1e9`), and shorthand (`500M`, `1.5B`, `2T`)
+ * with an optional `IDR`/`Rp` prefix.
+ */
+export function parseLiquidityInput(raw: string): LiquidityParseResult {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return { status: 'empty', value: null };
+  }
+
+  const normalized = trimmed.replace(/^(?:idr|rp)\s*/i, '');
+  if (normalized === '' || isPartialLiquidityInput(normalized)) {
+    return { status: 'partial', value: null };
+  }
+
+  let parsed = Number.NaN;
+  const suffixMatch = /^(.+?)\s*([kKmMbBtT])$/.exec(normalized);
+  if (suffixMatch) {
+    const base = suffixMatch[1].trim();
+    const multiplier = LIQUIDITY_SUFFIX_MULTIPLIERS[suffixMatch[2].toLowerCase()];
+    if (multiplier && (COMMA_NUMBER_PATTERN.test(base) || PLAIN_NUMBER_PATTERN.test(base))) {
+      parsed = Number(base.replaceAll(',', '')) * multiplier;
+    }
+  } else if (COMMA_NUMBER_PATTERN.test(normalized)) {
+    parsed = Number(normalized.replaceAll(',', ''));
+  } else if (PLAIN_NUMBER_PATTERN.test(normalized) || SCIENTIFIC_NUMBER_PATTERN.test(normalized)) {
+    parsed = Number(normalized);
+  }
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return { status: 'invalid', value: null };
+  }
+
+  if (parsed > MAX_MIN_TRADED_VALUE) {
+    return { status: 'capped', value: MAX_MIN_TRADED_VALUE };
+  }
+
+  return { status: 'valid', value: parsed };
+}
+
 type DivergenceItemAliases = Partial<{
   divergence_type: unknown;
   logic_type: unknown;
@@ -215,17 +292,8 @@ export function parseMinTradedValue(value: string | null): number | null {
     return null;
   }
 
-  const trimmed = value.trim();
-  if (trimmed === '') {
-    return null;
-  }
-
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return Math.min(parsed, MAX_MIN_TRADED_VALUE);
+  const result = parseLiquidityInput(value);
+  return result.status === 'valid' || result.status === 'capped' ? result.value : null;
 }
 
 export function resolveTriangleState(

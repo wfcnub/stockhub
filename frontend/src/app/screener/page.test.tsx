@@ -284,6 +284,35 @@ describe('screener URL defaults', () => {
     expect(api.getDivergenceScreener.mock.calls[1][1].min_traded_value).toBe(1e18);
   });
 
+  it('supports IDR quick presets (500M / 1B / 5B), shorthand input, and validation hints on both tabs', async () => {
+    renderScreener();
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1));
+
+    const user = userEvent.setup();
+    const preset500m = screen.getByRole('button', { name: '500M' });
+    await user.click(preset500m);
+
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(2));
+    expect(api.getDivergenceScreener.mock.calls[1][1].min_traded_value).toBe(500_000_000);
+    expect(preset500m).toHaveAttribute('aria-pressed', 'true');
+
+    // Switch to Triangle tab and verify the shared liquidity filter + presets work there too
+    await user.click(screen.getByRole('tab', { name: 'Triangle' }));
+    await waitFor(() => expect(api.getTriangleScreener).toHaveBeenCalledTimes(1));
+    expect(api.getTriangleScreener.mock.calls[0][1].min_traded_value).toBe(500_000_000);
+
+    const input = screen.getByLabelText('Min traded value (20d)');
+    await user.clear(input);
+    await user.type(input, '1,000,000,000{Enter}');
+    await waitFor(() => expect(api.getTriangleScreener).toHaveBeenCalledTimes(2));
+    expect(api.getTriangleScreener.mock.calls[1][1].min_traded_value).toBe(1_000_000_000);
+
+    // Bad input shows a validation message instead of silently ignoring it
+    await user.clear(input);
+    await user.type(input, 'not-a-number{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent(/positive IDR value/i);
+  });
+
   it('links divergence rows to ?mode=divergence (never ?mode=triangle) and preserves audit=1', async () => {
     api.getDivergenceScreener.mockResolvedValue({
       lookback_days: 7,

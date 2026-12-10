@@ -329,7 +329,7 @@ export function DivergenceScreener({
           })}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <FilterField label="Strategy" htmlFor="strategyFilter">
             <Select value={strategyFilter} onValueChange={(value) => onStrategyFilterChange(toStrategyFilter(value))}>
               <SelectTrigger id="strategyFilter" className="w-full">
@@ -368,9 +368,10 @@ export function DivergenceScreener({
             </Select>
           </FilterField>
           <LookbackSelect value={lookbackDays} onChange={onLookbackDaysChange} />
-          <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
           <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
         </div>
+
+        <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
 
         <SwitchField
           id="auditMode"

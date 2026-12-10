@@ -359,6 +359,8 @@ export function TriangleScreener({
           <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
         </div>
 
+        <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
+
         <div className="flex flex-wrap gap-x-8 gap-y-3">
           <SwitchField
             id="triangleIncludePotential"
@@ -387,7 +389,7 @@ export function TriangleScreener({
           <p className="text-xs text-muted-foreground">
             Narrow windows find more triangles; wide windows are stricter.
           </p>
-          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
             <NumberField
               id="triangleLookback"
               label="Lookback bars"
@@ -421,7 +423,6 @@ export function TriangleScreener({
                 className="uppercase"
               />
             </FilterField>
-            <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
             <ApplyButtons onReset={onReset} onApply={onApply} isRefreshing={isRefreshing} />
           </div>
         </fieldset>
