@@ -1181,7 +1181,7 @@ Ranks tickers by the confluence of their **live pending** signals at the 20-bar 
 | Component | Default weight | Definition |
 |---|---|---|
 | `edge` | 0.40 | Best `baseline_excess_ci_low` among the ticker's pending signals whose strategy bucket is `edge` (20-bar, `scope="ALL"`), as a percentile rank against every pending `edge` signal in the same direction. `unproven` and `no_edge` score 0 and stay visible in `signals[].edge_status`. |
-| `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. |
+| `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
 | `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
 | `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
 | `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". Missing both scores 0.5. |

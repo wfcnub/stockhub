@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.signals.confluence import (
     PendingSignal,
+    TickerFacts,
     agreement,
     decay_clock,
     drop_stale_and_duplicates,
@@ -31,6 +32,7 @@ from app.signals.confluence import (
     is_invalidated,
     liquidity_component,
     percentile_rank,
+    score_ticker,
 )
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash
 
@@ -113,6 +115,27 @@ def test_drop_stale_invalidated_and_duplicates():
     ]
     kept = drop_stale_and_duplicates(signals, {1: 100.0, 2: 100.0, 3: 100.0, 4: 100.0})
     assert sorted(s.event_id for s in kept) == [2, 5]
+
+
+def test_no_edge_signals_do_not_add_agreement():
+    div, tri = (next(d for d in list_detectors() if d.id == i) for i in ("divergence", "triangle"))
+    a, b = _sig(1, 1), _sig(2, 1, strategy="BREAKOUT_BULLISH")
+    a.detector, b.detector = div, tri
+    a.edge_status, b.edge_status = "unproven", "no_edge"
+    facts = TickerFacts(1, "T1", "JCI", None, signals=[a, b])
+    weights = {
+        "edge": 0.0,
+        "agreement": 1.0,
+        "freshness": 0.0,
+        "liquidity": 0.0,
+        "fundamentals": 0.0,
+    }
+    row = score_ticker(facts, "bullish", edge_universe=[], able_detectors=2, weights=weights)
+    assert row["components"]["agreement"] == 0.5  # the no_edge triangle does not count
+    b.edge_status = "unproven"
+    row = score_ticker(facts, "bullish", edge_universe=[], able_detectors=2, weights=weights)
+    assert row["components"]["agreement"] == 1.0
+    assert row["score"] == 100.0
 
 
 # ----------------------------------------------------------------------------- API

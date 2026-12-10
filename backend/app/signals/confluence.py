@@ -13,7 +13,8 @@ Every component is in [0, 1] and uses only data up to the latest session:
   signal in the same direction. Ranking the CI *lower bound* penalises small samples. ``unproven``
   and ``no_edge`` buckets score 0; they stay visible through ``signals[].edge_status``.
 - **agreement**: (distinct detectors firing in the direction - distinct detectors firing the
-  opposite way) / detectors able to fire in the direction, clamped to [0, 1].
+  opposite way) / detectors able to fire in the direction, clamped to [0, 1]. Signals whose
+  bucket is ``no_edge`` do not count.
 - **freshness**: ``max(0, 1 - age_bars / edge_window_bars)`` of the freshest signal, where the
   decay clock ``edge_window_bars`` is the horizon with the highest mean baseline excess E(h).
   A strategy whose every E(h) <= 0 (or has no stats) has no window and scores 0.
@@ -54,7 +55,7 @@ from app.models import (
     Ticker,
 )
 from app.services.liquidity import fetch_ticker_median_traded_values
-from app.signals.edge import EDGE, UNPROVEN, EdgeStatus, edge_status_of_row
+from app.signals.edge import EDGE, NO_EDGE, UNPROVEN, EdgeStatus, edge_status_of_row
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash, extract_strategy_id
 
 COMPONENTS: tuple[str, ...] = ("edge", "agreement", "freshness", "liquidity", "fundamentals")
@@ -207,8 +208,11 @@ def score_ticker(
 
     edge_lows = [s.edge_ci_low for s in same if s.edge_status == EDGE and s.edge_ci_low is not None]
     edge_c = percentile_rank(edge_universe, max(edge_lows)) if edge_lows else 0.0
+    # Losing (``no_edge``) signals agreeing with each other is not evidence: count the rest only.
     agree_c = agreement(
-        len({s.detector.id for s in same}), len({s.detector.id for s in opposite}), able_detectors
+        len({s.detector.id for s in same if s.edge_status != NO_EDGE}),
+        len({s.detector.id for s in opposite if s.edge_status != NO_EDGE}),
+        able_detectors,
     )
     fresh_c = max((freshness(s.age_bars, s.edge_window_bars) for s in same), default=0.0)
     if facts.liquidity_pct is None:
