@@ -3,6 +3,7 @@
  * currency ("native"), or converted to one base currency with `GET /fx/rates` (#143), so a mixed
  * IDX + NASDAQ list can be compared. Prices stay native: they are read against the chart.
  */
+import { currencyPrefix, formatDecimal, formatMoneyCompact } from '@/lib/format';
 import type { FxRatesResponse } from '@/types';
 
 export const AMOUNT_CURRENCIES = ['native', 'USD', 'IDR'] as const;
@@ -44,4 +45,15 @@ export function convertAmount(
   const toRate = perUsd(rates, to);
   if (fromRate === null || toRate === null) return null;
   return (value / fromRate) * toRate;
+}
+
+/**
+ * A converted amount, shortened. Rupiah amounts turn into thousands of dollars, so unlike the
+ * native cells this also shortens thousands: US$ 457,32 K rather than US$ 457.317,07.
+ */
+export function formatConvertedAmount(value: number, currency: string): string {
+  if (Math.abs(value) >= 1e3 && Math.abs(value) < 1e6) {
+    return `${currencyPrefix(currency)} ${formatDecimal(value / 1e3, 2)} K`;
+  }
+  return formatMoneyCompact(value, currency);
 }

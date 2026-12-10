@@ -8,6 +8,7 @@ import {
   AMOUNT_CURRENCY_LABELS,
   AMOUNT_CURRENCY_STORAGE_KEY,
   convertAmount,
+  formatConvertedAmount,
   parseAmountCurrency,
   type AmountCurrency,
 } from '@/lib/amountCurrency';
@@ -96,7 +97,7 @@ export function Amount({ value, currency }: { value: number | null | undefined; 
   if (converted === null) return <>{formatAmountCompact(value, native)}</>;
   return (
     <span title={`${formatMoneyCompact(value, native)} at ${formatDate(rates.as_of ?? null)} rates`}>
-      ≈ {formatMoneyCompact(converted, target)}
+      ≈ {formatConvertedAmount(converted, target)}
     </span>
   );
 }
