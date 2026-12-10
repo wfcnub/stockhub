@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.6.0)
+# StockHub Database Design (v1.8.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -306,6 +306,8 @@ Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_ve
 | avg_mae_pct | DOUBLE PRECISION | NULL |
 | invalidation_rate | DOUBLE PRECISION | NULL |
 | baseline_excess_pct | DOUBLE PRECISION | NULL |
+| baseline_excess_ci_low | DOUBLE PRECISION | NULL (95% cluster-bootstrap CI of `baseline_excess_pct`, #186) |
+| baseline_excess_ci_high | DOUBLE PRECISION | NULL |
 | low_sample | BOOLEAN | NOT NULL, DEFAULT true |
 | computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
@@ -359,6 +361,52 @@ Manually logged real trades (#191). No broker link. `symbol` is stored on the ro
 | updated_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
 P&L, R-multiple and the signal comparison are computed on read, not stored.
+
+### 14. api_keys
+Bearer keys for the signal alert API (#155). Only a hash is stored.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_api_keys_name`) |
+| key_prefix | VARCHAR(16) | NOT NULL, UNIQUE (`uq_api_keys_key_prefix`): first 12 characters, lookup only |
+| key_hash | VARCHAR(64) | NOT NULL: SHA-256 hex of the full key |
+| scopes | JSONB | NOT NULL, DEFAULT `["signals:read"]` |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| revoked_at | TIMESTAMPTZ | NULL |
+| last_used_at | TIMESTAMPTZ | NULL: updated at most once a minute |
+
+### 15. webhook_subscriptions
+Outbound signal webhook targets (#155).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_webhook_subscriptions_name`) |
+| url | VARCHAR(500) | NOT NULL, https only |
+| secret_ref | VARCHAR(64) | NOT NULL: NAME of an env var; the secret is never stored |
+| filters | JSONB | NOT NULL, DEFAULT `{}`: `index_codes`, `detector_ids`, `edge_statuses`, `include_experimental` |
+| active | BOOLEAN | NOT NULL, DEFAULT true |
+| cursor_event_id | BIGINT | NOT NULL, DEFAULT 0: highest `signal_events.id` already considered |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+### 16. webhook_deliveries
+One row per subscription and signal event.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| subscription_id | INTEGER | NOT NULL, FK `webhook_subscriptions.id` ON DELETE CASCADE |
+| event_id | BIGINT | NOT NULL, FK `signal_events.id` ON DELETE CASCADE |
+| status | VARCHAR(16) | NOT NULL, DEFAULT `pending` (`pending`, `delivered`, `failed`) |
+| attempts | INTEGER | NOT NULL, DEFAULT 0 |
+| next_retry_at | TIMESTAMPTZ | NULL |
+| last_status_code | INTEGER | NULL |
+| last_error | VARCHAR(200) | NULL: error class or short reason, never a secret or URL |
+| delivered_at | TIMESTAMPTZ | NULL |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+`uq_webhook_deliveries_sub_event UNIQUE (subscription_id, event_id)`; index `ix_webhook_deliveries_status_next_retry_at (status, next_retry_at)`.
 
 ---
 
@@ -568,6 +616,8 @@ CREATE TABLE signal_bucket_stats (
     avg_mae_pct DOUBLE PRECISION,
     invalidation_rate DOUBLE PRECISION,
     baseline_excess_pct DOUBLE PRECISION,
+    baseline_excess_ci_low DOUBLE PRECISION,
+    baseline_excess_ci_high DOUBLE PRECISION,
     low_sample BOOLEAN DEFAULT true NOT NULL,
     computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_signal_bucket_stats PRIMARY KEY (detector_id, detector_version, bucket_hash, horizon_bars, scope)
@@ -628,6 +678,50 @@ CREATE TABLE journal_trades (
 );
 CREATE INDEX ix_journal_trades_ticker_id ON journal_trades (ticker_id);
 CREATE INDEX ix_journal_trades_signal_event_id ON journal_trades (signal_event_id);
+CREATE TABLE api_keys (
+    id SERIAL NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    key_prefix VARCHAR(16) NOT NULL,
+    key_hash VARCHAR(64) NOT NULL,
+    scopes JSONB DEFAULT '["signals:read"]'::jsonb NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    revoked_at TIMESTAMP WITH TIME ZONE,
+    last_used_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT pk_api_keys PRIMARY KEY (id),
+    CONSTRAINT uq_api_keys_name UNIQUE (name),
+    CONSTRAINT uq_api_keys_key_prefix UNIQUE (key_prefix)
+);
+
+CREATE TABLE webhook_subscriptions (
+    id SERIAL NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    url VARCHAR(500) NOT NULL,
+    secret_ref VARCHAR(64) NOT NULL,
+    filters JSONB DEFAULT '{}'::jsonb NOT NULL,
+    active BOOLEAN DEFAULT true NOT NULL,
+    cursor_event_id BIGINT DEFAULT 0 NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_webhook_subscriptions PRIMARY KEY (id),
+    CONSTRAINT uq_webhook_subscriptions_name UNIQUE (name)
+);
+
+CREATE TABLE webhook_deliveries (
+    id BIGSERIAL NOT NULL,
+    subscription_id INTEGER NOT NULL,
+    event_id BIGINT NOT NULL,
+    status VARCHAR(16) DEFAULT 'pending' NOT NULL,
+    attempts INTEGER DEFAULT 0 NOT NULL,
+    next_retry_at TIMESTAMP WITH TIME ZONE,
+    last_status_code INTEGER,
+    last_error VARCHAR(200),
+    delivered_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_webhook_deliveries PRIMARY KEY (id),
+    CONSTRAINT uq_webhook_deliveries_sub_event UNIQUE (subscription_id, event_id),
+    CONSTRAINT fk_webhook_deliveries_subscription_id_webhook_subscriptions FOREIGN KEY(subscription_id) REFERENCES webhook_subscriptions (id) ON DELETE CASCADE,
+    CONSTRAINT fk_webhook_deliveries_event_id_signal_events FOREIGN KEY(event_id) REFERENCES signal_events (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (status, next_retry_at);
 ```
 
 ---
@@ -636,6 +730,8 @@ CREATE INDEX ix_journal_trades_signal_event_id ON journal_trades (signal_event_i
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.8.0 | 2026-12-10 | Revision `0007` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
+| 1.7.0 | 2026-12-10 | Revision `0006`: added `api_keys`, `webhook_subscriptions` and `webhook_deliveries` tables (#155). Expand-only. |
 | 1.6.0 | 2026-12-10 | Revision `0005`: added `journal_trades` (#191). Expand-only. |
 | 1.5.0 | 2026-12-10 | Revision `0004`: added `watchlists` and `watchlist_items` tables (#190). Expand-only. |
 | 1.4.0 | 2026-12-09 | Revision `0003`: added `signal_events`, `signal_outcomes`, and `signal_bucket_stats` tables for persisted historical signal detection, outcome grading, and market-wide bucket statistics (#132). |

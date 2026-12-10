@@ -71,6 +71,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-stockhub}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-stockhub}
       # Same-origin through the frontend proxy, so no cross-origin callers are expected
       CORS_ORIGINS: '[]'
+    # Webhook signing secrets for signal alerts (#155): optional, mode 600, never in git.
+    # Variable NAMES are what webhook subscriptions reference (`--secret-ref`).
+    env_file:
+      - path: ./alerts.env
+        required: false
     read_only: true
     tmpfs:
       - /tmp

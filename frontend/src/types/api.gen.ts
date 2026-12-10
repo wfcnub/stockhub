@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audited signal alerts (agent API) */
+        get: operations["list_signal_alerts_api_v1_alerts_signals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/charts/{ticker_symbol}/divergences": {
         parameters: {
             query?: never;
@@ -841,6 +858,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AlertAudit */
+        AlertAudit: {
+            /** Baseline Excess Pct */
+            baseline_excess_pct?: number | null;
+            /** Expectancy Pct */
+            expectancy_pct?: number | null;
+            /** Horizon Bars */
+            horizon_bars: number;
+            /** Low Sample */
+            low_sample: boolean;
+            /** N */
+            n: number;
+            /** Win Rate */
+            win_rate?: number | null;
+        };
         /**
          * AuditStatsResponse
          * @description Summary grading statistics for a set of signals at one horizon.
@@ -850,12 +882,22 @@ export interface components {
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
             avg_mfe_pct: number | null;
+            /** Baseline Excess Ci High */
+            baseline_excess_ci_high?: number | null;
+            /** Baseline Excess Ci Low */
+            baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
             ci_low: number | null;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Expectancy Pct */
             expectancy_pct: number | null;
             /** Hits */
@@ -956,6 +998,12 @@ export interface components {
             description: string;
             /** Directions */
             directions: string[];
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Horizons */
             horizons: number[];
             /** Id */
@@ -982,6 +1030,12 @@ export interface components {
          * @description Per-strategy maturity label and measured track record.
          */
         DetectorStrategyResponse: {
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Id */
             id: string;
             /**
@@ -1083,6 +1137,12 @@ export interface components {
             confirmation_degree: number;
             /** Confirmation Timestamp */
             confirmation_timestamp: number;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /**
              * Grade
              * @enum {string}
@@ -1815,6 +1875,50 @@ export interface components {
             /** Symbol */
             symbol: string;
         };
+        /** SignalAlert */
+        SignalAlert: {
+            audit?: components["schemas"]["AlertAudit"] | null;
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Direction */
+            direction: string;
+            /**
+             * Edge Status
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
+            /** Entry Price */
+            entry_price: number;
+            /** Event Id */
+            event_id: number;
+            /** Index Code */
+            index_code: string;
+            /** Invalidation Level */
+            invalidation_level?: number | null;
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /** Sub Type */
+            sub_type: string;
+            /** Symbol */
+            symbol: string;
+            /** Target Level */
+            target_level?: number | null;
+        };
+        /** SignalAlertsResponse */
+        SignalAlertsResponse: {
+            /** Items */
+            items: components["schemas"]["SignalAlert"][];
+            /**
+             * Next Cursor
+             * @description Pass as `since` to continue. Null when nothing newer exists.
+             */
+            next_cursor?: number | null;
+        };
         /**
          * SignalHistoryEventResponse
          * @description One persisted historical signal event with its chart geometry and graded outcomes.
@@ -1922,12 +2026,22 @@ export interface components {
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
             avg_mfe_pct: number | null;
+            /** Baseline Excess Ci High */
+            baseline_excess_ci_high?: number | null;
+            /** Baseline Excess Ci Low */
+            baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
             ci_low: number | null;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Expectancy Pct */
             expectancy_pct: number | null;
             /** Hits */
@@ -2275,6 +2389,12 @@ export interface components {
             confidence_level: "low" | "medium" | "high";
             /** Confidence Score */
             confidence_score: number;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
             /** Invalidation Level */
@@ -2494,6 +2614,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RootResponse"];
+                };
+            };
+        };
+    };
+    list_signal_alerts_api_v1_alerts_signals_get: {
+        parameters: {
+            query?: {
+                /** @description Cursor: last event_id seen */
+                since?: number;
+                index_code?: string | null;
+                detector_id?: string | null;
+                /** @description Only this edge status (overrides include_experimental) */
+                edge_status?: ("edge" | "no_edge" | "unproven") | null;
+                /** @description Also return `no_edge` signals */
+                include_experimental?: boolean;
+                /** @description Also return signals older than the latest session - 1 */
+                include_backfill?: boolean;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalAlertsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
         };

@@ -7,6 +7,9 @@ import type {
   DetectorsListResponse,
   DivergenceConfigParams,
   DivergenceScreenerResponse,
+  FundamentalsCoverageResponse,
+  FundamentalsScreenerParams,
+  FundamentalsScreenerResponse,
   Index,
   IndexesResponse,
   JournalSummary,
@@ -359,6 +362,29 @@ export function getTriangleScreener(
     client.get<TriangleScreenerResponse>(
       '/screener/triangles',
       withSignal({ params: { days, ...rest, triangle_types: csv(triangle_types) } }, options),
+    ),
+  );
+}
+
+// ============ Fundamentals screener (#194) ============
+
+/** `GET /screener/fundamentals`: latest fundamentals per active ticker; the server filters, sorts and pages. */
+export function getFundamentalsScreener(
+  params: FundamentalsScreenerParams = {},
+  options: RequestOptions = {},
+): Promise<FundamentalsScreenerResponse> {
+  return request(client.get<FundamentalsScreenerResponse>('/screener/fundamentals', withSignal({ params }, options)));
+}
+
+/** `GET /screener/fundamentals/coverage`: how many active tickers have each field. */
+export function getFundamentalsCoverage(
+  indexCode: string | null = null,
+  options: RequestOptions = {},
+): Promise<FundamentalsCoverageResponse> {
+  return request(
+    client.get<FundamentalsCoverageResponse>(
+      '/screener/fundamentals/coverage',
+      withSignal({ params: indexCode ? { index_code: indexCode } : {} }, options),
     ),
   );
 }

@@ -1,8 +1,10 @@
-import { queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import {
   getChartData,
   getDetectors,
   getDivergenceScreener,
+  getFundamentalsCoverage,
+  getFundamentalsScreener,
   getIndexes,
   getJournalSummary,
   getJournalTrades,
@@ -20,6 +22,7 @@ import {
 import type {
   ChartQueryParams,
   DivergenceConfigParams,
+  FundamentalsScreenerParams,
   JournalTradesParams,
   SignalSummaryParams,
   SimilarSignalsParams,
@@ -53,6 +56,8 @@ export const queryKeys = {
     ['ticker-triangles', symbol, params ?? null] as const,
   divergenceScreener: (days: number, params: DivergenceConfigParams) => ['screener-divergences', days, params] as const,
   triangleScreener: (days: number, params: TriangleConfigParams) => ['screener-triangles', days, params] as const,
+  fundamentalsScreener: (params: FundamentalsScreenerParams) => ['screener-fundamentals', params] as const,
+  fundamentalsCoverage: (indexCode: string | null) => ['screener-fundamentals-coverage', indexCode] as const,
   syncProgress: (syncId?: string) => ['sync-progress', syncId ?? 'active'] as const,
   detectors: () => ['detectors'] as const,
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
@@ -125,6 +130,22 @@ export const triangleScreenerQuery = (days: number, params: TriangleConfigParams
   queryOptions({
     queryKey: queryKeys.triangleScreener(days, params),
     queryFn: ({ signal }) => getTriangleScreener(days, params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+export const fundamentalsScreenerQuery = (params: FundamentalsScreenerParams) =>
+  queryOptions({
+    queryKey: queryKeys.fundamentalsScreener(params),
+    queryFn: ({ signal }) => getFundamentalsScreener(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+    // Keep the current page on screen while the next page or sort loads.
+    placeholderData: keepPreviousData,
+  });
+
+export const fundamentalsCoverageQuery = (indexCode: string | null) =>
+  queryOptions({
+    queryKey: queryKeys.fundamentalsCoverage(indexCode),
+    queryFn: ({ signal }) => getFundamentalsCoverage(indexCode, { signal }),
     staleTime: SLOW_STALE_TIME,
   });
 

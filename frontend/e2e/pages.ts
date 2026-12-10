@@ -62,6 +62,16 @@ export const PAGES: AppPage[] = [
     },
   },
   {
+    name: 'screener-fundamentals',
+    path: '/screener?mode=fundamentals',
+    ready: async (page) => {
+      await expect(page.getByRole('tab', { name: 'Fundamentals', selected: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+      await expect(page.getByRole('list', { name: 'Coverage by field' })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
     name: 'journal',
     path: '/journal',
     ready: async (page) => {
