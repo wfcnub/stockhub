@@ -98,6 +98,28 @@ test.describe('screener', () => {
     expect(problems).toEqual([]);
   });
 
+  test('edge gate hides no_edge signals by default and the toggle persists in the URL (#186)', async ({
+    page,
+    problems,
+  }) => {
+    await page.goto('/screener');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+
+    const toggle = page.getByRole('switch', { name: /Show experimental signals/i });
+    await expect(toggle).not.toBeChecked();
+    await expect(page.getByTestId('edge-gate')).toContainText(/with no measured edge hidden/);
+    await expect(page.locator('[data-edge-status="no_edge"]')).toHaveCount(0);
+    await expect(page.locator('[data-edge-status="unproven"]').first()).toBeVisible();
+
+    await toggle.click();
+    await expect(page).toHaveURL(/experimental=1/);
+    await expect(page.locator('[data-edge-status="no_edge"]').first()).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('switch', { name: /Show experimental signals/i })).toBeChecked();
+    expect(problems).toEqual([]);
+  });
+
   test('liquidity filter filters both screeners and persists in URL', async ({ page, problems }) => {
     await page.goto('/screener');
     await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
