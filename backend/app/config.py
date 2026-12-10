@@ -1,7 +1,7 @@
 import json
 from typing import Annotated, Any
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -76,6 +76,14 @@ class Settings(BaseSettings):
     ALERT_DELIVERY_BUDGET_SECONDS: float = 60.0
     ALERT_DELIVERY_MAX_ATTEMPTS: int = 5
     ALERT_MAX_RESPONSE_BYTES: int = 65536
+
+    # Signal confluence score weights (#151, signed off by Mirabel). Normalised by their sum;
+    # kept in config so the #187 walk-forward can test alternatives.
+    CONFLUENCE_WEIGHT_EDGE: float = Field(0.40, ge=0)
+    CONFLUENCE_WEIGHT_AGREEMENT: float = Field(0.20, ge=0)
+    CONFLUENCE_WEIGHT_FRESHNESS: float = Field(0.20, ge=0)
+    CONFLUENCE_WEIGHT_LIQUIDITY: float = Field(0.10, ge=0)
+    CONFLUENCE_WEIGHT_FUNDAMENTALS: float = Field(0.10, ge=0)
 
     # Moving average windows (as specified)
     MA_WINDOWS: Annotated[list[int], NoDecode] = [5, 10, 15, 20, 50, 100, 200]
