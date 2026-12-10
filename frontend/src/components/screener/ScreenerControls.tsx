@@ -341,7 +341,10 @@ export function ScreenerPagination({
   page,
   totalPages,
   onPageChange,
+  noun = 'signals',
 }: {
+  /** What the rows are, for the "Showing 1 to 10 of 42 signals" line. */
+  noun?: string;
   activeFilteredCount: number;
   visibleStart: number;
   visibleEnd: number;
@@ -353,8 +356,8 @@ export function ScreenerPagination({
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
         {activeFilteredCount === 0
-          ? '0 signals shown'
-          : `Showing ${visibleStart} to ${visibleEnd} of ${activeFilteredCount} signals`}
+          ? `0 ${noun} shown`
+          : `Showing ${visibleStart} to ${visibleEnd} of ${activeFilteredCount} ${noun}`}
       </p>
       {totalPages > 1 ? (
         <div className="flex gap-2">

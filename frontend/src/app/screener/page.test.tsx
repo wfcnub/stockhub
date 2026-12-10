@@ -17,6 +17,8 @@ const api = vi.hoisted(() => ({
   getIndexes: vi.fn(),
   getDetectors: vi.fn(),
   getSignalSummary: vi.fn(),
+  getFundamentalsScreener: vi.fn(),
+  getFundamentalsCoverage: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
@@ -43,6 +45,19 @@ beforeEach(() => {
   api.getDivergenceScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getTriangleScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getIndexes.mockReset().mockResolvedValue([]);
+  api.getFundamentalsScreener
+    .mockReset()
+    .mockResolvedValue({ total: 0, newest_as_of: null, stale_after_days: 30, results: [] });
+  api.getFundamentalsCoverage.mockReset().mockResolvedValue({
+    index_code: null,
+    active_tickers: 0,
+    with_metrics: 0,
+    stale: 0,
+    newest_as_of: null,
+    oldest_as_of: null,
+    stale_after_days: 30,
+    fields: [],
+  });
   api.getDetectors.mockReset().mockResolvedValue({
     detectors: [
       {
@@ -144,6 +159,29 @@ beforeEach(() => {
 });
 
 describe('screener URL defaults', () => {
+  it('switches to the fundamentals tab with a clean URL and keeps its parameters', async () => {
+    renderScreener('?days=14');
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
+
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Fundamentals' }));
+
+    await waitFor(() => expect(lastReplacedUrl()).toBe('/screener?mode=fundamentals'));
+    expect(screen.getByRole('heading', { name: 'Fundamentals screener' })).toBeInTheDocument();
+  });
+
+  it('opens the fundamentals tab from a shared link without rewriting its filters', async () => {
+    renderScreener('mode=fundamentals&min_roe=15&sort=roe');
+
+    await waitFor(() =>
+      expect(api.getFundamentalsScreener).toHaveBeenCalledWith(
+        expect.objectContaining({ min_roe: 15, sort: 'roe' }),
+        expect.anything(),
+      ),
+    );
+    expect(api.getDivergenceScreener).not.toHaveBeenCalled();
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
   it('does not write tri_right=0 (or any default) when switching to triangle mode', async () => {
     renderScreener();
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());

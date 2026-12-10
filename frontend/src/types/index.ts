@@ -12,7 +12,7 @@
 // - `GET /indicators/{symbol}` and `/latest` answer HTTP 200 with either the data or `{ error }`
 //   (`NotFoundBody`), so a 200 does not mean data. The UI does not call them; see `IndicatorsResult`.
 
-import type { components } from './api.gen';
+import type { components, operations } from './api.gen';
 
 type Schemas = components['schemas'];
 
@@ -225,3 +225,14 @@ export const MA_PERIOD_OPTIONS = [
   { label: 'MA 100', value: 100 },
   { label: 'MA 200', value: 200 },
 ];
+
+// ============ Fundamentals screener (#194, API_CONTRACT §14) ============
+
+export type FundamentalsRow = Schemas['FundamentalsRow'];
+export type FundamentalsScreenerResponse = Schemas['FundamentalsScreenerResponse'];
+export type FundamentalsCoverageResponse = Schemas['FundamentalsCoverageResponse'];
+export type FundamentalsFieldCoverage = Schemas['FundamentalsFieldCoverage'];
+export type FundamentalsScreenerParams = NonNullable<
+  operations['fundamentals_screener_api_v1_screener_fundamentals_get']['parameters']['query']
+>;
+export type FundamentalsSort = NonNullable<FundamentalsScreenerParams['sort']>;
