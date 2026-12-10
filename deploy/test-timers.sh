@@ -282,4 +282,22 @@ PY
   grep -q 'timed out waiting for' <<<"$lock_out" || fail "missing lock timeout message: $lock_out"
 )
 
+# 9) heavy-job.sh: a background child must not keep the lock after the job exits (#226)
+bash "$DEPLOY_DIR/heavy-job.sh" bash -c 'sleep 30 & echo started' >/dev/null
+sleep 0.2
+flock -n -x "$STOCKHUB_LOCK_FILE" true || fail "heavy-job.sh leaked the lock to a background child"
+pkill -f 'sleep 30' || true
+# ... and it still serializes against a held lock and propagates the exit code
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  set +e
+  STOCKHUB_LOCK_TIMEOUT=1 bash "$DEPLOY_DIR/heavy-job.sh" true 8>&- >/dev/null 2>&1
+  [[ $? -eq 1 ]] || fail "heavy-job.sh should exit 1 when the lock times out"
+)
+set +e
+bash "$DEPLOY_DIR/heavy-job.sh" bash -c 'exit 7'
+[[ $? -eq 7 ]] || fail "heavy-job.sh should pass through the command exit code"
+set -e
+
 echo "timer and sync wave tests passed"

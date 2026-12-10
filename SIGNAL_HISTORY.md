@@ -80,7 +80,7 @@ Signals are persisted, not computed per request. A full-history scan costs about
 
 | Table | Key | Content |
 |---|---|---|
-| `signal_events` | PK `id` BIGSERIAL; UNIQUE `(ticker_id, detector_id, detector_version, params_hash, dedup_key)` | `signal_date`, `direction`, `sub_type`, `entry_price`, `invalidation_level`, `target_level`, `geometry` JSONB, `context` JSONB, `bucket` JSONB, `created_at`. Immutable once written |
+| `signal_events` | PK `id` BIGSERIAL; UNIQUE `(ticker_id, detector_id, detector_version, params_hash, dedup_key)` | `signal_date`, `direction`, `sub_type`, `entry_price`, `invalidation_level`, `target_level`, `geometry` JSONB, `context` JSONB, `bucket` JSONB, `liquidity_tier`, `mcap_tier` (fire-time terciles, #189), `created_at`. Immutable once written (tiers are set once, after insert) |
 | `signal_outcomes` | PK `(event_id, horizon_bars)` | `status`, `raw_return_pct`, `net_return_pct` (bar H), `exit_return_pct`, `exit_bar`, `fee_bps`, `fee_profile`, `mfe_pct`, `mae_pct`, `bars_to_invalidation`, `target_hit`, `bars_to_target`, `resolved_at`. Only `pending` rows are updated; a resolved row is final |
 | `signal_bucket_stats` | PK `(detector_id, detector_version, bucket_hash, horizon_bars, scope)` | `bucket` JSONB, `n`, `hits`, `misses`, `invalidated`, `win_rate`, `expectancy_pct`, CI bounds, `avg_mfe_pct`, `avg_mae_pct`, `baseline_excess_pct`, `low_sample`, `computed_at`. Rebuilt after each grading run |
 

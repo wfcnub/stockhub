@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.9.0)
+# StockHub Database Design (v1.10.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -262,6 +262,8 @@ Immutable historical signals emitted by registered detector plugins (`app/detect
 | geometry | JSONB | NOT NULL, DEFAULT '{}' |
 | context | JSONB | NOT NULL, DEFAULT '{}' |
 | bucket | JSONB | NOT NULL, DEFAULT '{}' |
+| liquidity_tier | VARCHAR(16) | NULL; `low`/`mid`/`high`/`unknown`, frozen at fire time (#189); NULL = not tiered yet |
+| mcap_tier | VARCHAR(16) | NULL; `low`/`mid`/`high`/`unknown`, frozen at fire time (#189); NULL = not tiered yet |
 | created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
 Unique natural key: `uq_signal_events_natural_key (ticker_id, detector_id, detector_version, params_hash, dedup_key)`.
@@ -608,8 +610,12 @@ CREATE TABLE signal_events (
     geometry JSONB DEFAULT '{}'::jsonb NOT NULL,
     context JSONB DEFAULT '{}'::jsonb NOT NULL,
     bucket JSONB DEFAULT '{}'::jsonb NOT NULL,
+    liquidity_tier VARCHAR(16),
+    mcap_tier VARCHAR(16),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_signal_events PRIMARY KEY (id),
+    CONSTRAINT ck_signal_events_liquidity_tier_valid CHECK (liquidity_tier IS NULL OR liquidity_tier IN ('low', 'mid', 'high', 'unknown')),
+    CONSTRAINT ck_signal_events_mcap_tier_valid CHECK (mcap_tier IS NULL OR mcap_tier IN ('low', 'mid', 'high', 'unknown')),
     CONSTRAINT ck_signal_events_direction_valid CHECK (direction IN ('bullish', 'bearish')),
     CONSTRAINT fk_signal_events_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE,
     CONSTRAINT uq_signal_events_natural_key UNIQUE (ticker_id, detector_id, detector_version, params_hash, dedup_key)
@@ -772,6 +778,7 @@ CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (s
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.10.0 | 2026-12-10 | Revision `0009` (expand-only, #189): nullable `signal_events.liquidity_tier` and `mcap_tier` with check constraints (`low`/`mid`/`high`/`unknown`). Filled once per event by every signal backfill/update run or `python -m app.signals assign-tiers`, from data dated on or before `signal_date`; never rewritten. Not part of `bucket`/`bucket_hash`. |
 | 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
 | 1.8.0 | 2026-12-10 | Revision `0007` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
 | 1.7.0 | 2026-12-10 | Revision `0006`: added `api_keys`, `webhook_subscriptions` and `webhook_deliveries` tables (#155). Expand-only. |
