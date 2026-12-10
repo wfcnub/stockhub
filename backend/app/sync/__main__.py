@@ -4,7 +4,7 @@
     uv run python -m app.sync run --sync-id <id>       # run a pending job created by the API
     uv run python -m app.sync recover                  # mark abandoned jobs as failed
 
-Options for `run`: --start-date YYYY-MM-DD (first sync only), --workers N,
+Options for `run`: --start-date YYYY-MM-DD (first sync only), --workers N, --batch-size N,
 --skip-ticker-list, --full (rewrite all indicator rows).
 
 Exit codes: 0 completed or cancelled, 1 failed, 2 completed with some ticker failures,
@@ -38,6 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--sync-id", help="run an existing pending job (created by the API)")
     run.add_argument("--start-date", type=_iso_date, help="first-sync start date (YYYY-MM-DD)")
     run.add_argument("--workers", type=int, default=None, help="parallel ticker downloads")
+    run.add_argument(
+        "--batch-size",
+        type=int,
+        default=None,
+        help="tickers per batched price download (default YFINANCE_BATCH_SIZE; 1 = off)",
+    )
     run.add_argument("--skip-ticker-list", action="store_true", help="don't refresh constituents")
     run.add_argument("--full", action="store_true", help="rewrite all indicator rows")
     run.add_argument(
@@ -73,6 +79,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         workers=args.workers,
         skip_ticker_list=args.skip_ticker_list,
         full_recompute=args.full,
+        batch_size=args.batch_size,
     )
     print(
         f"sync_id={outcome.sync_id} status={outcome.status} processed={outcome.processed}/"

@@ -17,6 +17,9 @@ import pandas as pd
 import yfinance as yf
 from curl_cffi import requests
 
+from app.config import settings
+from app.tools.rate_limit import Pacer, call_with_backoff
+
 logger = logging.getLogger(__name__)
 
 # yfinance keeps small SQLite caches (timezone, cookie, ISIN). Its default location is under the
@@ -162,6 +165,37 @@ def _reset_session() -> None:
         _session = None
 
 
+_pacer_lock = threading.Lock()
+_pacer: Optional[Pacer] = None
+
+
+def get_pacer() -> Pacer:
+    """The process-wide Yahoo request pacer (YFINANCE_RATE_LIMIT_DELAY, #142)."""
+    global _pacer
+    with _pacer_lock:
+        if _pacer is None:
+            _pacer = Pacer(settings.YFINANCE_RATE_LIMIT_DELAY)
+        return _pacer
+
+
+def _reset_pacer() -> None:
+    """Drop the pacer so the next call re-reads settings (tests only)."""
+    global _pacer
+    with _pacer_lock:
+        _pacer = None
+
+
+def yahoo_call(fn: Callable[[], _T], *, what: str) -> _T:
+    """Run one Yahoo request: paced, SQLite-lock retried, and 429 backed off (#142)."""
+    return call_with_backoff(
+        lambda: _call_with_sqlite_lock_retry(fn, symbol=what, operation="request"),
+        pacer=get_pacer(),
+        retries=settings.YFINANCE_MAX_RETRIES,
+        backoff=settings.YFINANCE_BACKOFF_SECONDS,
+        what=what,
+    )
+
+
 def _parse_history_datetime(value: str | datetime | None, fallback: datetime) -> datetime:
     """Parse date/datetime input for yfinance history calls."""
     if value is None:
@@ -207,12 +241,12 @@ def download_stock_data(
 
     start = _parse_history_datetime(start_date, datetime.strptime("2021-01-01", "%Y-%m-%d"))
     end = _parse_history_datetime(end_date, datetime.now())
-    data = _call_with_sqlite_lock_retry(
-        lambda: ticker.history(start=start, end=end),
-        symbol=full_symbol,
-        operation="history",
-    )
+    data = yahoo_call(lambda: ticker.history(start=start, end=end), what=full_symbol)
+    return _clean_history(data)
 
+
+def _clean_history(data: pd.DataFrame) -> pd.DataFrame:
+    """Drop action columns and turn the date index into a ``Date`` column of ``date``s."""
     columns_to_drop = [
         col for col in ("Dividends", "Stock Splits", "Capital Gains") if col in data.columns
     ]
@@ -227,6 +261,68 @@ def download_stock_data(
         pass
 
     return data
+
+
+def download_bars_batch(
+    full_symbols: list[str],
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> dict[str, pd.DataFrame]:
+    """Daily bars for many Yahoo symbols in one request (#142).
+
+    Returns ``{full symbol: frame}`` in the same shape as ``download_stock_data``. Symbols Yahoo
+    returns nothing for are left out, so the caller can fall back to a single download.
+    """
+    if not full_symbols:
+        return {}
+    configure_cache()
+    start = _parse_history_datetime(start_date, datetime.strptime("2021-01-01", "%Y-%m-%d"))
+    end = _parse_history_datetime(end_date, datetime.now())
+    what = f"batch of {len(full_symbols)} ({full_symbols[0]}..)"
+    raw = yahoo_call(
+        lambda: yf.download(
+            full_symbols,
+            start=start,
+            end=end,
+            group_by="ticker",
+            auto_adjust=True,
+            actions=False,
+            threads=False,
+            progress=False,
+            session=get_session(),
+            multi_level_index=True,
+        ),
+        what=what,
+    )
+    return split_batch_frame(raw, full_symbols)
+
+
+def split_batch_frame(
+    raw: Optional[pd.DataFrame], full_symbols: list[str]
+) -> dict[str, pd.DataFrame]:
+    """Split a ``group_by="ticker"`` yf.download frame into one cleaned frame per symbol."""
+    out: dict[str, pd.DataFrame] = {}
+    if raw is None or raw.empty:
+        return out
+    multi = isinstance(raw.columns, pd.MultiIndex)
+    for sym in full_symbols:
+        if multi:
+            if sym not in raw.columns.get_level_values(0):
+                continue
+            frame = raw[sym].copy()
+        elif len(full_symbols) == 1:
+            frame = raw.copy()
+        else:
+            continue
+        frame = frame.dropna(how="all")
+        if "Close" not in frame.columns:
+            continue
+        frame = frame[frame["Close"].notna()]
+        if frame.empty:
+            continue
+        frame.index.name = "Date"
+        out[sym] = _clean_history(frame)
+    return out
 
 
 # One retry after a short pause when Yahoo returns no company name (a transient crumb or
@@ -260,10 +356,9 @@ def fetch_company_info(symbol: str, suffix: str = "") -> dict[str, Any]:
     session = get_session()
 
     def request() -> dict[str, Any]:
-        return _call_with_sqlite_lock_retry(
+        return yahoo_call(
             lambda: dict(yf.Ticker(full_symbol, session=session).info or {}),
-            symbol=full_symbol,
-            operation="info",
+            what=f"{full_symbol} info",
         )
 
     info = request()
