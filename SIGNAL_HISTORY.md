@@ -1,4 +1,4 @@
-# Signal History Design (v0.2, planned)
+# Signal History Design (v0.3, planned)
 
 > **Status: approved design, not yet implemented** (milestone M2; issues #131, #132, #133, #135, #136, #138).
 > When an endpoint or table ships, its PR moves that part into `API_CONTRACT.md` / `DB_DESIGN.md` (those files describe only what exists) and marks it shipped here.
@@ -38,6 +38,14 @@ Approved by Aditya on 2026-12-09 (Revised Joint Plan v2). Quant rules signed off
   - `context`: e.g. `volume_ratio`, `confidence_score`, liquidity tier;
   - `bucket`: values of the detector's `bucket_keys`.
 - The divergence and triangle adapters are thin wrappers around the existing services. FV-covered functions stay unchanged. Divergence uses `p1.low` as `invalidation_level` (decision #72).
+
+### Detector versions (#187)
+
+- The registry holds several versions per detector id. The first registered version is the default; another is added with `register_detector(..., default=False)`.
+- Endpoints, screeners and the post-sync update use the default version only. `get_detector(id, version)` and the CLI spec `id@version` (e.g. `--detectors divergence@1.1.0`) reach the others.
+- Events, outcomes and bucket stats are keyed by `detector_version`, so versions are stored side by side and never overwrite each other.
+- `divergence` 1.1.0 (experimental, not default): the same patterns as 1.0.0, invalidation at `entry - k x ATR(14)` (Wilder, k = 1.5), and optional point-in-time filters `close > SMA200` and a 20-bar median traded value floor. The old `p1.low` level stays in `context.p1_low_invalidation`.
+- Switching the default needs Mirabel's sign-off on the pre-registered walk-forward (`python -m app.signals walkforward --index JCI`, plan on #187): dev ≤ 2023-12-31 with a 60-bar purge, test ≥ 2024-01-01 touched once, cluster-bootstrap CI of excess over random entry, net of fees.
 
 ## 2. Grading rules (shared; Mirabel's sign-off)
 
@@ -138,5 +146,6 @@ Errors follow `API_CONTRACT.md` section 11: `404` for an unknown ticker, event o
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 0.3 | 2026-12-10 | Detector versions side by side; divergence 1.1.0 candidate (ATR invalidation, trend and liquidity filters) and the walk-forward CLI (#187). Default stays 1.0.0. |
 | 0.2 | 2026-12-09 | Mirabel: headline expectancy books invalidated signals at the close of the invalidation bar (`exit_return_pct`, `exit_bar`); bar-H `net_return_pct` stays as a research field. |
 | 0.1 | 2026-12-09 | Approved design (#130): detector plugin interface, grading rules from Mirabel's sign-off, persisted tables, read-only endpoints, chart UX. |
