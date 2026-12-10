@@ -170,7 +170,7 @@ test.describe('detector version compare (#188)', () => {
 
     // Triangle has one version: the page says so instead of showing an empty table.
     await page.goto('/detectors/compare?detector=triangle');
-    await expect(page.getByText('Nothing to compare')).toBeVisible();
+    await expect(page.getByText('Nothing to compare', { exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: /trading days$/ })).toHaveCount(0);
     expect(problems.filter((problem) => !/signals\/compare\?detector_id=triangle/.test(problem))).toEqual([]);
   });
