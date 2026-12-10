@@ -28,8 +28,10 @@ import {
   getOutcomeAtHorizon,
   getStatusLabel,
   isLowSample,
+  toEdgeStatus,
 } from '@/lib/signalAudit';
 import { formatPrice } from '@/lib/format';
+import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -387,6 +389,7 @@ export function SignalAuditPanel({
         {detectors.map((detector) => {
           const checked = histLayers.includes(detector.id);
           const experimentalStrategies = detector.strategies.filter((s) => s.maturity === 'experimental');
+          const noEdgeStrategies = detector.strategies.filter((s) => toEdgeStatus(s.edge_status) === 'no_edge');
           const trackHorizonStats = detector.trackRecord?.horizons[String(horizon)];
           const trackEdge = trackHorizonStats ? describeTrackRecordEdge(trackHorizonStats) : null;
 
@@ -399,6 +402,7 @@ export function SignalAuditPanel({
                       {detector.label}
                     </Label>
                     <MaturityBadge maturity={detector.maturity} />
+                    <EdgeStatusBadge status={detector.edgeStatus} />
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-snug">{detector.description}</p>
                 </div>
@@ -408,6 +412,18 @@ export function SignalAuditPanel({
                   onCheckedChange={() => onHistLayersChange(toggleDetector(histLayers, detector.id, detectors))}
                 />
               </div>
+
+              {noEdgeStrategies.length > 0 ? (
+                <div
+                  className="flex flex-wrap items-center gap-1.5 pl-0.5"
+                  data-testid={`audit-no-edge-${detector.id}`}
+                >
+                  <EdgeStatusBadge status="no_edge" />
+                  <span className="text-[10px] text-muted-foreground">
+                    {noEdgeStrategies.map((s) => formatStrategyLabel(s.id)).join(', ')}
+                  </span>
+                </div>
+              ) : null}
 
               {experimentalStrategies.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
