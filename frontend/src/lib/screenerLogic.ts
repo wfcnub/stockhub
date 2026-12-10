@@ -17,7 +17,7 @@ import type {
  * rendering; screenerLogic.test.ts covers it.
  */
 
-export type ScreenerMode = 'divergence' | 'triangle';
+export type ScreenerMode = 'divergence' | 'triangle' | 'fundamentals';
 
 export type SignalFilter = 'all' | 'regular' | 'hidden';
 export type StrategyFilter = 'all' | 'BULLISH_CONFIRMED' | 'BULLISH_AGGRESSIVE' | 'BULLISH_EMERGING';
@@ -255,7 +255,7 @@ export function toStrategyFilter(value: string): StrategyFilter {
 }
 
 export function toMode(value: string | null): ScreenerMode {
-  return value === 'triangle' ? 'triangle' : 'divergence';
+  return value === 'triangle' || value === 'fundamentals' ? value : 'divergence';
 }
 
 export function toTriangleTypeFilter(value: string | null): TriangleTypeFilter {
@@ -601,6 +601,8 @@ function appendTriangleParams(params: URLSearchParams, triangle: TriangleFilters
 /** The screener URL parameters for a state: only values that differ from the defaults, only the active mode's. */
 export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchParams {
   const params = new URLSearchParams();
+  // The fundamentals tab owns its own URL parameters (see fundamentalsScreener.ts).
+  if (state.mode === 'fundamentals') return new URLSearchParams({ mode: 'fundamentals' });
 
   if (state.mode === 'triangle') params.set('mode', 'triangle');
   if (state.itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(state.itemsPerPage));
@@ -625,7 +627,7 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
       params.set('agg_max', String(divergence.aggressiveMax));
     }
     if (divergence.includeInvalidated) params.set('audit', '1');
-  } else {
+  } else if (state.mode === 'triangle') {
     appendTriangleParams(params, state.triangle);
   }
 

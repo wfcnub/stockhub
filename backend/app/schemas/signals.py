@@ -34,6 +34,7 @@ class DivergenceScreenerEvent(DivergenceEvent):
     symbol: str
     name: str | None
     avg_traded_value_20d: float | None = None
+    edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
 
 
 class TickerDivergencesResponse(BaseModel):
@@ -83,6 +84,7 @@ class TriangleScreenerEvent(TriangleEvent):
     symbol: str
     name: str | None
     avg_traded_value_20d: float | None = None
+    edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
 
 
 class TickerTrianglesResponse(BaseModel):

@@ -12,6 +12,7 @@ from app.services.divergence_detector import (
     DivergenceConfig,
     DivergenceDetectorService,
 )
+from app.signals.edge import annotate_screener_rows
 
 router = APIRouter(tags=["divergences"])
 
@@ -211,6 +212,14 @@ def get_divergence_screener(
 
     if limit:
         results = results[:limit]
+
+    # #186 edge gate: label each row from its strategy's 20-bar baseline-excess CI.
+    annotate_screener_rows(
+        db,
+        "divergence",
+        results,
+        lambda row: str(row["strategy_type"]) if row.get("strategy_type") else None,
+    )
 
     return {
         "lookback_days": days,

@@ -1,6 +1,62 @@
 {
   "components": {
     "schemas": {
+      "AlertAudit": {
+        "properties": {
+          "baseline_excess_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Pct"
+          },
+          "expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy Pct"
+          },
+          "horizon_bars": {
+            "title": "Horizon Bars",
+            "type": "integer"
+          },
+          "low_sample": {
+            "title": "Low Sample",
+            "type": "boolean"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          }
+        },
+        "required": [
+          "horizon_bars",
+          "n",
+          "low_sample"
+        ],
+        "title": "AlertAudit",
+        "type": "object"
+      },
       "AuditStatsResponse": {
         "description": "Summary grading statistics for a set of signals at one horizon.",
         "properties": {
@@ -25,6 +81,28 @@
               }
             ],
             "title": "Avg Mfe Pct"
+          },
+          "baseline_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci High"
+          },
+          "baseline_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci Low"
           },
           "baseline_excess_pct": {
             "anyOf": [
@@ -58,6 +136,16 @@
               }
             ],
             "title": "Ci Low"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "expectancy_pct": {
             "anyOf": [
@@ -380,6 +468,16 @@
             "title": "Directions",
             "type": "array"
           },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
           "horizons": {
             "items": {
               "type": "integer"
@@ -458,6 +556,16 @@
       "DetectorStrategyResponse": {
         "description": "Per-strategy maturity label and measured track record.",
         "properties": {
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -702,6 +810,16 @@
           "confirmation_timestamp": {
             "title": "Confirmation Timestamp",
             "type": "integer"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "grade": {
             "enum": [
@@ -3105,6 +3223,130 @@
         "title": "ScreenerRow",
         "type": "object"
       },
+      "SignalAlert": {
+        "properties": {
+          "audit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertAudit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "edge_status": {
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
+          "entry_price": {
+            "title": "Entry Price",
+            "type": "number"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "invalidation_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidation Level"
+          },
+          "signal_date": {
+            "format": "date",
+            "title": "Signal Date",
+            "type": "string"
+          },
+          "sub_type": {
+            "title": "Sub Type",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "target_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Level"
+          }
+        },
+        "required": [
+          "event_id",
+          "symbol",
+          "index_code",
+          "detector_id",
+          "detector_version",
+          "signal_date",
+          "direction",
+          "sub_type",
+          "entry_price",
+          "edge_status"
+        ],
+        "title": "SignalAlert",
+        "type": "object"
+      },
+      "SignalAlertsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SignalAlert"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `since` to continue. Null when nothing newer exists.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SignalAlertsResponse",
+        "type": "object"
+      },
       "SignalHistoryEventResponse": {
         "description": "One persisted historical signal event with its chart geometry and graded outcomes.",
         "properties": {
@@ -3420,6 +3662,28 @@
             ],
             "title": "Avg Mfe Pct"
           },
+          "baseline_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci High"
+          },
+          "baseline_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Ci Low"
+          },
           "baseline_excess_pct": {
             "anyOf": [
               {
@@ -3452,6 +3716,16 @@
               }
             ],
             "title": "Ci Low"
+          },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
           },
           "expectancy_pct": {
             "anyOf": [
@@ -4483,6 +4757,16 @@
             "title": "Confidence Score",
             "type": "integer"
           },
+          "edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Edge Status",
+            "type": "string"
+          },
           "formation_start_timestamp": {
             "title": "Formation Start Timestamp",
             "type": "integer"
@@ -5100,6 +5384,193 @@
           }
         },
         "summary": "Root"
+      }
+    },
+    "/api/v1/alerts/signals": {
+      "get": {
+        "operationId": "list_signal_alerts_api_v1_alerts_signals_get",
+        "parameters": [
+          {
+            "description": "Cursor: last event_id seen",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Cursor: last event_id seen",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Since",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Index Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "Only this edge status (overrides include_experimental)",
+            "in": "query",
+            "name": "edge_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "edge",
+                    "no_edge",
+                    "unproven"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this edge status (overrides include_experimental)",
+              "title": "Edge Status"
+            }
+          },
+          {
+            "description": "Also return `no_edge` signals",
+            "in": "query",
+            "name": "include_experimental",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also return `no_edge` signals",
+              "title": "Include Experimental",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Also return signals older than the latest session - 1",
+            "in": "query",
+            "name": "include_backfill",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also return signals older than the latest session - 1",
+              "title": "Include Backfill",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalAlertsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Audited signal alerts (agent API)",
+        "tags": [
+          "alerts",
+          "alerts"
+        ]
       }
     },
     "/api/v1/charts/{ticker_symbol}/divergences": {

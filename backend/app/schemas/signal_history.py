@@ -9,6 +9,7 @@ from pydantic import BaseModel
 MaturityLiteral = Literal["stable", "experimental"]
 DirectionLiteral = Literal["bullish", "bearish"]
 OutcomeStatusLiteral = Literal["pending", "hit", "miss", "invalidated"]
+EdgeStatusLiteral = Literal["edge", "no_edge", "unproven"]
 
 
 class AuditStatsResponse(BaseModel):
@@ -29,8 +30,11 @@ class AuditStatsResponse(BaseModel):
     avg_mae_pct: float | None
     invalidation_rate: float | None
     baseline_excess_pct: float | None
+    baseline_excess_ci_low: float | None = None
+    baseline_excess_ci_high: float | None = None
     low_sample: bool
     horizon: int
+    edge_status: EdgeStatusLiteral = "unproven"
 
 
 class SimilarAuditStatsResponse(AuditStatsResponse):
@@ -53,6 +57,7 @@ class DetectorStrategyResponse(BaseModel):
 
     id: str
     maturity: MaturityLiteral
+    edge_status: EdgeStatusLiteral = "unproven"
     track_record: StrategyTrackRecordResponse | None
 
 
@@ -71,6 +76,7 @@ class DetectorRegistryItemResponse(BaseModel):
     bucket_keys: list[str]
     overlay_kind: str
     default_params: dict[str, Any]
+    edge_status: EdgeStatusLiteral = "unproven"
     track_record: StrategyTrackRecordResponse | None
     strategies: list[DetectorStrategyResponse]
 

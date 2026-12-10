@@ -33,6 +33,7 @@ function makeStats(overrides: Partial<AuditStats> = {}): AuditStats {
     avg_mfe_pct: 4.5,
     avg_mae_pct: -2.1,
     low_sample: false,
+    edge_status: 'unproven',
     ...overrides,
   };
 }
@@ -185,7 +186,8 @@ describe('edge gate (#186)', () => {
       strategies: [
         { id: 'BULLISH_CONFIRMED', maturity: 'experimental', edge_status: 'unproven', track_record: null },
         { id: 'BULLISH_AGGRESSIVE', maturity: 'experimental', edge_status: 'no_edge', track_record: null },
-        { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null },
+        // No edge_status: older backends omit it, so the detector status must win.
+        { id: 'BULLISH_EMERGING', maturity: 'experimental', track_record: null } as unknown as DetectorRegistryEntry['strategies'][number],
       ],
     },
     { ...CHART_DETECTOR_REGISTRY[1], edgeStatus: 'edge' },

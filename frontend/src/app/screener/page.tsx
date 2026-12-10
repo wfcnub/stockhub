@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { DivergenceScreener } from '@/components/screener/DivergenceScreener';
 import { EdgeGateToggle } from '@/components/screener/EdgeGateToggle';
+import { FundamentalsScreener } from '@/components/screener/FundamentalsScreener';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -207,6 +208,8 @@ function ScreenerContent() {
   };
 
   useEffect(() => {
+    // The fundamentals tab reads and writes its own URL parameters.
+    if (mode === 'fundamentals') return;
     const params = buildScreenerSearchParams({
       mode,
       itemsPerPage,
@@ -396,6 +399,7 @@ function ScreenerContent() {
 
     setMode(nextMode);
     setPage(0);
+    if (nextMode === 'fundamentals') router.replace('/screener?mode=fundamentals', { scroll: false });
   };
 
   const divergenceCounts = summarizeDivergences(divergenceResults);
@@ -403,15 +407,7 @@ function ScreenerContent() {
   const { totalPages, visibleStart, visibleEnd } = getVisibleRange(activeFilteredCount, page, itemsPerPage);
 
   return (
-    <ControlShell
-      activeSection="screener"
-      title={mode === 'divergence' ? 'Signal screener' : 'Pattern screener'}
-      subtitle={
-        mode === 'divergence'
-          ? 'Fresh bullish RSI divergences, newest signal first.'
-          : 'Recent triangle setups and breakouts, scored by confidence.'
-      }
-    >
+    <ControlShell activeSection="screener" title={SCREENER_TITLES[mode]} subtitle={SCREENER_SUBTITLES[mode]}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
           {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
@@ -422,17 +418,24 @@ function ScreenerContent() {
             <TabsTrigger value="triangle" aria-controls={undefined}>
               Triangle
             </TabsTrigger>
+            <TabsTrigger value="fundamentals" aria-controls={undefined}>
+              Fundamentals
+            </TabsTrigger>
           </TabsList>
         </Tabs>
-        <EdgeGateToggle
-          checked={showExperimental}
-          onCheckedChange={handleShowExperimentalChange}
-          hiddenCount={activeHiddenCount}
-          isLoading={isLoading}
-        />
+        {mode !== 'fundamentals' ? (
+          <EdgeGateToggle
+            checked={showExperimental}
+            onCheckedChange={handleShowExperimentalChange}
+            hiddenCount={activeHiddenCount}
+            isLoading={isLoading}
+          />
+        ) : null}
       </div>
 
-      {mode === 'divergence' ? (
+      {mode === 'fundamentals' ? (
+        <FundamentalsScreener detectors={detectors} />
+      ) : mode === 'divergence' ? (
         <DivergenceScreener
           detectors={detectors}
           counts={divergenceCounts}
@@ -522,17 +525,31 @@ function ScreenerContent() {
         />
       )}
 
-      <ScreenerPagination
-        activeFilteredCount={activeFilteredCount}
-        visibleStart={visibleStart}
-        visibleEnd={visibleEnd}
-        page={page}
-        totalPages={totalPages}
-        onPageChange={setPage}
-      />
+      {mode === 'fundamentals' ? null : (
+        <ScreenerPagination
+          activeFilteredCount={activeFilteredCount}
+          visibleStart={visibleStart}
+          visibleEnd={visibleEnd}
+          page={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+        />
+      )}
     </ControlShell>
   );
 }
+
+const SCREENER_TITLES: Record<ScreenerMode, string> = {
+  divergence: 'Signal screener',
+  triangle: 'Pattern screener',
+  fundamentals: 'Fundamentals screener',
+};
+
+const SCREENER_SUBTITLES: Record<ScreenerMode, string> = {
+  divergence: 'Fresh bullish RSI divergences, newest signal first.',
+  triangle: 'Recent triangle setups and breakouts, scored by confidence.',
+  fundamentals: 'Valuation and quality metrics from Yahoo Finance, filtered and sorted on the server.',
+};
 
 function ScreenerLoading() {
   return (

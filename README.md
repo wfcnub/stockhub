@@ -120,9 +120,13 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - "Add to watchlist" popover
 
 ### Screener (`/screener`)
-- Mode switch: divergence screener or triangle screener
+- Mode switch: divergence screener, triangle screener or fundamentals screener
 - Configurable detection windows and filters per mode
 - "Add to watchlist" in each expanded row
+- Fundamentals tab (`/screener?mode=fundamentals`): filter active tickers by index, sector, P/E, P/BV, dividend
+  yield, ROE, market cap (`10T`, `500B`), 20-day traded value and active signals, then sort on the server by any
+  metric. Missing Yahoo values show as a dash, data older than the stale window is flagged, and a coverage card shows
+  how many tickers have each metric. Filters, sort and page live in the URL under the API's own parameter names.
 
 ### Watchlists (`/watchlists`)
 - Named lists of tickers (`GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{id}`, `POST/DELETE /watchlists/{id}/items`)

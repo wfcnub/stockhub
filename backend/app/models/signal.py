@@ -153,6 +153,8 @@ class SignalBucketStats(Base):
     avg_mae_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     invalidation_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     baseline_excess_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    baseline_excess_ci_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    baseline_excess_ci_high: Mapped[float | None] = mapped_column(Float, nullable=True)
     low_sample: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )

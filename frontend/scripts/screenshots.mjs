@@ -25,6 +25,7 @@ const PAGES = {
   ticker: '/tickers/BBCA',
   screener: '/screener',
   'screener-triangle': '/screener?mode=triangle',
+  'screener-fundamentals': '/screener?mode=fundamentals',
 };
 const DEFAULT_PAGES = ['home', 'tickers', 'ticker', 'screener'];
 const HEIGHTS = { 390: 844 };
