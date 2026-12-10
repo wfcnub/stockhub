@@ -1200,8 +1200,12 @@ Returns market-wide `AuditStats` for a detector and optional bucket filters (fro
 | confidence_tier | string | null | Bucket filter (triangle) |
 | volume_tier | string | null | Bucket filter (triangle) |
 | bucket_filter | string | null | Generic CSV `key=value` bucket filters |
+| liquidity_tier | `low` \| `mid` \| `high` \| `unknown` | null | Fire-time liquidity tier (#189): tercile of the ticker's 20-bar median `close x volume` among its home exchange's tickers on `signal_date`; `unknown` with fewer than 20 bars or fewer than 10 peers |
+| mcap_tier | `low` \| `mid` \| `high` \| `unknown` | null | Fire-time market-cap tier (#189): tercile of the latest `key_metrics.market_cap` observed on or before `signal_date` (at most 120 days old) among the exchange's tickers that traded that day; `unknown` when none was observed |
 
-**Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key.
+Tier filters are not bucket keys (bucket hashes and `signal_bucket_stats` are unchanged), so any request with a tier filter is aggregated on demand. The response echoes them in `tiers` (e.g. `{"liquidity_tier": "low"}`; `{}` without tier filters).
+
+**Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key; `422` invalid tier value.
 
 ### GET /signals/confluence
 
@@ -1521,6 +1525,44 @@ Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status`
 - `next_cursor` is the highest id examined (also when everything was filtered out), `null` when nothing newer exists.
 - `401` missing/invalid/revoked key, `403` missing scope, `429` rate limit (60 requests per minute per key, `Retry-After` header).
 
+## 17. Macro series and FX rates
+
+Read-only daily macro and cross-asset series (#143), filled by `python -m app.macro sync` (Yahoo where reliable, FRED where it is the reference). Codes: `USDIDR`, `USDSGD`, `USDHKD`, `USDMYR`, `USDJPY` (Yahoo FX, units per 1 USD), `DXY`, `GOLD` (`GC=F`), `BRENT` (`BZ=F`), `BTC`, `ETH`, `VIX`, `US10Y` (FRED `DGS10`), and the IMF monthly averages `COAL_M`, `CPO_M`, `NICKEL_M` (FRED). Gaps: no free daily source for Newcastle coal, Malaysian CPO, LME nickel or the Indonesia 10-year yield; see `backend/app/macro/series.py`.
+
+### GET /macro/series
+
+```json
+{"total": 1, "data": [{
+  "code": "USDIDR", "name": "USD/IDR exchange rate", "source": "yahoo", "source_symbol": "IDR=X",
+  "unit": "IDR", "frequency": "daily", "is_active": true,
+  "latest_date": "2026-12-09", "latest_value": 18379.0, "observation_count": 2900,
+  "last_synced_at": "2026-12-10T10:00:00+00:00", "last_error": null
+}]}
+```
+
+Empty until the first macro sync. `last_error` is the error of the last failed run (cleared by a successful one).
+
+### GET /macro/series/{code}
+
+Query: `start_date`, `end_date` (YYYY-MM-DD, inclusive). `code` is case-insensitive. `404` for an unknown or not yet synced series.
+
+```json
+{"series": {"code": "US10Y", "...": "same as a list row"}, "data": [{"date": "2026-12-08", "value": 5.0}], "count": 1}
+```
+
+### GET /fx/rates
+
+Query: `base` (default `USD`), `quotes` (comma-separated, default every other supported currency), `date` (YYYY-MM-DD; default the newest stored rates). Supported: `USD`, `IDR`, `SGD`, `HKD`, `MYR`, `JPY`; case-insensitive.
+
+```json
+{"base": "IDR", "date": null, "as_of": "2026-12-09", "source": "yahoo",
+ "rates": {"USD": 0.0000544, "SGD": 0.0000704}, "dates": {"USD": "2026-12-09", "SGD": "2026-12-09"}}
+```
+
+- `rates[Q]` is how many units of Q one unit of `base` buys (convert a base-currency amount by multiplying). Cross rates go through USD: `per_usd[Q] / per_usd[base]`.
+- Each leg is the newest daily close on or before `date`; `dates[Q]` is the older of its two legs, `as_of` the oldest of all. A quote equal to the base is `1.0` with no date.
+- `400` unknown currency or empty `quotes`; `404` when a needed currency has no stored rate (on or before `date`).
+
 ---
 
 ## Implementation Notes for Backend
@@ -1575,6 +1617,8 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
+| 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
+| 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
 | 1.10.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |
 | 1.10.0 | 2026-12-10 | Added `GET /signals/confluence` (#151): per-ticker confluence score (edge, agreement, freshness, liquidity, fundamentals) over live pending signals, with a per-strategy decay clock (`edge_window_bars`, `half_edge_bars`). Additive only. |
 | 1.9.0 | 2026-12-10 | Multi-market schema (#140). Additive: ticker list/detail rows gain `exchange`, `currency`, `asset_class`, `timezone`, `canonical_id`; index responses gain `exchange`, `currency`, `timezone`, `asset_class`; `POST /indexes` accepts them (`PATCH` all but `exchange`), `POST /sync/init-index` accepts `exchange`. Ticker path parameters accept `EXCHANGE:SYMBOL`. `GET /tickers?index=` filters by index membership; new `exchange` and `asset_class` list filters. Signal outcomes are graded with a per-market cost profile (IDX 40 bps unchanged). |

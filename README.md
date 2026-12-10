@@ -133,7 +133,17 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
   metric. Missing Yahoo values show as a dash, data older than the stale window is flagged, and a coverage card shows
   how many tickers have each metric. Filters, sort and page live in the URL under the API's own parameter names.
 
+### Confluence (`/confluence`)
+
+- Tickers ranked by `GET /signals/confluence`: score, its five parts (edge, agreement, freshness, liquidity,
+  fundamentals), the 20-day median traded value and each live signal with its edge status, age and edge window
+- Labelled as a ranking aid, not a trade recommendation; says plainly when no strategy has proven edge yet, so edge
+  scores 0, and shows missing inputs and low-sample rows
+- Direction, index, minimum 20-day median traded value, experimental signals and page live in the URL under the API's
+  own parameter names; no orders and no broker connection
+
 ### Watchlists (`/watchlists`)
+
 - Named lists of tickers (`GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{id}`, `POST/DELETE /watchlists/{id}/items`)
 - Each row: last price and change, 20-day liquidity, open signals (linked to the chart) and the +20d track record
 - The selected list is in the URL (`?list=<id>`); `NEXT_PUBLIC_WATCHLIST_WRITES=disabled` makes the page read-only

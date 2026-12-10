@@ -18,6 +18,35 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
   }
 }
 
+test.describe('market filters (#148)', () => {
+  test('exchange and asset class filters narrow the list and live in the URL', async ({ page, problems }) => {
+    await page.goto('/tickers');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+
+    await page.getByRole('combobox', { name: 'Exchange' }).click();
+    await page.getByRole('option', { name: 'NASDAQ', exact: true }).click();
+    await expect(page).toHaveURL(/exchange=NASDAQ/);
+    await expect(page.getByRole('link', { name: 'AAPL' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'BBCA' })).toHaveCount(0);
+
+    await page.getByRole('combobox', { name: 'Asset class' }).click();
+    await page.getByRole('option', { name: 'ETFs' }).click();
+    await expect(page).toHaveURL(/asset_class=etf/);
+    await expect(page.getByText('No tickers match these filters.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/tickers$/);
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('an unknown exchange in the URL is ignored', async ({ page }) => {
+    await page.goto('/tickers?exchange=LSE');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await expect(page).toHaveURL(/\/tickers$/);
+  });
+});
+
 test.describe('navigation', () => {
   test('the sidebar links open the main pages on desktop', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
@@ -26,6 +55,8 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/\/tickers$/);
     await page.getByRole('link', { name: 'Screener', exact: true }).click();
     await expect(page).toHaveURL(/\/screener$/);
+    await page.getByRole('link', { name: 'Confluence', exact: true }).click();
+    await expect(page).toHaveURL(/\/confluence$/);
     await page.getByRole('link', { name: 'Watchlists', exact: true }).click();
     await expect(page).toHaveURL(/\/watchlists$/);
     await page.getByRole('link', { name: 'Journal', exact: true }).click();
@@ -49,6 +80,36 @@ test.describe('navigation', () => {
     await page.getByRole('link', { name: 'BBCA' }).click();
     await expect(page).toHaveURL(/\/tickers\/BBCA$/);
     await expect(page.getByText('Rp 1.120,00 T')).toBeVisible();
+  });
+});
+
+test.describe('confluence (#220)', () => {
+  test('ranks tickers, shows the ranking-aid label and keeps filters in the URL', async ({ page, problems }) => {
+    await page.goto('/confluence');
+    await expect(page.getByRole('note', { name: 'Ranking aid, not a trade recommendation' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: '20-day median traded value' })).toBeVisible();
+    const rows = page.getByTestId('confluence-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await expect(rows.first().getByText('Fundamentals')).toBeVisible();
+    await expect(page.getByText(/every edge score is 0/)).toBeVisible();
+    await expect(page.getByTestId('confluence-missing').first()).toContainText('ROE, P/BV');
+    await expect(page.getByTestId('confluence-low-sample')).toHaveCount(1);
+
+    await page.getByRole('switch', { name: 'Include experimental signals' }).click();
+    await expect(page).toHaveURL(/include_experimental=true/);
+    await expect(rows).toHaveCount(4);
+
+    await page.getByRole('radio', { name: 'Bearish' }).click();
+    await expect(page).toHaveURL(/direction=bearish/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().locator('[data-edge-status="edge"]')).toBeVisible();
+    await expect(page.getByText(/every edge score is 0/)).toHaveCount(0);
+
+    await page.goto('/confluence?min_traded_value=1000000000000');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
   });
 });
 

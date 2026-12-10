@@ -50,6 +50,10 @@ export interface TickersQueryParams {
   search?: string;
   index?: string;
   sector?: string;
+  /** Exchange code such as `IDX` or `NASDAQ`; comma-separated for several. */
+  exchange?: string;
+  /** `equity`, `etf`, `index`, `fx`, `crypto`, `rate` or `commodity`; comma-separated for several. */
+  asset_class?: string;
   sort_by?: 'symbol' | 'name';
   sort_order?: 'asc' | 'desc';
 }
@@ -196,6 +200,23 @@ export interface TickerSignalHistoryParams {
   end_date?: string;
   horizon?: 5 | 10 | 20 | 60;
   include_pending?: boolean;
+}
+
+// ============ Confluence (#151, #220) ============
+
+export type ConfluenceResponse = Schemas['ConfluenceResponse'];
+export type ConfluenceItem = Schemas['ConfluenceItemResponse'];
+export type ConfluenceSignal = Schemas['ConfluenceSignalResponse'];
+export type ConfluenceComponents = Schemas['ConfluenceComponentsResponse'];
+export type ConfluenceComponentKey = keyof ConfluenceComponents;
+
+export interface ConfluenceParams {
+  direction?: 'bullish' | 'bearish';
+  index_code?: string;
+  min_traded_value?: number;
+  include_experimental?: boolean;
+  limit?: number;
+  offset?: number;
 }
 
 export interface SignalSummaryParams {

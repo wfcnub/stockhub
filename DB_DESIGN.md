@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.9.0)
+# StockHub Database Design (v1.11.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -262,6 +262,8 @@ Immutable historical signals emitted by registered detector plugins (`app/detect
 | geometry | JSONB | NOT NULL, DEFAULT '{}' |
 | context | JSONB | NOT NULL, DEFAULT '{}' |
 | bucket | JSONB | NOT NULL, DEFAULT '{}' |
+| liquidity_tier | VARCHAR(16) | NULL; `low`/`mid`/`high`/`unknown`, frozen at fire time (#189); NULL = not tiered yet |
+| mcap_tier | VARCHAR(16) | NULL; `low`/`mid`/`high`/`unknown`, frozen at fire time (#189); NULL = not tiered yet |
 | created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
 Unique natural key: `uq_signal_events_natural_key (ticker_id, detector_id, detector_version, params_hash, dedup_key)`.
@@ -417,6 +419,33 @@ One row per subscription and signal event.
 | created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
 `uq_webhook_deliveries_sub_event UNIQUE (subscription_id, event_id)`; index `ix_webhook_deliveries_status_next_retry_at (status, next_retry_at)`.
+
+### 17. macro_series
+Macro and cross-asset series (#143). Definitions live in `backend/app/macro/series.py`; the macro sync upserts them here. `is_active = false` skips a series in a full run.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| code | VARCHAR(32) | NOT NULL, UNIQUE (`uq_macro_series_code`), e.g. `USDIDR` |
+| name | VARCHAR(120) | NOT NULL |
+| source | VARCHAR(16) | NOT NULL, `yahoo` or `fred` (`ck_macro_series_source_valid`) |
+| source_symbol | VARCHAR(40) | NOT NULL, e.g. `IDR=X`, `DGS10` |
+| unit | VARCHAR(24) | NOT NULL |
+| frequency | VARCHAR(16) | NOT NULL, DEFAULT `daily`; `daily` or `monthly` (`ck_macro_series_frequency_valid`) |
+| is_active | BOOLEAN | NOT NULL, DEFAULT true |
+| last_synced_at | TIMESTAMPTZ | NULL: last successful run |
+| last_error | VARCHAR(200) | NULL: error of the last failed run |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+### 18. macro_observations
+One value per series and date: the daily close (Yahoo) or the published observation (FRED; monthly series are dated the first of the month). Upserted; a run re-reads `MACRO_REFETCH_DAYS` (100 days for monthly series) before the newest row so revisions land.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| series_id | INTEGER | PK, FK `macro_series.id` ON DELETE CASCADE |
+| date | DATE | PK |
+| value | DOUBLE PRECISION | NOT NULL |
+| fetched_at | TIMESTAMPTZ | NOT NULL, DEFAULT now(); updated when the value changes |
 
 ---
 
@@ -608,8 +637,12 @@ CREATE TABLE signal_events (
     geometry JSONB DEFAULT '{}'::jsonb NOT NULL,
     context JSONB DEFAULT '{}'::jsonb NOT NULL,
     bucket JSONB DEFAULT '{}'::jsonb NOT NULL,
+    liquidity_tier VARCHAR(16),
+    mcap_tier VARCHAR(16),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_signal_events PRIMARY KEY (id),
+    CONSTRAINT ck_signal_events_liquidity_tier_valid CHECK (liquidity_tier IS NULL OR liquidity_tier IN ('low', 'mid', 'high', 'unknown')),
+    CONSTRAINT ck_signal_events_mcap_tier_valid CHECK (mcap_tier IS NULL OR mcap_tier IN ('low', 'mid', 'high', 'unknown')),
     CONSTRAINT ck_signal_events_direction_valid CHECK (direction IN ('bullish', 'bearish')),
     CONSTRAINT fk_signal_events_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE,
     CONSTRAINT uq_signal_events_natural_key UNIQUE (ticker_id, detector_id, detector_version, params_hash, dedup_key)
@@ -764,6 +797,33 @@ CREATE TABLE webhook_deliveries (
     CONSTRAINT fk_webhook_deliveries_event_id_signal_events FOREIGN KEY(event_id) REFERENCES signal_events (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (status, next_retry_at);
+
+CREATE TABLE macro_series (
+    id SERIAL NOT NULL,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    source_symbol VARCHAR(40) NOT NULL,
+    unit VARCHAR(24) NOT NULL,
+    frequency VARCHAR(16) DEFAULT 'daily' NOT NULL,
+    is_active BOOLEAN DEFAULT true NOT NULL,
+    last_synced_at TIMESTAMP WITH TIME ZONE,
+    last_error VARCHAR(200),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_macro_series PRIMARY KEY (id),
+    CONSTRAINT uq_macro_series_code UNIQUE (code),
+    CONSTRAINT ck_macro_series_source_valid CHECK (source IN ('yahoo', 'fred')),
+    CONSTRAINT ck_macro_series_frequency_valid CHECK (frequency IN ('daily', 'monthly'))
+);
+
+CREATE TABLE macro_observations (
+    series_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    value DOUBLE PRECISION NOT NULL,
+    fetched_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_macro_observations PRIMARY KEY (series_id, date),
+    CONSTRAINT fk_macro_observations_series_id_macro_series FOREIGN KEY(series_id) REFERENCES macro_series (id) ON DELETE CASCADE
+);
 ```
 
 ---
@@ -772,6 +832,8 @@ CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (s
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.11.0 | 2026-12-10 | Revision `0011` (macro series, #143), expand-only: new `macro_series` and `macro_observations`. Chained onto `0009` (#189); `0010` stays reserved for #193 (price_revisions). |
+| 1.10.0 | 2026-12-10 | Revision `0009` (expand-only, #189): nullable `signal_events.liquidity_tier` and `mcap_tier` with check constraints (`low`/`mid`/`high`/`unknown`). Filled once per event by every signal backfill/update run or `python -m app.signals assign-tiers`, from data dated on or before `signal_date`; never rewritten. Not part of `bucket`/`bucket_hash`. |
 | 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
 | 1.8.0 | 2026-12-10 | Revision `0007` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
 | 1.7.0 | 2026-12-10 | Revision `0006`: added `api_keys`, `webhook_subscriptions` and `webhook_deliveries` tables (#155). Expand-only. |
