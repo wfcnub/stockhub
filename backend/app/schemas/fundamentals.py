@@ -12,6 +12,9 @@ class FundamentalsRow(BaseModel):
     name: str | None
     sector: str | None
     index_code: str
+    exchange: str = Field("IDX", description="Listing exchange code")
+    currency: str = Field("IDR", description="Quote currency of prices and market_cap")
+    asset_class: str = Field("equity")
     as_of: dt.date | None = Field(description="observation_date of the latest key_metrics row")
     stale: bool = Field(
         description="as_of is missing or more than `stale_after_days` older than the newest as_of"

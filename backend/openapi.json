@@ -1176,6 +1176,11 @@
             "title": "Action",
             "type": "string"
           },
+          "asset_class": {
+            "default": "equity",
+            "title": "Asset Class",
+            "type": "string"
+          },
           "avg_traded_value_20d": {
             "anyOf": [
               {
@@ -1199,6 +1204,12 @@
             "title": "Confirmation Timestamp",
             "type": "integer"
           },
+          "currency": {
+            "default": "IDR",
+            "description": "Quote currency of the prices",
+            "title": "Currency",
+            "type": "string"
+          },
           "edge_status": {
             "default": "unproven",
             "enum": [
@@ -1207,6 +1218,12 @@
               "unproven"
             ],
             "title": "Edge Status",
+            "type": "string"
+          },
+          "exchange": {
+            "default": "IDX",
+            "description": "Listing exchange code",
+            "title": "Exchange",
             "type": "string"
           },
           "grade": {
@@ -1490,6 +1507,11 @@
             "description": "observation_date of the latest key_metrics row",
             "title": "As Of"
           },
+          "asset_class": {
+            "default": "equity",
+            "title": "Asset Class",
+            "type": "string"
+          },
           "avg_traded_value_20d": {
             "anyOf": [
               {
@@ -1500,6 +1522,12 @@
               }
             ],
             "title": "Avg Traded Value 20D"
+          },
+          "currency": {
+            "default": "IDR",
+            "description": "Quote currency of prices and market_cap",
+            "title": "Currency",
+            "type": "string"
           },
           "dividend_yield": {
             "anyOf": [
@@ -1523,6 +1551,12 @@
               }
             ],
             "title": "Eps"
+          },
+          "exchange": {
+            "default": "IDX",
+            "description": "Listing exchange code",
+            "title": "Exchange",
+            "type": "string"
           },
           "index_code": {
             "title": "Index Code",
@@ -5499,6 +5533,11 @@
             "title": "Apex Timestamp",
             "type": "integer"
           },
+          "asset_class": {
+            "default": "equity",
+            "title": "Asset Class",
+            "type": "string"
+          },
           "avg_traded_value_20d": {
             "anyOf": [
               {
@@ -5546,6 +5585,12 @@
             "title": "Confidence Score",
             "type": "integer"
           },
+          "currency": {
+            "default": "IDR",
+            "description": "Quote currency of the prices",
+            "title": "Currency",
+            "type": "string"
+          },
           "edge_status": {
             "default": "unproven",
             "enum": [
@@ -5554,6 +5599,12 @@
               "unproven"
             ],
             "title": "Edge Status",
+            "type": "string"
+          },
+          "exchange": {
+            "default": "IDX",
+            "description": "Listing exchange code",
+            "title": "Exchange",
             "type": "string"
           },
           "formation_start_timestamp": {
@@ -8346,6 +8397,46 @@
               "description": "Minimum 20-day median daily traded value (close * volume)",
               "title": "Min Traded Value"
             }
+          },
+          {
+            "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+              "title": "Exchange"
+            }
+          },
+          {
+            "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+              "title": "Asset Class"
+            }
           }
         ],
         "responses": {
@@ -8691,6 +8782,46 @@
             }
           },
           {
+            "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+              "title": "Exchange"
+            }
+          },
+          {
+            "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+              "title": "Asset Class"
+            }
+          },
+          {
             "description": "Drop rows whose metrics are stale",
             "in": "query",
             "name": "exclude_stale",
@@ -8837,6 +8968,46 @@
               "description": "Index code, e.g. JCI",
               "title": "Index Code"
             }
+          },
+          {
+            "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+              "title": "Exchange"
+            }
+          },
+          {
+            "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+              "title": "Asset Class"
+            }
           }
         ],
         "responses": {
@@ -8849,6 +9020,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -9051,6 +9232,46 @@
               ],
               "description": "Minimum 20-day median daily traded value (close * volume)",
               "title": "Min Traded Value"
+            }
+          },
+          {
+            "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+              "title": "Exchange"
+            }
+          },
+          {
+            "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+              "title": "Asset Class"
             }
           }
         ],

@@ -21,6 +21,7 @@ from app.db.database import get_db
 from app.detectors import get_detector
 from app.detectors.base import DEFAULT_HORIZON
 from app.models import DailyPrice, Index, KeyMetric, SignalEvent, SignalOutcome, Ticker, in_index
+from app.routers.market_filters import MarketFilter, asset_class_query, exchange_query
 from app.schemas.common import NO_NUL_PATTERN, errors
 from app.schemas.fundamentals import FundamentalsCoverageResponse, FundamentalsScreenerResponse
 from app.services.liquidity import fetch_ticker_median_traded_values
@@ -58,12 +59,16 @@ def _resolve_index(db: Session, index_code: str | None) -> Index | None:
     return index
 
 
-def _tickers(db: Session, index: Index | None) -> list[tuple[Ticker, str]]:
+def _tickers(
+    db: Session, index: Index | None, market: MarketFilter | None = None
+) -> list[tuple[Ticker, str]]:
     stmt = (
         select(Ticker, Index.code)
         .join(Index, Index.id == Ticker.index_id)
         .where(Ticker.is_active.is_(True), Index.is_active.is_(True))
     )
+    if market is not None:
+        stmt = stmt.where(*market.clauses())
     if index is not None:
         stmt = stmt.where(in_index(index.id))
     return [(t, str(code)) for t, code in db.execute(stmt.order_by(Ticker.symbol)).all()]
@@ -159,6 +164,8 @@ def fundamentals_screener(
         pattern=NO_NUL_PATTERN,
         description="Count only this detector's signals for has_active_signal and active_signals",
     ),
+    exchange: str | None = exchange_query(),
+    asset_class: str | None = asset_class_query(),
     exclude_stale: bool = Query(False, description="Drop rows whose metrics are stale"),
     sort: SortField = Query("market_cap", description="Sort field; nulls always last"),
     order: Literal["asc", "desc"] = Query("desc"),
@@ -187,8 +194,9 @@ def fundamentals_screener(
                 status_code=404, detail=f"Unknown detector: {signal_detector}"
             ) from exc
 
+    market = MarketFilter(exchange, asset_class)
     index = _resolve_index(db, index_code)
-    tickers = _tickers(db, index)
+    tickers = _tickers(db, index, market)
     if sector and sector.strip():
         wanted = sector.strip().lower()
         tickers = [(t, c) for t, c in tickers if (t.sector or "").lower() == wanted]
@@ -211,6 +219,9 @@ def fundamentals_screener(
             "name": ticker.name,
             "sector": ticker.sector,
             "index_code": code,
+            "exchange": ticker.exchange,
+            "currency": ticker.currency,
+            "asset_class": ticker.asset_class,
             "as_of": as_of,
             "stale": _is_stale(as_of, newest),
             **values,
@@ -249,16 +260,19 @@ def fundamentals_screener(
     }
 
 
-@router.get("/coverage", response_model=FundamentalsCoverageResponse, responses=errors(404))
+@router.get("/coverage", response_model=FundamentalsCoverageResponse, responses=errors(400, 404))
 def fundamentals_coverage(
     index_code: str | None = Query(
         None, max_length=32, pattern=NO_NUL_PATTERN, description="Index code, e.g. JCI"
     ),
+    exchange: str | None = exchange_query(),
+    asset_class: str | None = asset_class_query(),
     db: Session = Depends(get_db),
 ):
     """How many active tickers have each fundamental field in their latest metrics row."""
+    market = MarketFilter(exchange, asset_class)
     index = _resolve_index(db, index_code)
-    tickers = _tickers(db, index)
+    tickers = _tickers(db, index, market)
     ids = [int(t.id) for t, _ in tickers]
     metrics = _latest_metrics(db, ids) if ids else {}
     dates = [m.observation_date for m in metrics.values()]
