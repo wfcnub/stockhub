@@ -18,6 +18,7 @@ import { KeyMetrics, TickerChart, MACDChart } from '@/components/ticker';
 import { ChevronLeft } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { AddToWatchlist } from '@/components/watchlists/AddToWatchlist';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
@@ -218,12 +219,15 @@ export default function TickerDetailPage() {
       actionLabel="All tickers"
       actionHref="/tickers"
     >
-      <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground">
-        <Link href="/tickers">
-          <ChevronLeft data-icon="inline-start" />
-          Back to tickers
-        </Link>
-      </Button>
+      <div className="flex items-center justify-between gap-2">
+        <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground">
+          <Link href="/tickers">
+            <ChevronLeft data-icon="inline-start" />
+            Back to tickers
+          </Link>
+        </Button>
+        <AddToWatchlist symbol={symbol} />
+      </div>
 
       {error ? (
         <ErrorNotice title="Failed to load ticker profile" message={error} />

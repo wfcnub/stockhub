@@ -61,6 +61,15 @@ export const PAGES: AppPage[] = [
       await noSkeletons(page);
     },
   },
+  {
+    name: 'watchlists',
+    path: '/watchlists',
+    ready: async (page) => {
+      // The mock API seeds one list, "Core banks", with BBCA, BBRI and TLKM.
+      await expect(page.getByTestId('watchlist-table').getByRole('link', { name: /^BBCA/ })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
 ];
 
 /** Opens a page in a theme (next-themes reads the stored choice) and waits for its data. */

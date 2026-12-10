@@ -1,6 +1,6 @@
 # Browser tests and screenshots
 
-Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles; not real prices). The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
+Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles; not real prices). Watchlists are the one writable resource: an in-memory store seeded with a "Core banks" list (BBCA, BBRI, TLKM) that resets when the mock restarts, so specs that write make their own uniquely named list and delete it. The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
 
 ## Run the tests
 

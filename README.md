@@ -117,10 +117,17 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - RSI and MACD panels
 - Divergence overlays and parameterized detection controls
 - Triangle pattern overlays (potential + breakout states)
+- "Add to watchlist" popover
 
 ### Screener (`/screener`)
 - Mode switch: divergence screener or triangle screener
 - Configurable detection windows and filters per mode
+- "Add to watchlist" in each expanded row
+
+### Watchlists (`/watchlists`)
+- Named lists of tickers (`GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{id}`, `POST/DELETE /watchlists/{id}/items`)
+- Each row: last price and change, 20-day liquidity, open signals (linked to the chart) and the +20d track record
+- The selected list is in the URL (`?list=<id>`); `NEXT_PUBLIC_WATCHLIST_WRITES=disabled` makes the page read-only
 
 ## Technical Indicators
 

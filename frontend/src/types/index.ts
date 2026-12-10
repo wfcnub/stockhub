@@ -202,6 +202,16 @@ export interface SimilarSignalsParams {
   limit?: number;
 }
 
+// ============ Watchlists (#190) ============
+
+export type WatchlistSummary = Schemas['WatchlistSummary'];
+export type WatchlistsListResponse = Schemas['WatchlistsListResponse'];
+export type WatchlistDetail = Schemas['WatchlistDetailResponse'];
+export type WatchlistItemRow = Schemas['WatchlistItemRow'];
+export type WatchlistActiveSignal = Schemas['WatchlistActiveSignal'];
+export type WatchlistTrackRecord = Schemas['WatchlistTrackRecord'];
+export type WatchlistItemCreate = Schemas['WatchlistItemCreate'];
+
 // ============ Time Range Options ============
 
 export const TIME_RANGES = [

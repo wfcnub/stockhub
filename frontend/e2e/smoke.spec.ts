@@ -26,6 +26,8 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/\/tickers$/);
     await page.getByRole('link', { name: 'Screener', exact: true }).click();
     await expect(page).toHaveURL(/\/screener$/);
+    await page.getByRole('link', { name: 'Watchlists', exact: true }).click();
+    await expect(page).toHaveURL(/\/watchlists$/);
     await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
   });
@@ -325,5 +327,63 @@ test.describe('layout stability & reduced motion', () => {
     expect(transitionMs).toBeGreaterThanOrEqual(0);
     expect(transitionMs).toBeLessThanOrEqual(1);
     expect(problems).toEqual([]);
+  });
+});
+
+test.describe('watchlists', () => {
+  // The mock API keeps watchlists in memory for the whole run, so each test makes its own uniquely named
+  // list and deletes it, leaving the seeded "Core banks" list as it was.
+  test('create a list, add and remove tickers, rename and delete it', async ({ page, problems }) => {
+    const name = `E2E ${Date.now()}`;
+    await page.goto('/watchlists');
+    await page.getByRole('button', { name: 'New watchlist' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill(name);
+    await dialog.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\?list=\d+$/);
+    await expect(page.getByTestId('watchlist-detail').getByText(name)).toBeVisible();
+    await expect(page.getByText('No tickers yet.')).toBeVisible();
+
+    const symbolInput = page.getByLabel('Ticker symbol to add');
+    await symbolInput.fill('adro');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const table = page.getByTestId('watchlist-table');
+    await expect(table.getByRole('link', { name: /^ADRO/ })).toBeVisible();
+
+    await symbolInput.fill('ADRO');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: `ADRO is already on watchlist '${name}'` })).toBeVisible();
+
+    await table.getByRole('button', { name: 'Remove ADRO' }).click();
+    await expect(page.getByText('No tickers yet.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByRole('dialog').getByLabel('Name').fill(`${name} renamed`);
+    await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
+    await expect(page.getByTestId('watchlist-detail').getByText(`${name} renamed`)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('list', { name: 'Watchlists' }).getByText(`${name} renamed`)).toHaveCount(0);
+    await expect(page.getByTestId('watchlist-detail').getByText('Core banks')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('a ticker page adds its symbol to a new list from the popover', async ({ page }) => {
+    const name = `From ticker ${Date.now()}`;
+    await page.goto('/tickers/ADRO');
+    await page.getByRole('button', { name: 'Add to watchlist' }).click();
+    const popover = page.getByTestId('add-to-watchlist');
+    await popover.getByLabel('New watchlist name').fill(name);
+    await popover.getByRole('button', { name: 'Create' }).click();
+    await expect(popover.getByText(`ADRO added to ${name}.`)).toBeVisible();
+
+    await popover.getByRole('link', { name: 'Open watchlists' }).click();
+    await page.getByRole('list', { name: 'Watchlists' }).getByText(name).click();
+    await expect(page.getByTestId('watchlist-table').getByRole('link', { name: /^ADRO/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('list', { name: 'Watchlists' }).getByText(name)).toHaveCount(0);
   });
 });
