@@ -18,6 +18,35 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
   }
 }
 
+test.describe('market filters (#148)', () => {
+  test('exchange and asset class filters narrow the list and live in the URL', async ({ page, problems }) => {
+    await page.goto('/tickers');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+
+    await page.getByRole('combobox', { name: 'Exchange' }).click();
+    await page.getByRole('option', { name: 'NASDAQ', exact: true }).click();
+    await expect(page).toHaveURL(/exchange=NASDAQ/);
+    await expect(page.getByRole('link', { name: 'AAPL' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'BBCA' })).toHaveCount(0);
+
+    await page.getByRole('combobox', { name: 'Asset class' }).click();
+    await page.getByRole('option', { name: 'ETFs' }).click();
+    await expect(page).toHaveURL(/asset_class=etf/);
+    await expect(page.getByText('No tickers match these filters.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/tickers$/);
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('an unknown exchange in the URL is ignored', async ({ page }) => {
+    await page.goto('/tickers?exchange=LSE');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    await expect(page).toHaveURL(/\/tickers$/);
+  });
+});
+
 test.describe('navigation', () => {
   test('the sidebar links open the main pages on desktop', async ({ page }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
@@ -80,6 +109,25 @@ test.describe('confluence (#220)', () => {
     await page.goto('/confluence?min_traded_value=1000000000000');
     await expect(rows).toHaveCount(1);
     await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('data health (#193)', () => {
+  test('the dashboard card shows the worst status, check samples and narrows by index', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/');
+    const card = page.getByRole('region', { name: 'Data health' });
+    const checks = card.getByRole('list', { name: 'Data checks' });
+    await expect(checks.getByTestId('data-health-check')).toHaveCount(4);
+    await expect(checks.getByTestId('data-health-check').first()).toContainText('Stale prices');
+    await expect(card.locator('[data-health-status="warn"]').first()).toHaveText('Warning');
+    await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveAttribute('href', '/tickers/GOTO');
+
+    await card.getByRole('combobox', { name: 'Index' }).click();
+    await page.getByRole('option', { name: 'LQ45' }).click();
+    await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveCount(0);
+    await expect(checks.getByRole('link', { name: 'SMGR' })).toBeVisible();
     expect(problems).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import type {
   ChartDataResponse,
+  DataHealthResponse,
   ChartQueryParams,
   CreateIndexRequest,
   DeleteIndexResponse,
@@ -268,6 +269,13 @@ export async function startSync(indexCode: string, startDate?: string): Promise<
 export function getSyncProgress(syncId?: string, options: RequestOptions = {}): Promise<SyncProgressResult> {
   return request(
     client.get<SyncProgressResult>('/sync/progress', withSignal({ params: { sync_id: syncId } }, options)),
+  );
+}
+
+/** `GET /health/data` (#193): read-only post-sync data checks, for all active indexes or one `index`. */
+export function getDataHealth(index?: string | null, options: RequestOptions = {}): Promise<DataHealthResponse> {
+  return request(
+    client.get<DataHealthResponse>('/health/data', withSignal({ params: index ? { index } : undefined }, options)),
   );
 }
 
