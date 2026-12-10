@@ -1257,7 +1257,7 @@ Ranks tickers by the confluence of their **live pending** signals at the 20-bar 
 | `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
 | `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
 | `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
-| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". Missing both scores 0.5. |
+| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". A missing sub-metric scores 0.5 (neutral) and is listed in `missing`, so a missing P/BV never lifts the component (#233). |
 
 Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUIDITY`, `_FUNDAMENTALS` (normalised by their sum) and are echoed in `weights`.
 
@@ -1700,6 +1700,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
+| 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |
 | 1.14.0 | 2026-12-10 | Data health (#193, #226), additive: `GET /health/data?index=` with the `stale_bars`, `missing_sessions`, `zero_null_ohlc`, `history_rewrites` and `sync_missed` checks (section 18). |
 | 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |

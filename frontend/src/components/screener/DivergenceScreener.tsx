@@ -25,7 +25,8 @@ import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
-import { formatAmountCompact, formatDecimal, formatPrice } from '@/lib/format';
+import { Amount } from '@/components/screener/AmountCurrency';
+import { formatDecimal, formatPrice } from '@/lib/format';
 import { resolveEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
@@ -212,7 +213,7 @@ export function DivergenceScreener({
         header: '20d avg value',
         cell: ({ row }) => (
           <span className="text-muted-foreground tabular-nums">
-            {formatAmountCompact(row.original.avg_traded_value_20d, row.original.currency)}
+            <Amount value={row.original.avg_traded_value_20d} currency={row.original.currency} />
           </span>
         ),
       },

@@ -218,12 +218,16 @@ def score_ticker(
     if facts.liquidity_pct is None:
         missing.append("liquidity")
     liq_c = liquidity_component(facts.liquidity_pct)
-    parts = [p for p in (facts.roe_pct, facts.pbv_pct) if p is not None]
+    # A missing sub-metric scores neutral; dropping it would let a missing or implausible P/BV
+    # turn the component into the ROE percentile alone (#233).
     if facts.roe_pct is None:
         missing.append("roe")
     if facts.pbv_pct is None:
         missing.append("pbv")
-    fund_c = sum(parts) / len(parts) if parts else FUNDAMENTALS_NEUTRAL
+    fund_c = (
+        (FUNDAMENTALS_NEUTRAL if facts.roe_pct is None else facts.roe_pct)
+        + (FUNDAMENTALS_NEUTRAL if facts.pbv_pct is None else facts.pbv_pct)
+    ) / 2
 
     components = {
         "edge": edge_c,
