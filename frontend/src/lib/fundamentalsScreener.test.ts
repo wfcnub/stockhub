@@ -11,6 +11,7 @@ import {
   rangeProblem,
   toFundamentalsQueryParams,
 } from './fundamentalsScreener';
+import { ANY_MARKET } from './markets';
 import { buildScreenerSearchParams, parseScreenerUrlState, toMode } from './screenerLogic';
 
 const parse = (query: string) => {
@@ -23,6 +24,7 @@ describe('parseFundamentalsUrlState', () => {
     const state = parse('mode=fundamentals');
     expect(state).toEqual({
       filters: DEFAULT_FUNDAMENTALS_FILTERS,
+      market: ANY_MARKET,
       sort: 'market_cap',
       order: 'desc',
       page: 0,

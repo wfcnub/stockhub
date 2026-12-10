@@ -132,6 +132,10 @@ export interface DivergenceConfigParams {
   aggressive_right_max?: number;
   include_invalidated?: boolean;
   min_traded_value?: number;
+  /** Screener only (#148): exchange code, e.g. IDX or NASDAQ. */
+  exchange?: string;
+  /** Screener only (#148): equity, etf, index, fx, crypto, rate or commodity. */
+  asset_class?: string;
   limit?: number;
 }
 
@@ -160,6 +164,10 @@ export interface TriangleConfigParams {
   min_confidence?: number;
   index_code?: string;
   min_traded_value?: number;
+  /** Screener only (#148). */
+  exchange?: string;
+  /** Screener only (#148). */
+  asset_class?: string;
   limit?: number;
 }
 
