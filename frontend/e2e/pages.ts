@@ -72,6 +72,15 @@ export const PAGES: AppPage[] = [
     },
   },
   {
+    name: 'watchlists',
+    path: '/watchlists',
+    ready: async (page) => {
+      // The mock API seeds one list, "Core banks", with BBCA, BBRI and TLKM.
+      await expect(page.getByTestId('watchlist-table').getByRole('link', { name: /^BBCA/ })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
     name: 'journal',
     path: '/journal',
     ready: async (page) => {

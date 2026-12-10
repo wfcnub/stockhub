@@ -4,7 +4,8 @@
  * Deterministic synthetic data (15 IDX tickers, 420 daily bars, a few divergences and triangles), NOT real
  * market data. It answers the read endpoints the pages use, under /api/v1, with the response shapes of
  * API_CONTRACT.md. `GET /sync/progress` without `sync_id` answers 200 `{ status: 'idle' }` when no sync runs.
- * The trade journal (#191) is writable: an in-memory store seeded with four trades, reset on restart.
+ * Watchlists (#190) and the trade journal (#191) are writable: in-memory stores seeded with one list
+ * and four trades, reset on restart.
  *
  * Run: `PORT=4010 node e2e/mock-api/server.mjs` (scripts/serve.mjs starts it together with the app).
  */
@@ -1029,10 +1030,160 @@ function filterByMinTradedValue(items, q) {
   return { error: null, results };
 }
 
+// ============ Watchlists (#190): in-memory, seeded with one list ============
+const WATCHLIST_NAME_MAX = 80;
+const WATCHLIST_LIMIT = 50;
+const WATCHLIST_ITEM_LIMIT = 200;
+const nowIso = () => new Date().toISOString();
+const watchlists = new Map();
+let nextWatchlistId = 1;
+
+function createWatchlistRecord(name, symbols = []) {
+  const created = nowIso();
+  const list = { id: nextWatchlistId++, name, created_at: created, updated_at: created, items: [] };
+  for (const symbol of symbols) list.items.push({ symbol, note: null, added_at: created });
+  watchlists.set(list.id, list);
+  return list;
+}
+createWatchlistRecord('Core banks', ['BBCA', 'BBRI', 'TLKM']);
+
+const summarizeWatchlist = (list) => ({
+  id: list.id,
+  name: list.name,
+  item_count: list.items.length,
+  created_at: list.created_at,
+  updated_at: list.updated_at,
+});
+
+function watchlistRow(item) {
+  const i = TICKERS.findIndex((tk) => tk.symbol === item.symbol);
+  const tk = TICKERS[i];
+  const scale = 1 + i * 0.35;
+  const lastBar = at(last).price;
+  const prevBar = at(last - 1).price;
+  const lastClose = Number((lastBar.close * scale).toFixed(0));
+  const prevClose = Number((prevBar.close * scale).toFixed(0));
+  const open = SIGNAL_HISTORY_EVENTS.filter((ev) => ev.direction === 'bullish').slice(0, i % 3 === 0 ? 1 : 0);
+  return {
+    symbol: tk.symbol,
+    name: tk.name,
+    sector: tk.sector,
+    note: item.note,
+    added_at: item.added_at,
+    last_close: lastClose,
+    last_date: at(last).date,
+    prev_close: prevClose,
+    change_pct: Number((((lastClose - prevClose) / prevClose) * 100).toFixed(2)),
+    avg_traded_value_20d: (TICKERS.length - i) * 500_000_000,
+    active_signals: open.map((ev) => ({
+      event_id: ev.id,
+      detector_id: ev.detector_id,
+      detector_version: ev.detector_version,
+      signal_date: ev.signal_date,
+      direction: ev.direction,
+      sub_type: ev.sub_type,
+      entry_price: ev.entry_price,
+      invalidation_level: ev.invalidation_level,
+      target_level: ev.target_level,
+    })),
+    track_record: [
+      {
+        detector_id: 'divergence',
+        horizon: 20,
+        n: 3 + i,
+        hits: 1 + (i % 4),
+        win_rate: (1 + (i % 4)) / (3 + i),
+        avg_net_return_pct: Number((1.2 - i * 0.4).toFixed(2)),
+        low_sample: 3 + i < 10,
+      },
+    ],
+  };
+}
+
+const watchlistDetail = (list) => ({
+  id: list.id,
+  name: list.name,
+  created_at: list.created_at,
+  updated_at: list.updated_at,
+  items: list.items.map(watchlistRow),
+});
+
+function validWatchlistName(body) {
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  if (!name || name.length > WATCHLIST_NAME_MAX) return [422, { detail: 'name must be 1-80 characters' }];
+  return name;
+}
+
+const nameTaken = (name, exceptId) =>
+  [...watchlists.values()].some((list) => list.id !== exceptId && list.name.toLowerCase() === name.toLowerCase());
+
+/** GET /watchlists and /watchlists/{id}; null when the path is not a watchlist path. */
+function readWatchlists(p) {
+  if (p === '/watchlists') return { watchlists: [...watchlists.values()].map(summarizeWatchlist) };
+  const m = p.match(/^\/watchlists\/(\d+)$/);
+  if (!m) return null;
+  const list = watchlists.get(Number(m[1]));
+  return list ? watchlistDetail(list) : [404, { detail: `Watchlist ${m[1]} not found` }];
+}
+
+/** POST, PATCH and DELETE under /watchlists, with the backend's 404, 409 and 422 details. */
+function writeWatchlists(method, p, body) {
+  if (method === 'POST' && p === '/watchlists') {
+    const name = validWatchlistName(body);
+    if (Array.isArray(name)) return name;
+    if (watchlists.size >= WATCHLIST_LIMIT) return [409, { detail: `At most ${WATCHLIST_LIMIT} watchlists` }];
+    if (nameTaken(name)) return [409, { detail: `Watchlist '${name}' already exists` }];
+    return [201, summarizeWatchlist(createWatchlistRecord(name))];
+  }
+  const m = p.match(/^\/watchlists\/(\d+)(?:\/items(?:\/([^/]+))?)?$/);
+  if (!m) return [405, { detail: 'Method not allowed' }];
+  const list = watchlists.get(Number(m[1]));
+  if (!list) return [404, { detail: `Watchlist ${m[1]} not found` }];
+  const isItems = p.includes('/items');
+  const symbol = m[2] ? decodeURIComponent(m[2]).toUpperCase() : null;
+
+  if (!isItems && method === 'PATCH') {
+    const name = validWatchlistName(body);
+    if (Array.isArray(name)) return name;
+    if (nameTaken(name, list.id)) return [409, { detail: `Watchlist '${name}' already exists` }];
+    list.name = name;
+    list.updated_at = nowIso();
+    return summarizeWatchlist(list);
+  }
+  if (!isItems && method === 'DELETE') {
+    watchlists.delete(list.id);
+    return [204, null];
+  }
+  if (isItems && !symbol && method === 'POST') {
+    const wanted = typeof body?.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
+    if (!wanted) return [422, { detail: 'symbol is required' }];
+    if (!TICKERS.some((tk) => tk.symbol === wanted)) return [404, { detail: `Ticker '${wanted}' not found` }];
+    if (list.items.some((item) => item.symbol === wanted)) {
+      return [409, { detail: `${wanted} is already on watchlist '${list.name}'` }];
+    }
+    if (list.items.length >= WATCHLIST_ITEM_LIMIT) {
+      return [409, { detail: `At most ${WATCHLIST_ITEM_LIMIT} tickers per watchlist` }];
+    }
+    list.items.push({ symbol: wanted, note: body.note ?? null, added_at: nowIso() });
+    list.updated_at = nowIso();
+    return [201, summarizeWatchlist(list)];
+  }
+  if (isItems && symbol && method === 'DELETE') {
+    const index = list.items.findIndex((item) => item.symbol === symbol);
+    if (index === -1) return [404, { detail: `${symbol} is not on watchlist '${list.name}'` }];
+    list.items.splice(index, 1);
+    list.updated_at = nowIso();
+    return [204, null];
+  }
+  return [405, { detail: 'Method not allowed' }];
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
   if (p === '/stats') return stats;
+  const watchlistResult = readWatchlists(p);
+  if (watchlistResult !== null) return watchlistResult;
   if (p === '/detectors') return DETECTORS_FIXTURE;
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
@@ -1231,7 +1382,11 @@ http
         return;
       }
       const p = url.pathname.replace(/^\/api\/v1/, '');
-      let out = p.startsWith('/journal') ? writeJournal(req.method, p, body) : [405, { detail: 'Method not allowed' }];
+      let out = p.startsWith('/watchlists')
+        ? writeWatchlists(req.method, p, body)
+        : p.startsWith('/journal')
+          ? writeJournal(req.method, p, body)
+          : [405, { detail: 'Method not allowed' }];
       let status = 200;
       if (Array.isArray(out)) [status, out] = out;
       send(res, status, out);

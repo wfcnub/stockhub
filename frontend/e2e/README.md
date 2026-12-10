@@ -1,6 +1,6 @@
 # Browser tests and screenshots
 
-Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles, fundamentals for 14 tickers with some fields missing and one stale, and a trade journal seeded with four trades; not real prices). Journal writes are kept in memory until the mock restarts, so a spec that writes uses its own ticker and deletes what it creates. The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
+Playwright runs against a production build of the frontend and a mock API with synthetic data (`mock-api/server.mjs`: 15 IDX tickers, 420 daily bars, a few divergences and triangles, fundamentals for 14 tickers with some fields missing and one stale, and a trade journal seeded with four trades; not real prices). Watchlists (seeded with a "Core banks" list of BBCA, BBRI and TLKM) and journal trades are kept in memory until the mock restarts, so a spec that writes makes its own uniquely named list or uses its own ticker, and deletes what it creates. The app reaches the mock through its own `/api` proxy, the same way it reaches the backend in the container image.
 
 ## Run the tests
 

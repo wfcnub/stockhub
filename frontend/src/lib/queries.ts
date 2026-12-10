@@ -18,6 +18,8 @@ import {
   getTickerSignalHistory,
   getTickerTriangles,
   getTriangleScreener,
+  getWatchlist,
+  getWatchlists,
 } from '@/lib/api';
 import type {
   ChartQueryParams,
@@ -64,6 +66,10 @@ export const queryKeys = {
     ['ticker-signal-history', symbol, params] as const,
   signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
   similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
+  // Prefix used to invalidate the list and every detail after a watchlist write.
+  watchlistsAll: () => ['watchlists'] as const,
+  watchlists: () => ['watchlists', 'list'] as const,
+  watchlist: (id: number) => ['watchlists', 'detail', id] as const,
   // Prefix used to invalidate the trade list and the summary after a journal write.
   journalAll: () => ['journal'] as const,
   journalTrades: (params: JournalTradesParams) => ['journal', 'trades', params] as const,
@@ -183,6 +189,20 @@ export const similarSignalsQuery = (eventId: number, params: SimilarSignalsParam
     queryKey: queryKeys.similarSignals(eventId, params),
     queryFn: ({ signal }) => getSimilarSignals(eventId, params, { signal }),
     staleTime: SLOW_STALE_TIME,
+  });
+
+export const watchlistsQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.watchlists(),
+    queryFn: ({ signal }) => getWatchlists({ signal }),
+    staleTime: MINUTE,
+  });
+
+export const watchlistQuery = (id: number) =>
+  queryOptions({
+    queryKey: queryKeys.watchlist(id),
+    queryFn: ({ signal }) => getWatchlist(id, { signal }),
+    staleTime: MINUTE,
   });
 
 export const journalTradesQuery = (params: JournalTradesParams) =>
