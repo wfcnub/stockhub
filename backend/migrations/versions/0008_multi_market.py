@@ -13,8 +13,8 @@ Expand-only, no rows deleted or rewritten except the backfill of the new columns
 
 Downgrade restores ``UNIQUE(symbol)``; it fails if two exchanges list the same symbol.
 
-Revision ID: 0005
-Revises: 0004
+Revision ID: 0008
+Revises: 0006 (re-chain to 0007 once #199 lands)
 Create Date: 2026-12-10
 """
 
@@ -23,8 +23,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0005"
-down_revision: str | Sequence[str] | None = "0004"
+revision: str = "0008"
+down_revision: str | Sequence[str] | None = "0006"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

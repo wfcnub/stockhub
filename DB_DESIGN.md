@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.7.0)
+# StockHub Database Design (v1.9.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -280,7 +280,7 @@ Forward outcome grades per `(event_id, horizon_bars)` over trading-bar horizons 
 | exit_return_pct | DOUBLE PRECISION | NULL (bar-H net return for hit/miss; invalidation-bar close net return for invalidated) |
 | exit_bar | INTEGER | NULL |
 | fee_bps | DOUBLE PRECISION | NOT NULL (round-trip cost used to grade) |
-| fee_profile | VARCHAR(32) | NULL (#140: cost profile name, e.g. `idx`, `id_retail`, `us_zero_commission`, `placeholder`; NULL on rows graded before 0005) |
+| fee_profile | VARCHAR(32) | NULL (#140: cost profile name, e.g. `idx`, `id_retail`, `us_zero_commission`, `placeholder`; NULL on rows graded before 0008) |
 | mfe_pct | DOUBLE PRECISION | NULL |
 | mae_pct | DOUBLE PRECISION | NULL |
 | bars_to_invalidation | INTEGER | NULL |
@@ -344,6 +344,78 @@ One ticker on one watchlist.
 
 `uq_watchlist_items_watchlist_ticker UNIQUE (watchlist_id, ticker_id)` also serves lookups by watchlist.
 
+### 13. journal_trades
+Manually logged real trades (#191). No broker link. `symbol` is stored on the row so a trade survives a ticker or index hard delete; `ticker_id` and `signal_event_id` are then set to NULL.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| symbol | VARCHAR(20) | NOT NULL |
+| ticker_id | INTEGER | NULL, FK `tickers.id` ON DELETE SET NULL, indexed |
+| side | VARCHAR(8) | NOT NULL, `long` or `short` |
+| entry_date | DATE | NOT NULL |
+| entry_price | DOUBLE PRECISION | NOT NULL, > 0 |
+| quantity | DOUBLE PRECISION | NOT NULL, > 0 (shares) |
+| entry_fees | DOUBLE PRECISION | NOT NULL, DEFAULT 0, >= 0 |
+| exit_date | DATE | NULL, set together with `exit_price`, >= `entry_date` |
+| exit_price | DOUBLE PRECISION | NULL, > 0 |
+| exit_fees | DOUBLE PRECISION | NOT NULL, DEFAULT 0, >= 0 |
+| stop_price | DOUBLE PRECISION | NULL, > 0 |
+| target_price | DOUBLE PRECISION | NULL, > 0 |
+| signal_event_id | BIGINT | NULL, FK `signal_events.id` ON DELETE SET NULL, indexed |
+| thesis | VARCHAR(2000) | NULL |
+| exit_note | VARCHAR(2000) | NULL |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| updated_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+P&L, R-multiple and the signal comparison are computed on read, not stored.
+
+### 14. api_keys
+Bearer keys for the signal alert API (#155). Only a hash is stored.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_api_keys_name`) |
+| key_prefix | VARCHAR(16) | NOT NULL, UNIQUE (`uq_api_keys_key_prefix`): first 12 characters, lookup only |
+| key_hash | VARCHAR(64) | NOT NULL: SHA-256 hex of the full key |
+| scopes | JSONB | NOT NULL, DEFAULT `["signals:read"]` |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| revoked_at | TIMESTAMPTZ | NULL |
+| last_used_at | TIMESTAMPTZ | NULL: updated at most once a minute |
+
+### 15. webhook_subscriptions
+Outbound signal webhook targets (#155).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_webhook_subscriptions_name`) |
+| url | VARCHAR(500) | NOT NULL, https only |
+| secret_ref | VARCHAR(64) | NOT NULL: NAME of an env var; the secret is never stored |
+| filters | JSONB | NOT NULL, DEFAULT `{}`: `index_codes`, `detector_ids`, `edge_statuses`, `include_experimental` |
+| active | BOOLEAN | NOT NULL, DEFAULT true |
+| cursor_event_id | BIGINT | NOT NULL, DEFAULT 0: highest `signal_events.id` already considered |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+### 16. webhook_deliveries
+One row per subscription and signal event.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| subscription_id | INTEGER | NOT NULL, FK `webhook_subscriptions.id` ON DELETE CASCADE |
+| event_id | BIGINT | NOT NULL, FK `signal_events.id` ON DELETE CASCADE |
+| status | VARCHAR(16) | NOT NULL, DEFAULT `pending` (`pending`, `delivered`, `failed`) |
+| attempts | INTEGER | NOT NULL, DEFAULT 0 |
+| next_retry_at | TIMESTAMPTZ | NULL |
+| last_status_code | INTEGER | NULL |
+| last_error | VARCHAR(200) | NULL: error class or short reason, never a secret or URL |
+| delivered_at | TIMESTAMPTZ | NULL |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+`uq_webhook_deliveries_sub_event UNIQUE (subscription_id, event_id)`; index `ix_webhook_deliveries_status_next_retry_at (status, next_retry_at)`.
+
 ---
 
 ### 13. index_tickers
@@ -386,10 +458,10 @@ CREATE TABLE indexes (
     code VARCHAR(20) NOT NULL,
     name VARCHAR(255) NOT NULL,
     yfinance_suffix VARCHAR(10) DEFAULT '' NOT NULL,
-    exchange VARCHAR(16) DEFAULT 'IDX' NOT NULL,  -- added in 0005
-    currency VARCHAR(3) DEFAULT 'IDR' NOT NULL,  -- added in 0005
-    timezone VARCHAR(64) DEFAULT 'Asia/Jakarta' NOT NULL,  -- added in 0005
-    asset_class VARCHAR(16) DEFAULT 'equity' NOT NULL,  -- added in 0005
+    exchange VARCHAR(16) DEFAULT 'IDX' NOT NULL,  -- added in 0008
+    currency VARCHAR(3) DEFAULT 'IDR' NOT NULL,  -- added in 0008
+    timezone VARCHAR(64) DEFAULT 'Asia/Jakarta' NOT NULL,  -- added in 0008
+    asset_class VARCHAR(16) DEFAULT 'equity' NOT NULL,  -- added in 0008
     ticker_count INTEGER DEFAULT 0 NOT NULL,
     is_active BOOLEAN DEFAULT true NOT NULL,
     last_synced_at TIMESTAMP WITH TIME ZONE,
@@ -401,11 +473,11 @@ CREATE TABLE indexes (
 CREATE TABLE tickers (
     id SERIAL NOT NULL,
     symbol VARCHAR(20) NOT NULL,
-    exchange VARCHAR(16) DEFAULT 'IDX' NOT NULL,  -- added in 0005
-    currency VARCHAR(3) DEFAULT 'IDR' NOT NULL,  -- added in 0005
-    timezone VARCHAR(64) DEFAULT 'Asia/Jakarta' NOT NULL,  -- added in 0005
-    asset_class VARCHAR(16) DEFAULT 'equity' NOT NULL,  -- added in 0005
-    provider_symbol VARCHAR(32),  -- added in 0005
+    exchange VARCHAR(16) DEFAULT 'IDX' NOT NULL,  -- added in 0008
+    currency VARCHAR(3) DEFAULT 'IDR' NOT NULL,  -- added in 0008
+    timezone VARCHAR(64) DEFAULT 'Asia/Jakarta' NOT NULL,  -- added in 0008
+    asset_class VARCHAR(16) DEFAULT 'equity' NOT NULL,  -- added in 0008
+    provider_symbol VARCHAR(32),  -- added in 0008
     name VARCHAR(255),
     index_id INTEGER NOT NULL,
     sector VARCHAR(100),
@@ -414,10 +486,10 @@ CREATE TABLE tickers (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_tickers PRIMARY KEY (id),
     CONSTRAINT fk_tickers_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE,
-    CONSTRAINT uq_tickers_exchange_symbol UNIQUE (exchange, symbol)  -- 0005; was uq_tickers_symbol UNIQUE (symbol)
+    CONSTRAINT uq_tickers_exchange_symbol UNIQUE (exchange, symbol)  -- 0008; was uq_tickers_symbol UNIQUE (symbol)
 );
 
-CREATE TABLE index_tickers (  -- added in 0005
+CREATE TABLE index_tickers (  -- added in 0008
     index_id INTEGER NOT NULL,
     ticker_id INTEGER NOT NULL,
     is_active BOOLEAN DEFAULT true NOT NULL,
@@ -550,7 +622,7 @@ CREATE TABLE signal_outcomes (
     exit_return_pct DOUBLE PRECISION,
     exit_bar INTEGER,
     fee_bps DOUBLE PRECISION NOT NULL,
-    fee_profile VARCHAR(32),  -- added in 0005
+    fee_profile VARCHAR(32),  -- added in 0008
     mfe_pct DOUBLE PRECISION,
     mae_pct DOUBLE PRECISION,
     bars_to_invalidation INTEGER,
@@ -611,6 +683,83 @@ CREATE TABLE watchlist_items (
     CONSTRAINT fk_watchlist_items_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_watchlist_items_ticker_id ON watchlist_items (ticker_id);
+
+CREATE TABLE journal_trades (
+    id BIGSERIAL NOT NULL,
+    symbol VARCHAR(20) NOT NULL,
+    ticker_id INTEGER,
+    side VARCHAR(8) NOT NULL,
+    entry_date DATE NOT NULL,
+    entry_price DOUBLE PRECISION NOT NULL,
+    quantity DOUBLE PRECISION NOT NULL,
+    entry_fees DOUBLE PRECISION DEFAULT 0 NOT NULL,
+    exit_date DATE,
+    exit_price DOUBLE PRECISION,
+    exit_fees DOUBLE PRECISION DEFAULT 0 NOT NULL,
+    stop_price DOUBLE PRECISION,
+    target_price DOUBLE PRECISION,
+    signal_event_id BIGINT,
+    thesis VARCHAR(2000),
+    exit_note VARCHAR(2000),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_journal_trades PRIMARY KEY (id),
+    CONSTRAINT ck_journal_trades_side_valid CHECK (side IN ('long', 'short')),
+    CONSTRAINT ck_journal_trades_entry_positive CHECK (entry_price > 0 AND quantity > 0),
+    CONSTRAINT ck_journal_trades_fees_non_negative CHECK (entry_fees >= 0 AND exit_fees >= 0),
+    CONSTRAINT ck_journal_trades_exit_complete CHECK ((exit_date IS NULL) = (exit_price IS NULL)),
+    CONSTRAINT ck_journal_trades_exit_price_positive CHECK (exit_price IS NULL OR exit_price > 0),
+    CONSTRAINT ck_journal_trades_exit_after_entry CHECK (exit_date IS NULL OR exit_date >= entry_date),
+    CONSTRAINT ck_journal_trades_levels_positive CHECK ((stop_price IS NULL OR stop_price > 0) AND (target_price IS NULL OR target_price > 0)),
+    CONSTRAINT fk_journal_trades_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE SET NULL,
+    CONSTRAINT fk_journal_trades_signal_event_id_signal_events FOREIGN KEY(signal_event_id) REFERENCES signal_events (id) ON DELETE SET NULL
+);
+CREATE INDEX ix_journal_trades_ticker_id ON journal_trades (ticker_id);
+CREATE INDEX ix_journal_trades_signal_event_id ON journal_trades (signal_event_id);
+CREATE TABLE api_keys (
+    id SERIAL NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    key_prefix VARCHAR(16) NOT NULL,
+    key_hash VARCHAR(64) NOT NULL,
+    scopes JSONB DEFAULT '["signals:read"]'::jsonb NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    revoked_at TIMESTAMP WITH TIME ZONE,
+    last_used_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT pk_api_keys PRIMARY KEY (id),
+    CONSTRAINT uq_api_keys_name UNIQUE (name),
+    CONSTRAINT uq_api_keys_key_prefix UNIQUE (key_prefix)
+);
+
+CREATE TABLE webhook_subscriptions (
+    id SERIAL NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    url VARCHAR(500) NOT NULL,
+    secret_ref VARCHAR(64) NOT NULL,
+    filters JSONB DEFAULT '{}'::jsonb NOT NULL,
+    active BOOLEAN DEFAULT true NOT NULL,
+    cursor_event_id BIGINT DEFAULT 0 NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_webhook_subscriptions PRIMARY KEY (id),
+    CONSTRAINT uq_webhook_subscriptions_name UNIQUE (name)
+);
+
+CREATE TABLE webhook_deliveries (
+    id BIGSERIAL NOT NULL,
+    subscription_id INTEGER NOT NULL,
+    event_id BIGINT NOT NULL,
+    status VARCHAR(16) DEFAULT 'pending' NOT NULL,
+    attempts INTEGER DEFAULT 0 NOT NULL,
+    next_retry_at TIMESTAMP WITH TIME ZONE,
+    last_status_code INTEGER,
+    last_error VARCHAR(200),
+    delivered_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_webhook_deliveries PRIMARY KEY (id),
+    CONSTRAINT uq_webhook_deliveries_sub_event UNIQUE (subscription_id, event_id),
+    CONSTRAINT fk_webhook_deliveries_subscription_id_webhook_subscriptions FOREIGN KEY(subscription_id) REFERENCES webhook_subscriptions (id) ON DELETE CASCADE,
+    CONSTRAINT fk_webhook_deliveries_event_id_signal_events FOREIGN KEY(event_id) REFERENCES signal_events (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (status, next_retry_at);
 ```
 
 ---
@@ -619,7 +768,9 @@ CREATE INDEX ix_watchlist_items_ticker_id ON watchlist_items (ticker_id);
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.7.0 | 2026-12-10 | Revision `0005` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
+| 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
+| 1.7.0 | 2026-12-10 | Revision `0006`: added `api_keys`, `webhook_subscriptions` and `webhook_deliveries` tables (#155). Expand-only. |
+| 1.6.0 | 2026-12-10 | Revision `0005`: added `journal_trades` (#191). Expand-only. |
 | 1.5.0 | 2026-12-10 | Revision `0004`: added `watchlists` and `watchlist_items` tables (#190). Expand-only. |
 | 1.4.0 | 2026-12-09 | Revision `0003`: added `signal_events`, `signal_outcomes`, and `signal_bucket_stats` tables for persisted historical signal detection, outcome grading, and market-wide bucket statistics (#132). |
 | 1.3.1 | 2026-12-07 | No schema change. `key_metrics` and `tickers.name`/`sector`/`industry` are now filled by the sync worker (see the `key_metrics` section). `sync_status.status = 'error'` with `error_message` `NoPriceDataError: ...` marks a ticker the source has no data for on a first or full sync. |

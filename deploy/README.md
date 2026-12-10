@@ -16,6 +16,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 |---|---|
 | `.env` | Real settings, mode 600, **not in git** (template: `deploy/.env.example`) |
 | `bin/` | `deploy.sh`, `backup.sh`, `sync.sh`, `restore-test.sh`, `backfill-signals.sh` (copies of `deploy/*.sh`) |
+| `alerts.env` | Optional webhook signing secrets for signal alerts (#155), mode 600, **not in git**; loaded by the backend container only. See `docs/ALERTS_API.md` |
 | `sync.d/` | Optional per-region sync overrides (`<region>.env`, e.g. `us.env`, mode 640, no secrets) |
 | `docker-compose.prod.yml`, `release.env` | Fetched per release by `deploy.sh`; `*.prev` kept for rollback |
 | `deployed-tag`, `pin` | State files |
@@ -36,7 +37,7 @@ Cloudflare Access in front. The tunnel points at `http://<guest>:3000` (the fron
 - `backend/uv.lock` is committed and the image installs from it (`uv sync --frozen --no-dev --no-install-project`).
 - Schema: `deploy.sh` runs `alembic upgrade head` in a one-shot backend container before the stack restarts (idempotent; migrations live in `backend/migrations`, the image carries `alembic.ini` and `migrations/`).
 - Daily sync: `sync.sh [region]` (default `jci`; driven by `stockhub-sync@.service` and per-region timers, with optional overrides in `/opt/stockhub/sync.d/<region>.env`) runs one regional wave sequentially under `heavy-job.lock`. For `JCI` (or when `SYNC_ENSURE_INDEX=1`), it creates the index row if missing; otherwise it uses indexes seeded by migrations/CLI, then runs `python -m app.sync run --index <code>` in a one-shot backend container (after completion it also runs incremental signal scanning and pending-outcome grading unless `--skip-signals` is passed). Historical signal backfills run separately via `backfill-signals.sh` (`python -m app.signals backfill|update|rebuild-stats`). `POST /api/v1/sync/start` still works for manual runs from inside the backend. Exit codes are in the table below.
-- The API has **no authentication**. Access (edge) is the only gate, and Next must forward only GET/HEAD to `/api` until the admin token exists. The backend and database publish no ports.
+- The API has **no authentication**. Access (edge) is the only gate, and Next forwards only GET/HEAD to `/api`, plus same-origin JSON writes on the watchlist and trade-journal allow-list (API_CONTRACT.md, "Frontend proxy rules"), until the admin token exists. The backend and database publish no ports.
 
 ## Container resources and Postgres tuning
 Sized for the production guest at 4 vCPU, 4 GiB RAM + 2 GiB swap, and 100 GB disk (`docker-compose.prod.yml`):

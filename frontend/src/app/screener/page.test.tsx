@@ -17,6 +17,8 @@ const api = vi.hoisted(() => ({
   getIndexes: vi.fn(),
   getDetectors: vi.fn(),
   getSignalSummary: vi.fn(),
+  getFundamentalsScreener: vi.fn(),
+  getFundamentalsCoverage: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
@@ -43,6 +45,19 @@ beforeEach(() => {
   api.getDivergenceScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getTriangleScreener.mockReset().mockResolvedValue({ lookback_days: 7, count: 0, results: [] });
   api.getIndexes.mockReset().mockResolvedValue([]);
+  api.getFundamentalsScreener
+    .mockReset()
+    .mockResolvedValue({ total: 0, newest_as_of: null, stale_after_days: 30, results: [] });
+  api.getFundamentalsCoverage.mockReset().mockResolvedValue({
+    index_code: null,
+    active_tickers: 0,
+    with_metrics: 0,
+    stale: 0,
+    newest_as_of: null,
+    oldest_as_of: null,
+    stale_after_days: 30,
+    fields: [],
+  });
   api.getDetectors.mockReset().mockResolvedValue({
     detectors: [
       {
@@ -144,6 +159,29 @@ beforeEach(() => {
 });
 
 describe('screener URL defaults', () => {
+  it('switches to the fundamentals tab with a clean URL and keeps its parameters', async () => {
+    renderScreener('?days=14');
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
+
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Fundamentals' }));
+
+    await waitFor(() => expect(lastReplacedUrl()).toBe('/screener?mode=fundamentals'));
+    expect(screen.getByRole('heading', { name: 'Fundamentals screener' })).toBeInTheDocument();
+  });
+
+  it('opens the fundamentals tab from a shared link without rewriting its filters', async () => {
+    renderScreener('mode=fundamentals&min_roe=15&sort=roe');
+
+    await waitFor(() =>
+      expect(api.getFundamentalsScreener).toHaveBeenCalledWith(
+        expect.objectContaining({ min_roe: 15, sort: 'roe' }),
+        expect.anything(),
+      ),
+    );
+    expect(api.getDivergenceScreener).not.toHaveBeenCalled();
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+
   it('does not write tri_right=0 (or any default) when switching to triangle mode', async () => {
     renderScreener();
     await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalled());
@@ -392,5 +430,114 @@ describe('screener URL defaults', () => {
       expect.objectContaining({ detector_id: 'divergence', horizon: 20, sub_type: 'regular', grade: 'neutral' }),
       expect.anything(),
     );
+  });
+
+  describe('edge gate (#186)', () => {
+    const divergenceRow = (symbol: string, strategy_type: string, edge_status?: string) => ({
+      symbol,
+      name: symbol,
+      type: 'regular',
+      strategy_type,
+      grade: 'neutral',
+      line_style: 'dashed',
+      color_hex: '#f472b6',
+      p1: { timestamp: 1700000000, low: 9000, rsi_14: 28 },
+      p2: { timestamp: 1700500000, low: 8900, rsi_14: 34 },
+      signal_timestamp: 1700600000,
+      confirmation_timestamp: 1700600000,
+      invalidation_level: null,
+      is_invalidated: false,
+      action: 'Setup',
+      ...(edge_status ? { edge_status } : {}),
+    });
+
+    const triangleRow = (symbol: string, edge_status: string) => ({
+      symbol,
+      name: symbol,
+      triangle_type: 'ascending',
+      state: 'breakout',
+      breakout_direction: 'bullish',
+      line_style: 'solid',
+      color_hex: '#000000',
+      confidence_level: 'high',
+      confidence_score: 80,
+      upper_touch_count: 3,
+      lower_touch_count: 2,
+      total_touch_count: 5,
+      breakout_close_count: 2,
+      volume_ratio: 1.5,
+      upper_line: { start_timestamp: 1, start_price: 2, end_timestamp: 3, end_price: 1 },
+      lower_line: { start_timestamp: 1, start_price: 0.5, end_timestamp: 3, end_price: 0.9 },
+      formation_start_timestamp: 1700000000,
+      apex_timestamp: 1700900000,
+      signal_timestamp: 1700600000,
+      invalidation_level: 0.5,
+      action: 'Breakout up',
+      edge_status,
+    });
+
+    beforeEach(() => {
+      api.getDivergenceScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 3,
+        results: [
+          divergenceRow('EDGE1', 'BULLISH_CONFIRMED', 'edge'),
+          divergenceRow('NOEDG', 'BULLISH_AGGRESSIVE', 'no_edge'),
+          divergenceRow('UNPRV', 'BULLISH_EMERGING', 'unproven'),
+        ],
+      });
+    });
+
+    it('hides no_edge rows by default, keeps edge and unproven, and badges the edge column', async () => {
+      renderScreener();
+      await screen.findByRole('link', { name: 'EDGE1' });
+      expect(screen.getByRole('link', { name: 'UNPRV' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'NOEDG' })).not.toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: /Show experimental signals/i })).not.toBeChecked();
+      expect(screen.getByText('1 signal with no measured edge hidden')).toBeInTheDocument();
+      expect(document.querySelector('[data-edge-status="edge"]')).not.toBeNull();
+      expect(document.querySelector('[data-edge-status="unproven"]')).not.toBeNull();
+      expect(document.querySelector('[data-edge-status="no_edge"]')).toBeNull();
+    });
+
+    it('shows no_edge rows with a No edge badge when toggled on and keeps the choice in the URL', async () => {
+      const user = userEvent.setup();
+      renderScreener();
+      await screen.findByRole('link', { name: 'EDGE1' });
+
+      await user.click(screen.getByRole('switch', { name: /Show experimental signals/i }));
+      expect(await screen.findByRole('link', { name: 'NOEDG' })).toBeInTheDocument();
+      expect(document.querySelector('[data-edge-status="no_edge"]')).toHaveTextContent('No edge');
+      await waitFor(() => expect(lastReplacedUrl()).toContain('experimental=1'));
+    });
+
+    it('restores the opt-in from ?experimental=1', async () => {
+      renderScreener('?experimental=1');
+      expect(await screen.findByRole('link', { name: 'NOEDG' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: /Show experimental signals/i })).toBeChecked();
+    });
+
+    it('never hides rows without a reported status (backend before contract v1.4.0)', async () => {
+      api.getDivergenceScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 1,
+        results: [divergenceRow('LEGCY', 'BULLISH_AGGRESSIVE')],
+      });
+      renderScreener();
+      expect(await screen.findByRole('link', { name: 'LEGCY' })).toBeInTheDocument();
+      expect(screen.getByText('No signals hidden')).toBeInTheDocument();
+    });
+
+    it('leaves triangle rows unchanged unless their own status is no_edge', async () => {
+      api.getTriangleScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 3,
+        results: [triangleRow('TEDGE', 'edge'), triangleRow('TUNPR', 'unproven'), triangleRow('TNOED', 'no_edge')],
+      });
+      renderScreener('?mode=triangle');
+      await screen.findByRole('link', { name: 'TEDGE' });
+      expect(screen.getByRole('link', { name: 'TUNPR' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'TNOED' })).not.toBeInTheDocument();
+    });
   });
 });

@@ -5,12 +5,15 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { DivergenceScreener } from '@/components/screener/DivergenceScreener';
+import { EdgeGateToggle } from '@/components/screener/EdgeGateToggle';
+import { FundamentalsScreener } from '@/components/screener/FundamentalsScreener';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
+import { applyEdgeGate, resolveEdgeStatus } from '@/lib/signalAudit';
 import {
   DEFAULT_AGGRESSIVE_RIGHT_MAX,
   DEFAULT_AGGRESSIVE_RIGHT_MIN,
@@ -41,6 +44,7 @@ import {
   resolveTriangleState,
   summarizeDivergences,
   summarizeTriangles,
+  triangleStrategyId,
   triangleTickerHref,
   updateDivergenceWindow,
 } from '@/lib/screenerLogic';
@@ -80,6 +84,7 @@ function ScreenerContent() {
 
   const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
   const [minTradedValue, setMinTradedValue] = useState<number | null>(initial.minTradedValue);
+  const [showExperimental, setShowExperimental] = useState(initial.showExperimental);
   const [divergenceSettings, setDivergenceSettings] = useState<DivergenceSettings>(initial.divergence);
   const {
     pivotLeft: pivotLeftWindow,
@@ -203,12 +208,15 @@ function ScreenerContent() {
   };
 
   useEffect(() => {
+    // The fundamentals tab reads and writes its own URL parameters.
+    if (mode === 'fundamentals') return;
     const params = buildScreenerSearchParams({
       mode,
       itemsPerPage,
       page,
       lookbackDays,
       minTradedValue,
+      showExperimental,
       divergence: {
         pivotLeft: pivotLeftWindow,
         confirmedMin: confirmedRightMin,
@@ -246,6 +254,7 @@ function ScreenerContent() {
     page,
     lookbackDays,
     minTradedValue,
+    showExperimental,
     pivotLeftWindow,
     confirmedRightMin,
     confirmedRightMax,
@@ -267,25 +276,56 @@ function ScreenerContent() {
     searchParams,
   ]);
 
-  const filteredDivergenceResults = useMemo(
-    () =>
-      filterDivergenceResults(divergenceResults, {
-        strategy: strategyFilter,
-        signal: signalFilter,
-        grade: gradeFilter,
-      }),
-    [gradeFilter, divergenceResults, signalFilter, strategyFilter],
+  const detectorsResult = useQuery(detectorsQuery());
+  const detectors = useMemo(
+    () => hydrateDetectorRegistry(detectorsResult.data?.detectors),
+    [detectorsResult.data?.detectors],
   );
 
-  const filteredTriangleResults = useMemo(
+  // Edge gate (#186): `no_edge` rows are hidden unless the user opts into experimental signals.
+  const divergenceGate = useMemo(
     () =>
-      filterTriangleResults(
-        triangleResults,
-        { type: triangleTypeFilter, direction: triangleDirectionFilter, minConfidence: triangleMinConfidence },
-        effectiveTriangleState,
+      applyEdgeGate(
+        filterDivergenceResults(divergenceResults, {
+          strategy: strategyFilter,
+          signal: signalFilter,
+          grade: gradeFilter,
+        }),
+        showExperimental,
+        (item) => resolveEdgeStatus(detectors, 'divergence', item.strategy_type, item.edge_status),
       ),
-    [effectiveTriangleState, triangleResults, triangleTypeFilter, triangleDirectionFilter, triangleMinConfidence],
+    [gradeFilter, divergenceResults, signalFilter, strategyFilter, showExperimental, detectors],
   );
+  const filteredDivergenceResults = divergenceGate.visible;
+
+  const triangleGate = useMemo(
+    () =>
+      applyEdgeGate(
+        filterTriangleResults(
+          triangleResults,
+          { type: triangleTypeFilter, direction: triangleDirectionFilter, minConfidence: triangleMinConfidence },
+          effectiveTriangleState,
+        ),
+        showExperimental,
+        (item) => resolveEdgeStatus(detectors, 'triangle', triangleStrategyId(item), item.edge_status),
+      ),
+    [
+      effectiveTriangleState,
+      triangleResults,
+      triangleTypeFilter,
+      triangleDirectionFilter,
+      triangleMinConfidence,
+      showExperimental,
+      detectors,
+    ],
+  );
+  const filteredTriangleResults = triangleGate.visible;
+  const activeHiddenCount = mode === 'divergence' ? divergenceGate.hiddenCount : triangleGate.hiddenCount;
+
+  const handleShowExperimentalChange = (checked: boolean) => {
+    setShowExperimental(checked);
+    setPage(0);
+  };
 
   const activeFilteredCount = mode === 'divergence' ? filteredDivergenceResults.length : filteredTriangleResults.length;
 
@@ -359,41 +399,43 @@ function ScreenerContent() {
 
     setMode(nextMode);
     setPage(0);
+    if (nextMode === 'fundamentals') router.replace('/screener?mode=fundamentals', { scroll: false });
   };
-
-  const detectorsResult = useQuery(detectorsQuery());
-  const detectors = useMemo(
-    () => hydrateDetectorRegistry(detectorsResult.data?.detectors),
-    [detectorsResult.data?.detectors],
-  );
 
   const divergenceCounts = summarizeDivergences(divergenceResults);
   const triangleCounts = summarizeTriangles(triangleResults);
   const { totalPages, visibleStart, visibleEnd } = getVisibleRange(activeFilteredCount, page, itemsPerPage);
 
   return (
-    <ControlShell
-      activeSection="screener"
-      title={mode === 'divergence' ? 'Signal screener' : 'Pattern screener'}
-      subtitle={
-        mode === 'divergence'
-          ? 'Fresh bullish RSI divergences, newest signal first.'
-          : 'Recent triangle setups and breakouts, scored by confidence.'
-      }
-    >
-      <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
-        {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
-        <TabsList aria-label="Screening mode">
-          <TabsTrigger value="divergence" aria-controls={undefined}>
-            Divergence
-          </TabsTrigger>
-          <TabsTrigger value="triangle" aria-controls={undefined}>
-            Triangle
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+    <ControlShell activeSection="screener" title={SCREENER_TITLES[mode]} subtitle={SCREENER_SUBTITLES[mode]}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
+          {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
+          <TabsList aria-label="Screening mode">
+            <TabsTrigger value="divergence" aria-controls={undefined}>
+              Divergence
+            </TabsTrigger>
+            <TabsTrigger value="triangle" aria-controls={undefined}>
+              Triangle
+            </TabsTrigger>
+            <TabsTrigger value="fundamentals" aria-controls={undefined}>
+              Fundamentals
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {mode !== 'fundamentals' ? (
+          <EdgeGateToggle
+            checked={showExperimental}
+            onCheckedChange={handleShowExperimentalChange}
+            hiddenCount={activeHiddenCount}
+            isLoading={isLoading}
+          />
+        ) : null}
+      </div>
 
-      {mode === 'divergence' ? (
+      {mode === 'fundamentals' ? (
+        <FundamentalsScreener detectors={detectors} />
+      ) : mode === 'divergence' ? (
         <DivergenceScreener
           detectors={detectors}
           counts={divergenceCounts}
@@ -483,17 +525,31 @@ function ScreenerContent() {
         />
       )}
 
-      <ScreenerPagination
-        activeFilteredCount={activeFilteredCount}
-        visibleStart={visibleStart}
-        visibleEnd={visibleEnd}
-        page={page}
-        totalPages={totalPages}
-        onPageChange={setPage}
-      />
+      {mode === 'fundamentals' ? null : (
+        <ScreenerPagination
+          activeFilteredCount={activeFilteredCount}
+          visibleStart={visibleStart}
+          visibleEnd={visibleEnd}
+          page={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+        />
+      )}
     </ControlShell>
   );
 }
+
+const SCREENER_TITLES: Record<ScreenerMode, string> = {
+  divergence: 'Signal screener',
+  triangle: 'Pattern screener',
+  fundamentals: 'Fundamentals screener',
+};
+
+const SCREENER_SUBTITLES: Record<ScreenerMode, string> = {
+  divergence: 'Fresh bullish RSI divergences, newest signal first.',
+  triangle: 'Recent triangle setups and breakouts, scored by confidence.',
+  fundamentals: 'Valuation and quality metrics from Yahoo Finance, filtered and sorted on the server.',
+};
 
 function ScreenerLoading() {
   return (

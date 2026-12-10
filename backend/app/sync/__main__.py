@@ -81,6 +81,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     if outcome.status == "completed" and not args.skip_signals:
         _run_post_sync_signals(SessionLocal, index_code=args.index_code, sync_id=outcome.sync_id)
+        _run_post_sync_alerts(SessionLocal)
     return outcome.exit_code
 
 
@@ -122,6 +123,31 @@ def _run_post_sync_signals(
         )
     except Exception:
         logger.exception("Post-sync signal update failed (sync job itself succeeded)")
+
+
+def _run_post_sync_alerts(session_factory) -> None:
+    """Queue fresh signal alerts and make one budgeted webhook pass. Never fails the sync.
+
+    Not run by `app.signals backfill`: backfills only produce historical signals.
+    """
+    logger = logging.getLogger(__name__)
+    try:
+        from app.alerts.delivery import run_post_sync_delivery
+
+        s = run_post_sync_delivery(session_factory)
+        if s.enqueued or s.attempted:
+            logger.info(
+                "Post-sync alerts: enqueued=%d attempted=%d delivered=%d retry=%d failed=%d "
+                "skipped_budget=%d",
+                s.enqueued,
+                s.attempted,
+                s.delivered,
+                s.retry_scheduled,
+                s.failed_permanently,
+                s.skipped_budget,
+            )
+    except Exception:
+        logger.exception("Post-sync alert delivery failed (sync job itself succeeded)")
 
 
 if __name__ == "__main__":

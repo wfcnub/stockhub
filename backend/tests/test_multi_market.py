@@ -246,7 +246,7 @@ def test_api_market_fields_and_canonical_lookup(client: TestClient, db: Session)
 
 def test_migration_backfills_existing_rows(scratch_db_url: str) -> None:
     cfg = alembic_config(scratch_db_url)
-    command.upgrade(cfg, "0004")
+    command.upgrade(cfg, "0006")
     engine = create_engine(scratch_db_url)
     try:
         with engine.begin() as conn:
@@ -275,7 +275,7 @@ def test_migration_backfills_existing_rows(scratch_db_url: str) -> None:
                 text("SELECT index_id, ticker_id, is_active FROM index_tickers ORDER BY ticker_id")
             ).all()
             assert [tuple(m) for m in members] == [(1, 1, True), (1, 2, False)]
-        command.downgrade(cfg, "0004")
+        command.downgrade(cfg, "0006")
         with engine.connect() as conn:
             assert conn.execute(text("SELECT count(*) FROM tickers")).scalar_one() == 2
     finally:

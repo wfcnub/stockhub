@@ -165,8 +165,15 @@ const triangleEvents = [
   triangle('potential', null, 'medium', 61, last - 35, last - 1),
 ];
 
+// Edge gate (#186, contract v1.4.0): per-strategy verdicts mirroring the JCI backfill.
+const DIVERGENCE_EDGE_STATUS = {
+  BULLISH_CONFIRMED: 'unproven',
+  BULLISH_AGGRESSIVE: 'no_edge',
+  BULLISH_EMERGING: 'no_edge',
+};
 const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   ...divergenceEvents[i % 3],
+  edge_status: DIVERGENCE_EDGE_STATUS[divergenceEvents[i % 3].strategy_type],
   symbol: tk.symbol,
   name: tk.name,
   grade: i % 4 === 0 ? 'oversold' : 'neutral',
@@ -185,6 +192,7 @@ const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   symbol: tk.symbol,
   name: tk.name,
   avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
+  edge_status: 'unproven',
 }));
 
 const stats = {
@@ -212,6 +220,7 @@ const DETECTORS_FIXTURE = {
       version: '1.0.0',
       description: 'Detects bullish regular and hidden RSI(14) divergences stamped at the confirming bar.',
       maturity: 'stable',
+      edge_status: 'no_edge',
       directions: ['bullish'],
       sub_types: ['regular', 'hidden'],
       horizons: [5, 10, 20, 60],
@@ -246,10 +255,11 @@ const DETECTORS_FIXTURE = {
         },
       },
       strategies: [
-        { id: 'BULLISH_CONFIRMED', maturity: 'stable', track_record: null },
+        { id: 'BULLISH_CONFIRMED', maturity: 'stable', edge_status: 'unproven', track_record: null },
         {
           id: 'BULLISH_AGGRESSIVE',
           maturity: 'experimental',
+          edge_status: 'no_edge',
           track_record: {
             source: 'signal_bucket_stats',
             detector_version: '1.0.0',
@@ -280,6 +290,7 @@ const DETECTORS_FIXTURE = {
         {
           id: 'BULLISH_EMERGING',
           maturity: 'experimental',
+          edge_status: 'no_edge',
           track_record: {
             source: 'signal_bucket_stats',
             detector_version: '1.0.0',
@@ -315,6 +326,7 @@ const DETECTORS_FIXTURE = {
       version: '1.0.0',
       description: 'Converging trendlines and breakout markers.',
       maturity: 'stable',
+      edge_status: 'unproven',
       directions: ['bullish', 'bearish'],
       sub_types: ['ascending', 'descending', 'symmetrical'],
       horizons: [5, 10, 20, 60],
@@ -349,8 +361,8 @@ const DETECTORS_FIXTURE = {
         },
       },
       strategies: [
-        { id: 'BREAKOUT_BULLISH', maturity: 'stable', track_record: null },
-        { id: 'BREAKOUT_BEARISH', maturity: 'stable', track_record: null },
+        { id: 'BREAKOUT_BULLISH', maturity: 'stable', edge_status: 'unproven', track_record: null },
+        { id: 'BREAKOUT_BEARISH', maturity: 'stable', edge_status: 'unproven', track_record: null },
       ],
     },
   ],
@@ -592,6 +604,134 @@ function buildAuditStats(horizon, hits, misses, invalidated, pending, expectancy
   };
 }
 
+// Fundamentals screener (#194, API_CONTRACT §14). Fixed per-ticker values; MDKA and GOTO miss some fields,
+// ADRO has no metrics row at all, and PGAS is stale (older than the 30-day window).
+const FUNDAMENTALS_STALE_AFTER_DAYS = 30;
+const FUNDAMENTAL_FIELDS = ['pe_ratio', 'pbv', 'dividend_yield', 'roe', 'eps', 'market_cap'];
+const FUNDAMENTALS_FIXTURE = {
+  BBCA: [22.4, 4.6, 2.85, 21.3, 412.5, 1.12e15],
+  BBRI: [11.2, 2.3, 7.1, 19.4, 402.1, 6.1e14],
+  BMRI: [10.4, 2.1, 5.9, 21.8, 594.3, 5.4e14],
+  TLKM: [12.8, 2.4, 6.2, 16.1, 233.5, 3.0e14],
+  ASII: [6.9, 1.0, 9.4, 14.8, 830.2, 2.1e14],
+  UNVR: [24.6, 32.1, 5.4, 131.2, 92.4, 7.6e13],
+  ICBP: [14.2, 2.9, 2.4, 20.6, 790.1, 1.3e14],
+  GOTO: [null, 1.6, null, -4.2, -2.1, 8.3e13],
+  KLBF: [18.9, 2.7, 3.1, 14.5, 66.8, 6.6e13],
+  PGAS: [7.2, 0.8, 11.3, 11.9, 216.4, 3.6e13],
+  ANTM: [9.8, 1.2, 4.6, 12.7, 158.3, 3.9e13],
+  SMGR: [15.3, 0.6, 3.8, 3.9, 211.7, 2.2e13],
+  INDF: [5.8, 0.9, 4.2, 15.4, 1220.6, 6.0e13],
+  MDKA: [null, 2.2, null, null, -12.4, 4.1e13],
+};
+const activeSignalsBySymbol = (detector) => {
+  const counts = new Map();
+  const add = (symbol) => counts.set(symbol, (counts.get(symbol) || 0) + 1);
+  if (!detector || detector === 'divergence') screenerDiv.forEach((x) => add(x.symbol));
+  if (!detector || detector === 'triangle') screenerTri.forEach((x) => add(x.symbol));
+  return counts;
+};
+const fundamentalsRows = TICKERS.filter((tk) => FUNDAMENTALS_FIXTURE[tk.symbol]).map((tk, i) => {
+  const values = FUNDAMENTALS_FIXTURE[tk.symbol];
+  const metrics = Object.fromEntries(FUNDAMENTAL_FIELDS.map((field, j) => [field, values[j]]));
+  const stale = tk.symbol === 'PGAS';
+  return {
+    symbol: tk.symbol,
+    name: tk.name,
+    sector: tk.sector,
+    index_code: tk.index,
+    as_of: stale ? '2026-10-31' : '2026-12-05',
+    stale,
+    ...metrics,
+    missing: FUNDAMENTAL_FIELDS.filter((field) => metrics[field] === null),
+    last_date: at(last).date,
+    last_close: Math.round(SERIES[last].price.close * (1 + i / 10)),
+    avg_traded_value_20d: Math.max(1, TICKERS.length - TICKERS.indexOf(tk)) * 500_000_000,
+    active_signals: 0,
+  };
+});
+
+function fundamentalsScreener(q) {
+  const num = (key) => (q.get(key) === null || q.get(key) === '' ? null : Number(q.get(key)));
+  const ranges = [
+    ['pe', 'pe_ratio'],
+    ['pbv', 'pbv'],
+    ['dividend_yield', 'dividend_yield'],
+    ['roe', 'roe'],
+    ['market_cap', 'market_cap'],
+  ];
+  for (const [key] of ranges) {
+    const lo = num(`min_${key}`);
+    const hi = num(`max_${key}`);
+    if (lo !== null && hi !== null && lo > hi) return [400, { detail: `min_${key} cannot be greater than max_${key}` }];
+  }
+  const limit = num('limit') ?? 50;
+  const offset = num('offset') ?? 0;
+  if (limit < 1 || limit > 500 || offset < 0) return [422, { detail: 'limit must be 1-500 and offset >= 0' }];
+  const detector = q.get('signal_detector');
+  const signals = activeSignalsBySymbol(detector);
+  let rows = fundamentalsRows.map((row) => ({ ...row, active_signals: signals.get(row.symbol) || 0 }));
+  if (q.get('index_code')) rows = rows.filter((row) => row.index_code === q.get('index_code').toUpperCase());
+  if (q.get('sector')) rows = rows.filter((row) => row.sector.toLowerCase() === q.get('sector').toLowerCase());
+  for (const [key, field] of ranges) {
+    const lo = num(`min_${key}`);
+    const hi = num(`max_${key}`);
+    if (lo !== null) rows = rows.filter((row) => row[field] !== null && row[field] >= lo);
+    if (hi !== null) rows = rows.filter((row) => row[field] !== null && row[field] <= hi);
+  }
+  const minTraded = num('min_traded_value');
+  if (minTraded !== null) rows = rows.filter((row) => row.avg_traded_value_20d >= minTraded);
+  if (q.get('has_active_signal') === 'true') rows = rows.filter((row) => row.active_signals > 0);
+  if (q.get('has_active_signal') === 'false') rows = rows.filter((row) => row.active_signals === 0);
+  if (detector && q.get('has_active_signal') === null) rows = rows.filter((row) => row.active_signals > 0);
+  if (q.get('exclude_stale') === 'true') rows = rows.filter((row) => !row.stale);
+  const sort = q.get('sort') || 'market_cap';
+  const dir = q.get('order') === 'asc' ? 1 : -1;
+  rows.sort((a, b) => {
+    const x = a[sort];
+    const y = b[sort];
+    // Missing values sort last in either direction, like the backend's NULLS LAST.
+    if (x === null || y === null) return x === y ? a.symbol.localeCompare(b.symbol) : x === null ? 1 : -1;
+    const cmp = typeof x === 'string' ? x.localeCompare(y) : x - y;
+    return cmp === 0 ? a.symbol.localeCompare(b.symbol) : cmp * dir;
+  });
+  return {
+    total: rows.length,
+    newest_as_of: rows.length
+      ? rows
+          .map((row) => row.as_of)
+          .sort()
+          .at(-1)
+      : null,
+    stale_after_days: FUNDAMENTALS_STALE_AFTER_DAYS,
+    results: rows.slice(offset, offset + limit),
+  };
+}
+
+function fundamentalsCoverage(q) {
+  const indexCode = q.get('index_code') ? q.get('index_code').toUpperCase() : null;
+  const active = TICKERS.filter((tk) => !indexCode || tk.index === indexCode);
+  const rows = fundamentalsRows.filter((row) => !indexCode || row.index_code === indexCode);
+  const dates = rows.map((row) => row.as_of).sort();
+  return {
+    index_code: indexCode,
+    active_tickers: active.length,
+    with_metrics: rows.length,
+    stale: rows.filter((row) => row.stale).length,
+    newest_as_of: dates.at(-1) ?? null,
+    oldest_as_of: dates[0] ?? null,
+    stale_after_days: FUNDAMENTALS_STALE_AFTER_DAYS,
+    fields: FUNDAMENTAL_FIELDS.map((field) => {
+      const available = rows.filter((row) => row[field] !== null).length;
+      return {
+        field,
+        available,
+        coverage_pct: active.length ? Math.round((available / active.length) * 1000) / 10 : null,
+      };
+    }),
+  };
+}
+
 function validateDivergenceParams(q) {
   const pivotLeft = Number(q.get('pivot_left_window') ?? 5);
   const confMin = Number(q.get('confirmed_right_min') ?? 2);
@@ -769,6 +909,8 @@ function handle(url) {
       results: filtered.results,
     };
   }
+  if (p === '/screener/fundamentals') return fundamentalsScreener(q);
+  if (p === '/screener/fundamentals/coverage') return fundamentalsCoverage(q);
   if (p === '/screener/triangles') {
     const filtered = filterByMinTradedValue(screenerTri, q);
     if (filtered.error) return [422, { detail: filtered.error }];

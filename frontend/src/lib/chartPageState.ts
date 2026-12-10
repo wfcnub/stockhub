@@ -2,6 +2,7 @@ import type {
   DetectorMaturity,
   DetectorRegistryItem,
   DetectorStrategy,
+  EdgeStatus,
   MACDMovingAverageType,
   StrategyTrackRecord,
   TimeRangeValue,
@@ -19,6 +20,8 @@ export interface DetectorRegistryEntry {
   description: string;
   defaultHorizonDays: SignalAuditHorizon;
   maturity: DetectorMaturity;
+  /** Edge-gate verdict for the live detector version (#186); null until the backend reports one. */
+  edgeStatus: EdgeStatus | null;
   strategies: readonly DetectorStrategy[];
   trackRecord: StrategyTrackRecord | null;
   horizons: readonly SignalAuditHorizon[];
@@ -46,6 +49,7 @@ export const CHART_DETECTOR_REGISTRY: readonly DetectorRegistryEntry[] = [
     description: 'Price lower lows with RSI higher lows and optional RSI-14 sub-pane.',
     defaultHorizonDays: 20,
     maturity: 'stable',
+    edgeStatus: null,
     strategies: [],
     trackRecord: null,
     horizons: SIGNAL_AUDIT_HORIZONS,
@@ -58,6 +62,7 @@ export const CHART_DETECTOR_REGISTRY: readonly DetectorRegistryEntry[] = [
     description: 'Converging trendlines and breakout markers.',
     defaultHorizonDays: 20,
     maturity: 'stable',
+    edgeStatus: null,
     strategies: [],
     trackRecord: null,
     horizons: SIGNAL_AUDIT_HORIZONS,
@@ -98,6 +103,7 @@ export function hydrateDetectorRegistry(
       description: item.description || builtin?.description || '',
       defaultHorizonDays: defaultHorizon,
       maturity: item.maturity,
+      edgeStatus: item.edge_status ?? null,
       strategies: item.strategies ?? [],
       trackRecord: item.track_record ?? null,
       horizons: normalizeHorizons(item.horizons),

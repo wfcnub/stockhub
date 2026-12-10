@@ -7,6 +7,9 @@ import type {
   DetectorsListResponse,
   DivergenceConfigParams,
   DivergenceScreenerResponse,
+  FundamentalsCoverageResponse,
+  FundamentalsScreenerParams,
+  FundamentalsScreenerResponse,
   Index,
   IndexesResponse,
   ScreenerQueryParams,
@@ -45,7 +48,7 @@ const USES_SAME_ORIGIN_PROXY = API_BASE_URL.startsWith('/');
 /**
  * Whether write endpoints (sync start/stop, index create/update/delete) can be used from the UI.
  *
- * The /api proxy forwards GET and HEAD only until the backend has an admin token, so by default
+ * The /api proxy forwards GET and HEAD (plus watchlist and journal writes) until the backend has an admin token, so by default
  * writes are disabled when the client uses the same-origin proxy and enabled when it talks to the
  * backend directly (local dev). Override with NEXT_PUBLIC_ADMIN_ACTIONS=enabled|disabled.
  */
@@ -344,6 +347,29 @@ export function getTriangleScreener(
     client.get<TriangleScreenerResponse>(
       '/screener/triangles',
       withSignal({ params: { days, ...rest, triangle_types: csv(triangle_types) } }, options),
+    ),
+  );
+}
+
+// ============ Fundamentals screener (#194) ============
+
+/** `GET /screener/fundamentals`: latest fundamentals per active ticker; the server filters, sorts and pages. */
+export function getFundamentalsScreener(
+  params: FundamentalsScreenerParams = {},
+  options: RequestOptions = {},
+): Promise<FundamentalsScreenerResponse> {
+  return request(client.get<FundamentalsScreenerResponse>('/screener/fundamentals', withSignal({ params }, options)));
+}
+
+/** `GET /screener/fundamentals/coverage`: how many active tickers have each field. */
+export function getFundamentalsCoverage(
+  indexCode: string | null = null,
+  options: RequestOptions = {},
+): Promise<FundamentalsCoverageResponse> {
+  return request(
+    client.get<FundamentalsCoverageResponse>(
+      '/screener/fundamentals/coverage',
+      withSignal({ params: indexCode ? { index_code: indexCode } : {} }, options),
     ),
   );
 }

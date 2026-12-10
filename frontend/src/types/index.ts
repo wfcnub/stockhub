@@ -12,7 +12,7 @@
 // - `GET /indicators/{symbol}` and `/latest` answer HTTP 200 with either the data or `{ error }`
 //   (`NotFoundBody`), so a 200 does not mean data. The UI does not call them; see `IndicatorsResult`.
 
-import type { components } from './api.gen';
+import type { components, operations } from './api.gen';
 
 type Schemas = components['schemas'];
 
@@ -117,7 +117,7 @@ export type DivergenceStrategyType = DivergenceEvent['strategy_type'];
 export type DivergenceLineStyle = DivergenceEvent['line_style'];
 export type DivergencePoint = Schemas['DivergencePoint'];
 export type TickerDivergencesResponse = Schemas['TickerDivergencesResponse'];
-export type DivergenceScreenerItem = WithNullableInvalidation<Schemas['DivergenceScreenerEvent']>;
+export type DivergenceScreenerItem = WithNullableInvalidation<Schemas['DivergenceScreenerEvent']> & WithEdgeStatus;
 export type DivergenceScreenerResponse = Schemas['DivergenceScreenerResponse'];
 
 export interface DivergenceConfigParams {
@@ -140,7 +140,7 @@ export type BreakoutDirection = NonNullable<TriangleEvent['breakout_direction']>
 export type TriangleConfidenceLevel = TriangleEvent['confidence_level'];
 export type TriangleLine = Schemas['TriangleLine'];
 export type TickerTrianglesResponse = Schemas['TickerTrianglesResponse'];
-export type TriangleScreenerItem = Schemas['TriangleScreenerEvent'];
+export type TriangleScreenerItem = Schemas['TriangleScreenerEvent'] & WithEdgeStatus;
 export type TriangleScreenerResponse = Schemas['TriangleScreenerResponse'];
 
 export interface TriangleConfigParams {
@@ -159,14 +159,28 @@ export interface TriangleConfigParams {
   limit?: number;
 }
 
+// ============ Edge gate (#186, API contract v1.4.0, additive) ============
+
+/**
+ * Per detector-version / bucket verdict at the default horizon:
+ * `edge` when the baseline-excess CI low > 0, `no_edge` when the CI high < 0, otherwise `unproven`
+ * (including low-sample buckets). Optional until every backend serves it; absent means "unknown".
+ */
+export const EDGE_STATUSES = ['edge', 'no_edge', 'unproven'] as const;
+export type EdgeStatus = (typeof EDGE_STATUSES)[number];
+
+export interface WithEdgeStatus {
+  edge_status?: EdgeStatus | null;
+}
+
 // ============ Signal History & Detector Registry ============
 
 export type DetectorMaturity = Schemas['DetectorRegistryItemResponse']['maturity'];
-export type AuditStats = Schemas['AuditStatsResponse'];
+export type AuditStats = Schemas['AuditStatsResponse'] & WithEdgeStatus;
 export type SimilarAuditStats = Schemas['SimilarAuditStatsResponse'];
 export type StrategyTrackRecord = Schemas['StrategyTrackRecordResponse'];
-export type DetectorStrategy = Schemas['DetectorStrategyResponse'];
-export type DetectorRegistryItem = Schemas['DetectorRegistryItemResponse'];
+export type DetectorStrategy = Schemas['DetectorStrategyResponse'] & WithEdgeStatus;
+export type DetectorRegistryItem = Schemas['DetectorRegistryItemResponse'] & WithEdgeStatus;
 export type DetectorsListResponse = Schemas['DetectorsListResponse'];
 export type SignalOutcomeStatus = Schemas['SignalOutcomeResponse']['status'];
 export type SignalOutcome = Schemas['SignalOutcomeResponse'];
@@ -225,3 +239,14 @@ export const MA_PERIOD_OPTIONS = [
   { label: 'MA 100', value: 100 },
   { label: 'MA 200', value: 200 },
 ];
+
+// ============ Fundamentals screener (#194, API_CONTRACT §14) ============
+
+export type FundamentalsRow = Schemas['FundamentalsRow'];
+export type FundamentalsScreenerResponse = Schemas['FundamentalsScreenerResponse'];
+export type FundamentalsCoverageResponse = Schemas['FundamentalsCoverageResponse'];
+export type FundamentalsFieldCoverage = Schemas['FundamentalsFieldCoverage'];
+export type FundamentalsScreenerParams = NonNullable<
+  operations['fundamentals_screener_api_v1_screener_fundamentals_get']['parameters']['query']
+>;
+export type FundamentalsSort = NonNullable<FundamentalsScreenerParams['sort']>;

@@ -274,6 +274,36 @@ def test_backfill_idempotency_incremental_update_and_bucket_stats(migrated_url: 
         assert second.events_inserted == 0
         assert second.outcomes_inserted == 0
 
+        # 2b. A non-default version backfills side by side (#187) without touching v1.0.0
+        v11 = backfill_signals(
+            session_factory,
+            index_code="JCI",
+            detector_ids=["divergence@1.1.0"],
+            chunk_size=2,
+            n_bootstrap=100,
+            seed=42,
+        )
+        assert v11.events_inserted > 0
+        with session_factory() as db:
+            versions = dict(
+                db.execute(
+                    select(SignalEvent.detector_version, func.count(SignalEvent.id))
+                    .where(SignalEvent.detector_id == "divergence")
+                    .group_by(SignalEvent.detector_version)
+                ).all()
+            )
+            assert versions["1.1.0"] == v11.events_inserted
+            assert versions["1.0.0"] > 0
+            v11_stats = db.execute(
+                select(func.count())
+                .select_from(SignalBucketStats)
+                .where(
+                    SignalBucketStats.detector_id == "divergence",
+                    SignalBucketStats.detector_version == "1.1.0",
+                )
+            ).scalar_one()
+            assert v11_stats > 0
+
         with session_factory() as db:
             event_count_before = db.execute(select(func.count(SignalEvent.id))).scalar_one()
             pending_before = db.execute(

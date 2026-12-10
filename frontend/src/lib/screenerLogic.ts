@@ -17,7 +17,7 @@ import type {
  * rendering; screenerLogic.test.ts covers it.
  */
 
-export type ScreenerMode = 'divergence' | 'triangle';
+export type ScreenerMode = 'divergence' | 'triangle' | 'fundamentals';
 
 export type SignalFilter = 'all' | 'regular' | 'hidden';
 export type StrategyFilter = 'all' | 'BULLISH_CONFIRMED' | 'BULLISH_AGGRESSIVE' | 'BULLISH_EMERGING';
@@ -255,7 +255,7 @@ export function toStrategyFilter(value: string): StrategyFilter {
 }
 
 export function toMode(value: string | null): ScreenerMode {
-  return value === 'triangle' ? 'triangle' : 'divergence';
+  return value === 'triangle' || value === 'fundamentals' ? value : 'divergence';
 }
 
 export function toTriangleTypeFilter(value: string | null): TriangleTypeFilter {
@@ -525,6 +525,8 @@ export interface ScreenerUrlState {
   lookbackDays: number;
   /** Optional minimum 20-day median daily traded value (close * volume). */
   minTradedValue: number | null;
+  /** Edge gate (#186): show `no_edge` signals. Off by default; shared by both tabs. */
+  showExperimental: boolean;
   divergence: DivergenceSettings;
   triangle: TriangleFilters;
 }
@@ -545,6 +547,7 @@ export function parseScreenerUrlState(get: (key: string) => string | null): Scre
       ? lookbackDaysValue
       : DEFAULT_LOOKBACK_DAYS,
     minTradedValue: parseMinTradedValue(get('min_traded_value')),
+    showExperimental: parseBooleanParam(get('experimental'), false),
     divergence: clampDivergenceWindows({
       pivotLeft: parseBoundedInteger(
         get('pivot_left'),
@@ -598,6 +601,8 @@ function appendTriangleParams(params: URLSearchParams, triangle: TriangleFilters
 /** The screener URL parameters for a state: only values that differ from the defaults, only the active mode's. */
 export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchParams {
   const params = new URLSearchParams();
+  // The fundamentals tab owns its own URL parameters (see fundamentalsScreener.ts).
+  if (state.mode === 'fundamentals') return new URLSearchParams({ mode: 'fundamentals' });
 
   if (state.mode === 'triangle') params.set('mode', 'triangle');
   if (state.itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(state.itemsPerPage));
@@ -606,6 +611,7 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
   if (state.minTradedValue !== null && state.minTradedValue > 0) {
     params.set('min_traded_value', String(state.minTradedValue));
   }
+  if (state.showExperimental) params.set('experimental', '1');
 
   if (state.mode === 'divergence') {
     const { divergence } = state;
@@ -621,7 +627,7 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
       params.set('agg_max', String(divergence.aggressiveMax));
     }
     if (divergence.includeInvalidated) params.set('audit', '1');
-  } else {
+  } else if (state.mode === 'triangle') {
     appendTriangleParams(params, state.triangle);
   }
 
@@ -716,6 +722,11 @@ export function filterDivergenceResults(
 
     return true;
   });
+}
+
+/** The detector strategy id a triangle row belongs to (bearish breakouts vs everything else). */
+export function triangleStrategyId(item: Pick<TriangleScreenerItem, 'breakout_direction'>): string {
+  return item.breakout_direction === 'bearish' ? 'BREAKOUT_BEARISH' : 'BREAKOUT_BULLISH';
 }
 
 /** Client-side triangle filters; `effectiveState` null (neither potential nor breakout wanted) means no results. */

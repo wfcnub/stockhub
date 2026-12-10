@@ -68,6 +68,15 @@ class Settings(BaseSettings):
     # (see app/markets.py). Validated at startup.
     MARKET_FEE_PROFILES: Annotated[dict[str, str], NoDecode] = {}
 
+    # Signal alert API and webhooks (#155)
+    # The token bucket is per process: it assumes a single uvicorn worker (docs/ALERTS_API.md).
+    ALERT_RATE_LIMIT_PER_MINUTE: int = 60
+    ALERT_DELIVERY_TIMEOUT_SECONDS: float = 5.0
+    # Total wall-clock budget of one post-sync delivery pass (the heavy-job lock is held meanwhile).
+    ALERT_DELIVERY_BUDGET_SECONDS: float = 60.0
+    ALERT_DELIVERY_MAX_ATTEMPTS: int = 5
+    ALERT_MAX_RESPONSE_BYTES: int = 65536
+
     # Moving average windows (as specified)
     MA_WINDOWS: Annotated[list[int], NoDecode] = [5, 10, 15, 20, 50, 100, 200]
 

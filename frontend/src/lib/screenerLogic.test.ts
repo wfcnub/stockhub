@@ -248,6 +248,16 @@ describe('URL state', () => {
     expect(buildScreenerSearchParams(defaults).toString()).toBe('');
   });
 
+  it('hides experimental (no_edge) signals by default and keeps the opt-in in the URL on both tabs (#186)', () => {
+    expect(defaults.showExperimental).toBe(false);
+    expect(fromQuery('experimental=1').showExperimental).toBe(true);
+    expect(fromQuery('experimental=0').showExperimental).toBe(false);
+    expect(buildScreenerSearchParams({ ...defaults, showExperimental: true }).toString()).toBe('experimental=1');
+    expect(buildScreenerSearchParams({ ...defaults, mode: 'triangle', showExperimental: true }).toString()).toBe(
+      'mode=triangle&experimental=1',
+    );
+  });
+
   it('writes only the active mode and what differs from the defaults', () => {
     const divergence = buildScreenerSearchParams({
       ...defaults,
@@ -283,6 +293,7 @@ describe('URL state', () => {
       page: 1,
       lookbackDays: 3,
       minTradedValue: 1500000000,
+      showExperimental: true,
       divergence: defaults.divergence,
       triangle: {
         type: 'descending',

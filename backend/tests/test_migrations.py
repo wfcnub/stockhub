@@ -29,6 +29,10 @@ APP_TABLES = {
     "signal_bucket_stats",
     "watchlists",
     "watchlist_items",
+    "journal_trades",
+    "api_keys",
+    "webhook_subscriptions",
+    "webhook_deliveries",
     "index_tickers",
 }
 
