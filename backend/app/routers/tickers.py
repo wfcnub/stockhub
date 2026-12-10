@@ -1,13 +1,21 @@
 import json
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.markets import ASSET_CLASSES, EXCHANGES
 from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker, in_index
-from app.schemas.common import INT32_MAX, NO_NUL_PATTERN, NoNulStr, errors
+from app.schemas.common import (
+    DIGITS_ONLY,
+    INT32_MAX,
+    NO_NUL_PATTERN,
+    NoNulStr,
+    QueryInt,
+    errors,
+)
 from app.schemas.market import ChartResponse, TickerDetail, TickerListResponse
 from app.services.ticker_lookup import find_ticker
 
@@ -22,6 +30,21 @@ def _market_fields(t: Ticker) -> dict[str, Any]:
     }
 
 
+def _csv_codes(raw: str | None, known: Any, name: str, *, upper: bool) -> list[str]:
+    """Parse a comma-separated filter; unknown codes are a 400 (#140)."""
+    if not raw:
+        return []
+    codes = [c.strip().upper() if upper else c.strip().lower() for c in raw.split(",")]
+    codes = [c for c in codes if c]
+    unknown = sorted(set(codes) - set(known))
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown {name}: {', '.join(unknown)}. Known: {', '.join(sorted(known))}.",
+        )
+    return codes
+
+
 router = APIRouter(prefix="/tickers", tags=["tickers"])
 
 
@@ -32,9 +55,21 @@ def get_tickers(
     ),
     index: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by index code"),
     sector: Optional[str] = Query(None, pattern=NO_NUL_PATTERN, description="Filter by sector"),
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0, le=INT32_MAX),
-    skip: Optional[int] = Query(None, ge=0, le=INT32_MAX, description="Alias for offset"),
+    exchange: Optional[str] = Query(
+        None,
+        pattern=NO_NUL_PATTERN,
+        description="Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+    ),
+    asset_class: Optional[str] = Query(
+        None,
+        pattern=NO_NUL_PATTERN,
+        description="Filter by asset class, comma-separated for several (e.g. equity,etf)",
+    ),
+    limit: QueryInt = Query(50, ge=1, le=500),
+    offset: QueryInt = Query(0, ge=0, le=INT32_MAX),
+    skip: Annotated[
+        Optional[int], Query(ge=0, le=INT32_MAX, description="Alias for offset"), DIGITS_ONLY
+    ] = None,
     sort_by: str = Query(
         "symbol", pattern=NO_NUL_PATTERN, description="Sort field: symbol or name"
     ),
@@ -56,6 +91,13 @@ def get_tickers(
 
     if sector:
         query = query.filter(Ticker.sector.ilike(f"%{sector}%"))
+
+    exchanges = _csv_codes(exchange, EXCHANGES, "exchange", upper=True)
+    if exchanges:
+        query = query.filter(Ticker.exchange.in_(exchanges))
+    asset_classes = _csv_codes(asset_class, ASSET_CLASSES, "asset_class", upper=False)
+    if asset_classes:
+        query = query.filter(Ticker.asset_class.in_(asset_classes))
 
     if search:
         search_term = f"%{search.upper()}%"

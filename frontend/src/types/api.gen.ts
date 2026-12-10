@@ -4272,6 +4272,10 @@ export interface operations {
                 index?: string | null;
                 /** @description Filter by sector */
                 sector?: string | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
                 limit?: number;
                 offset?: number;
                 /** @description Alias for offset */

@@ -280,3 +280,22 @@ def test_migration_backfills_existing_rows(scratch_db_url: str) -> None:
             assert conn.execute(text("SELECT count(*) FROM tickers")).scalar_one() == 2
     finally:
         engine.dispose()
+
+
+def test_ticker_list_exchange_and_asset_class_filters(client: TestClient, db: Session) -> None:
+    spx = _us_index(db)
+    db.add(Ticker(symbol="AAPL", index_id=spx.id, exchange="NASDAQ", currency="USD"))
+    db.add(Ticker(symbol="SPY", index_id=spx.id, exchange="NYSEARCA", asset_class="etf"))
+    db.commit()
+
+    def symbols(params: str) -> set[str]:
+        r = client.get(f"/api/v1/tickers/?{params}")
+        assert r.status_code == 200, r.text
+        return {row["symbol"] for row in r.json()["data"]}
+
+    assert symbols("exchange=nasdaq") == {"AAPL"}
+    assert symbols("exchange=NASDAQ,NYSEARCA") == {"AAPL", "SPY"}
+    assert symbols("asset_class=ETF") == {"SPY"}
+    assert symbols("exchange=NASDAQ&asset_class=etf") == set()
+    assert client.get("/api/v1/tickers/?exchange=MARS").status_code == 400
+    assert client.get("/api/v1/tickers/?asset_class=bonds").status_code == 400

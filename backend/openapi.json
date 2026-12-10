@@ -9036,6 +9036,44 @@
             }
           },
           {
+            "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+            "in": "query",
+            "name": "exchange",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ)",
+              "title": "Exchange"
+            }
+          },
+          {
+            "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by asset class, comma-separated for several (e.g. equity,etf)",
+              "title": "Asset Class"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
