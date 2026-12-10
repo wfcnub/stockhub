@@ -310,31 +310,8 @@ export type FundamentalsScreenerParams = NonNullable<
 export type FundamentalsSort = NonNullable<FundamentalsScreenerParams['sort']>;
 
 // ============ Data health (#193) ============
-// Hand-written from the contract agreed on issue #193 until `GET /health/data` lands in the OpenAPI
-// schema; then switch these to `Schemas['...']` like the rest of this file.
 
-export type DataHealthStatus = 'ok' | 'warn' | 'fail';
-export type DataHealthCheckId =
-  'stale_bars' | 'missing_sessions' | 'zero_null_ohlc' | 'history_rewrites' | 'sync_missed';
-
-export interface DataHealthCheck {
-  /** One of the known checks; a newer backend may add others, which the UI shows by id. */
-  id: DataHealthCheckId | (string & {});
-  status: DataHealthStatus;
-  count: number;
-  threshold: { warn: number; fail: number };
-  /** At most 10 symbols; index codes for `sync_missed`. */
-  sample_tickers: string[];
-  detail?: string | null;
-}
-
-export interface DataHealthResponse {
-  generated_at: string;
-  /** The latest finished sync job; null before the first sync. */
-  last_run_at: string | null;
-  /** The index the checks ran on; null for all active indexes. */
-  index?: string | null;
-  /** The worst check status. */
-  status: DataHealthStatus;
-  checks: DataHealthCheck[];
-}
+export type DataHealthResponse = Schemas['DataHealthResponse'];
+/** One check. `id` is a plain string: a newer backend may add checks, which the UI shows by id. */
+export type DataHealthCheck = Schemas['DataHealthCheck'];
+export type DataHealthStatus = DataHealthResponse['status'];
