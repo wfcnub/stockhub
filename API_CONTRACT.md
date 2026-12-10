@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.4.0)
+# StockHub API Contract (v1.4.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1267,7 +1267,13 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 - Container and production: `NEXT_PUBLIC_API_URL=/api/v1` (set at build time). The browser calls the Next.js server, which proxies to `BACKEND_INTERNAL_URL` (runtime, e.g. `http://backend:8000`; optional `BACKEND_PROXY_TIMEOUT_MS`, default 60000). The backend itself is not published.
 
 ### Frontend proxy rules (`frontend/src/app/api/[...path]/route.ts`)
-- Only `GET` and `HEAD` on `/api/v1/*` are forwarded. `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` return `405` with `{ "detail": ... }` and `Allow: GET, HEAD` until the backend has an admin token. So `POST /sync/start`, `POST /sync/stop`, `POST /indexes`, `PATCH /indexes/{id}`, `DELETE /indexes/{id}` and the `/sync/*` admin routes are unavailable through the proxy, and the UI shows them as disabled (`NEXT_PUBLIC_ADMIN_ACTIONS` overrides this).
+- `GET` and `HEAD` on `/api/v1/*` are forwarded.
+- Writes are forwarded only for user data, on an anchored method + path allow-list: `POST /watchlists`, `PATCH`/`DELETE /watchlists/{id}`, `POST /watchlists/{id}/items`, `DELETE /watchlists/{id}/items/{symbol}`, `POST /journal/trades`, `PATCH`/`DELETE /journal/trades/{id}`. A forwarded write must:
+  - come from the same origin: `Origin` (or `Referer` when `Origin` is missing) must match the request host (`Host`, or `X-Forwarded-Host` behind the tunnel), else `403`;
+  - carry an `application/json` body for `POST`/`PATCH` (`DELETE` has none), else `415`;
+  - be at most 16 KB, measured on the bytes read rather than `Content-Length`, else `413`.
+  Upstream redirects are not followed for writes.
+- Every other write, and `PUT`/`OPTIONS`, returns `405` with `{ "detail": ... }` and `Allow: GET, HEAD` until the backend has an admin token. So `POST /sync/start`, `POST /sync/stop`, `POST /indexes`, `PATCH /indexes/{id}`, `DELETE /indexes/{id}` and the `/sync/*` admin routes are unavailable through the proxy, and the UI shows them as disabled (`NEXT_PUBLIC_ADMIN_ACTIONS` overrides this).
 - Paths outside `/api/v1` (`/docs`, `/openapi.json`, `/health`) and `.`/`..` segments return `404`.
 - If the backend is unreachable the proxy returns `502 { "detail": "Backend unavailable" }`; on timeout it returns `504`.
 - Only allow-listed headers are forwarded. Request: `accept`, `accept-language`, `if-none-match`, `if-modified-since`. Cookies, `Authorization` and the Cloudflare Access JWT never reach the backend. Response: `content-type`, `cache-control`, `etag`, `last-modified`, `expires`, `content-language`.
@@ -1286,6 +1292,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.4.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |
 | 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |

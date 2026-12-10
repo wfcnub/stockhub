@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildUpstreamUrl, proxyRequest } from './apiProxy';
+import { buildUpstreamUrl, isSameOrigin, isWriteAllowed, proxyRequest, WRITE_BODY_LIMIT } from './apiProxy';
 import * as route from '@/app/api/[...path]/route';
 
 function upstreamResponse(body: BodyInit | null, init: ResponseInit = {}): Response {
@@ -24,28 +24,49 @@ afterEach(() => {
 });
 
 describe('method filter', () => {
-  it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const)(
-    '%s returns 405 with a detail body',
-    async (method) => {
-      const handler = route[method];
-      const response = await handler();
+  it.each(['PUT', 'OPTIONS'] as const)('%s returns 405 with a detail body', async (method) => {
+    const handler = route[method];
+    const response = await handler();
 
-      expect(response.status).toBe(405);
-      expect(response.headers.get('allow')).toBe('GET, HEAD');
-      const body = await response.json();
-      expect(body.detail).toMatch(/only forwards GET and HEAD/);
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET, HEAD');
+    const body = await response.json();
+    expect(body.detail).toMatch(/only forwards GET and HEAD/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
-  it('proxyRequest itself rejects a non-GET/HEAD method before any upstream call', async () => {
-    const response = await proxyRequest(new Request('http://app/api/v1/sync/start', { method: 'POST' }), [
+  it.each([
+    ['POST', ['v1', 'sync', 'start']],
+    ['POST', ['v1', 'sync', 'stop']],
+    ['POST', ['v1', 'indexes']],
+    ['PATCH', ['v1', 'indexes', '1']],
+    ['DELETE', ['v1', 'indexes', '1']],
+    ['DELETE', ['v1', 'tickers', 'BBCA']],
+    ['PATCH', ['v1', 'watchlists']],
+    ['POST', ['v1', 'watchlists', '1']],
+    ['DELETE', ['v1', 'watchlists', '1', 'items']],
+    ['POST', ['v1', 'watchlists', 'abc', 'items']],
+    ['POST', ['v1', 'watchlists', '0', 'items']],
+    ['POST', ['v1', 'journal', 'trades', '1']],
+    ['POST', ['v1', 'watchlists', '1', 'items', 'BBCA', 'extra']],
+    ['POST', ['watchlists']],
+  ] as const)('%s %j is not on the write allow-list: 405, no upstream call', async (method, path) => {
+    const handler = route[method];
+    const response = await handler(writeRequest(`http://app/api/${path.join('/')}`, method, '{}'), context(...path));
+
+    expect(response.status).toBe(405);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('proxyRequest rejects POST /v1/sync/start with 405 even from the same origin with JSON', async () => {
+    const response = await proxyRequest(writeRequest('http://app/api/v1/sync/start', 'POST', '{}'), [
       'v1',
       'sync',
       'start',
     ]);
 
     expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET, HEAD');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -57,6 +78,243 @@ describe('method filter', () => {
       (await route.HEAD(new Request('http://app/api/v1/stats', { method: 'HEAD' }), context('v1', 'stats'))).status,
     ).toBe(200);
     expect(fetchMock.mock.calls.map((call) => call[1].method)).toEqual(['GET', 'HEAD']);
+  });
+});
+
+function writeRequest(
+  url: string,
+  method: string,
+  body: BodyInit | null,
+  headers: Record<string, string> = {},
+): Request {
+  return new Request(url, {
+    method,
+    body,
+    headers: { host: 'app', origin: 'http://app', 'content-type': 'application/json', ...headers },
+  });
+}
+
+describe('write allow-list (#190, #191)', () => {
+  it('isWriteAllowed matches the anchored method + path pairs only', () => {
+    expect(isWriteAllowed('POST', ['v1', 'watchlists'])).toBe(true);
+    expect(isWriteAllowed('PATCH', ['v1', 'watchlists', '12'])).toBe(true);
+    expect(isWriteAllowed('DELETE', ['v1', 'watchlists', '12'])).toBe(true);
+    expect(isWriteAllowed('POST', ['v1', 'watchlists', '12', 'items'])).toBe(true);
+    expect(isWriteAllowed('DELETE', ['v1', 'watchlists', '12', 'items', 'BBCA'])).toBe(true);
+    expect(isWriteAllowed('POST', ['v1', 'journal', 'trades'])).toBe(true);
+    expect(isWriteAllowed('PATCH', ['v1', 'journal', 'trades', '3'])).toBe(true);
+    expect(isWriteAllowed('DELETE', ['v1', 'journal', 'trades', '3'])).toBe(true);
+
+    expect(isWriteAllowed('DELETE', ['v1', 'watchlists'])).toBe(false);
+    expect(isWriteAllowed('POST', ['v1', 'sync', 'start'])).toBe(false);
+    expect(isWriteAllowed('POST', ['v1', 'watchlistsX'])).toBe(false);
+    expect(isWriteAllowed('POST', ['x', 'v1', 'watchlists'])).toBe(false);
+    expect(isWriteAllowed('PUT', ['v1', 'watchlists', '1'])).toBe(false);
+  });
+
+  it.each([
+    ['POST', ['v1', 'watchlists'], '{"name":"Banks"}', 201],
+    ['PATCH', ['v1', 'watchlists', '7'], '{"name":"Big banks"}', 200],
+    ['POST', ['v1', 'watchlists', '7', 'items'], '{"symbol":"BBCA"}', 201],
+    ['POST', ['v1', 'journal', 'trades'], '{"symbol":"BBCA"}', 201],
+    ['PATCH', ['v1', 'journal', 'trades', '3'], '{"note":"x"}', 200],
+  ] as const)('forwards %s %j with its JSON body', async (method, path, body, status) => {
+    fetchMock.mockResolvedValue(
+      upstreamResponse('{"id":7}', { status, headers: { 'content-type': 'application/json' } }),
+    );
+
+    const response = await route[method](
+      writeRequest(`http://app/api/${path.join('/')}`, method, body),
+      context(...path),
+    );
+
+    expect(response.status).toBe(status);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://backend:8000/api/${path.join('/')}`);
+    expect(init.method).toBe(method);
+    expect(new TextDecoder().decode(init.body)).toBe(body);
+    expect(new Headers(init.headers).get('content-type')).toBe('application/json');
+    expect(init.redirect).toBe('manual');
+  });
+
+  it.each([
+    ['DELETE', ['v1', 'watchlists', '7']],
+    ['DELETE', ['v1', 'watchlists', '7', 'items', 'BBCA']],
+    ['DELETE', ['v1', 'journal', 'trades', '3']],
+  ] as const)('forwards %s %j without a body and returns 204 with no body', async (method, path) => {
+    fetchMock.mockResolvedValue(upstreamResponse(null, { status: 204 }));
+
+    const response = await route[method](
+      writeRequest(`http://app/api/${path.join('/')}`, method, null, { 'content-type': '' }),
+      context(...path),
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.body).toBeNull();
+    expect(fetchMock.mock.calls[0][1].body).toBeNull();
+  });
+});
+
+describe('write content type', () => {
+  it.each(['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', ''])(
+    'rejects a body sent as %j with 415',
+    async (contentType) => {
+      const response = await route.POST(
+        writeRequest('http://app/api/v1/watchlists', 'POST', '{"name":"Banks"}', { 'content-type': contentType }),
+        context('v1', 'watchlists'),
+      );
+
+      expect(response.status).toBe(415);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts application/json with a charset parameter', async () => {
+    fetchMock.mockResolvedValue(upstreamResponse('{}', { status: 201 }));
+
+    const response = await route.POST(
+      writeRequest('http://app/api/v1/watchlists', 'POST', '{"name":"Banks"}', {
+        'content-type': 'Application/JSON; charset=utf-8',
+      }),
+      context('v1', 'watchlists'),
+    );
+
+    expect(response.status).toBe(201);
+  });
+
+  it('rejects a POST with no body with 415', async () => {
+    const response = await route.POST(
+      writeRequest('http://app/api/v1/watchlists', 'POST', null),
+      context('v1', 'watchlists'),
+    );
+
+    expect(response.status).toBe(415);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('write body cap', () => {
+  it('forwards a body of exactly the limit', async () => {
+    fetchMock.mockResolvedValue(upstreamResponse('{}', { status: 201 }));
+    const body = JSON.stringify({ name: 'x'.repeat(WRITE_BODY_LIMIT - 11) });
+    expect(new TextEncoder().encode(body).byteLength).toBe(WRITE_BODY_LIMIT);
+
+    const response = await route.POST(
+      writeRequest('http://app/api/v1/watchlists', 'POST', body),
+      context('v1', 'watchlists'),
+    );
+
+    expect(response.status).toBe(201);
+  });
+
+  it('answers 413 one byte over the limit without calling the backend', async () => {
+    const body = JSON.stringify({ name: 'x'.repeat(WRITE_BODY_LIMIT - 10) });
+
+    const response = await route.POST(
+      writeRequest('http://app/api/v1/watchlists', 'POST', body),
+      context('v1', 'watchlists'),
+    );
+
+    expect(response.status).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('measures the bytes read, not a (lying) Content-Length', async () => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 20; i += 1) controller.enqueue(encoder.encode('x'.repeat(1024)));
+        controller.close();
+      },
+    });
+    const request = new Request('http://app/api/v1/watchlists', {
+      method: 'POST',
+      body: stream,
+      headers: { host: 'app', origin: 'http://app', 'content-type': 'application/json', 'content-length': '10' },
+      duplex: 'half',
+    } as RequestInit);
+
+    const response = await route.POST(request, context('v1', 'watchlists'));
+
+    expect(response.status).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('write same-origin check', () => {
+  it('rejects a different Origin with 403', async () => {
+    const response = await route.POST(
+      writeRequest('http://app/api/v1/watchlists', 'POST', '{"name":"x"}', { origin: 'https://evil.example' }),
+      context('v1', 'watchlists'),
+    );
+
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('falls back to Referer when Origin is missing', async () => {
+    fetchMock.mockResolvedValue(upstreamResponse('{}', { status: 201 }));
+    const ok = new Request('http://app/api/v1/watchlists', {
+      method: 'POST',
+      body: '{"name":"x"}',
+      headers: { host: 'app', referer: 'http://app/watchlists', 'content-type': 'application/json' },
+    });
+    const bad = new Request('http://app/api/v1/watchlists', {
+      method: 'POST',
+      body: '{"name":"x"}',
+      headers: { host: 'app', referer: 'https://evil.example/', 'content-type': 'application/json' },
+    });
+
+    expect((await route.POST(ok, context('v1', 'watchlists'))).status).toBe(201);
+    expect((await route.POST(bad, context('v1', 'watchlists'))).status).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a write with neither Origin nor Referer', async () => {
+    const request = new Request('http://app/api/v1/watchlists', {
+      method: 'POST',
+      body: '{"name":"x"}',
+      headers: { host: 'app', 'content-type': 'application/json' },
+    });
+
+    expect((await route.POST(request, context('v1', 'watchlists'))).status).toBe(403);
+  });
+
+  it('accepts the public host from X-Forwarded-Host behind the tunnel', async () => {
+    fetchMock.mockResolvedValue(upstreamResponse('{}', { status: 201 }));
+    const request = writeRequest('http://localhost:3000/api/v1/watchlists', 'POST', '{"name":"x"}', {
+      host: 'localhost:3000',
+      'x-forwarded-host': 'stockhub.example.com',
+      origin: 'https://stockhub.example.com',
+    });
+
+    expect((await route.POST(request, context('v1', 'watchlists'))).status).toBe(201);
+  });
+
+  it('isSameOrigin ignores a malformed Origin', () => {
+    expect(isSameOrigin(new Request('http://app/x', { headers: { host: 'app', origin: 'not a url' } }))).toBe(false);
+  });
+});
+
+describe('write headers', () => {
+  it('never forwards Cookie or Authorization on a write', async () => {
+    fetchMock.mockResolvedValue(upstreamResponse('{}', { status: 201 }));
+
+    await route.POST(
+      writeRequest('http://app/api/v1/watchlists', 'POST', '{"name":"x"}', {
+        cookie: 'CF_Authorization=secret',
+        authorization: 'Bearer secret',
+        'cf-access-jwt-assertion': 'secret',
+      }),
+      context('v1', 'watchlists'),
+    );
+
+    const sent = new Headers(fetchMock.mock.calls[0][1].headers);
+    expect(sent.get('cookie')).toBeNull();
+    expect(sent.get('authorization')).toBeNull();
+    expect(sent.get('cf-access-jwt-assertion')).toBeNull();
+    expect(sent.get('origin')).toBeNull();
+    expect(sent.get('content-type')).toBe('application/json');
   });
 });
 
