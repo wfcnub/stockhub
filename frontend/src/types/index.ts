@@ -50,6 +50,10 @@ export interface TickersQueryParams {
   search?: string;
   index?: string;
   sector?: string;
+  /** Exchange code such as `IDX` or `NASDAQ`; comma-separated for several. */
+  exchange?: string;
+  /** `equity`, `etf`, `index`, `fx`, `crypto`, `rate` or `commodity`; comma-separated for several. */
+  asset_class?: string;
   sort_by?: 'symbol' | 'name';
   sort_order?: 'asc' | 'desc';
 }

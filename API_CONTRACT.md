@@ -1200,8 +1200,12 @@ Returns market-wide `AuditStats` for a detector and optional bucket filters (fro
 | confidence_tier | string | null | Bucket filter (triangle) |
 | volume_tier | string | null | Bucket filter (triangle) |
 | bucket_filter | string | null | Generic CSV `key=value` bucket filters |
+| liquidity_tier | `low` \| `mid` \| `high` \| `unknown` | null | Fire-time liquidity tier (#189): tercile of the ticker's 20-bar median `close x volume` among its home exchange's tickers on `signal_date`; `unknown` with fewer than 20 bars or fewer than 10 peers |
+| mcap_tier | `low` \| `mid` \| `high` \| `unknown` | null | Fire-time market-cap tier (#189): tercile of the latest `key_metrics.market_cap` observed on or before `signal_date` (at most 120 days old) among the exchange's tickers that traded that day; `unknown` when none was observed |
 
-**Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key.
+Tier filters are not bucket keys (bucket hashes and `signal_bucket_stats` are unchanged), so any request with a tier filter is aggregated on demand. The response echoes them in `tiers` (e.g. `{"liquidity_tier": "low"}`; `{}` without tier filters).
+
+**Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key; `422` invalid tier value.
 
 ### GET /signals/confluence
 
@@ -1574,6 +1578,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
 | 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.10.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |
 | 1.10.0 | 2026-12-10 | Added `GET /signals/confluence` (#151): per-ticker confluence score (edge, agreement, freshness, liquidity, fundamentals) over live pending signals, with a per-strategy decay clock (`edge_window_bars`, `half_edge_bars`). Additive only. |

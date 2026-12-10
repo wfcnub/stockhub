@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 MaturityLiteral = Literal["stable", "experimental"]
 DirectionLiteral = Literal["bullish", "bearish"]
@@ -140,6 +140,8 @@ class SignalSummaryResponse(BaseModel):
     detector_version: str
     scope: str
     bucket: dict[str, str]
+    # Fire-time tier filters applied (#189): liquidity_tier and/or mcap_tier.
+    tiers: dict[str, str] = Field(default_factory=dict)
     stats: AuditStatsResponse
     computed_at: str | None
 

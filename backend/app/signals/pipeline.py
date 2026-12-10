@@ -273,6 +273,20 @@ def _grade_pending_for_ticker(
     return resolved_count
 
 
+def _assign_tiers_safely(session_factory: sessionmaker[Session]) -> None:
+    """Freeze liquidity/market-cap tiers on new events (#189); never fails the signal run."""
+    from app.signals.tiers import assign_event_tiers
+
+    try:
+        with session_factory() as tier_db:
+            tiered = assign_event_tiers(tier_db)
+            tier_db.commit()
+        if tiered:
+            logger.info("Signal tiers assigned: events=%d", tiered)
+    except Exception:
+        logger.exception("Signal tier assignment failed; events stay untiered until the next run")
+
+
 def backfill_signals(
     session_factory: sessionmaker[Session],
     *,
@@ -336,6 +350,8 @@ def backfill_signals(
 
         write_db.commit()
         write_db.expire_all()
+
+    _assign_tiers_safely(session_factory)
 
     bucket_rows = 0
     if rebuild_stats:
@@ -434,6 +450,8 @@ def run_incremental_signal_update(
 
         write_db.commit()
         write_db.expire_all()
+
+    _assign_tiers_safely(session_factory)
 
     bucket_rows = 0
     if rebuild_stats:
