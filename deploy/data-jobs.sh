@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Daily data jobs after the price sync (#143 macro, #192 corporate actions):
 #   macro-sync    python -m app.macro sync      (FRED + Yahoo series; exit 0 ok, 2 some failed, 1 all failed)
+#   regime-compute python -m app.regime compute (market regimes from the fresh macro data; exit 1 on failure)
 #   actions-sync  python -m app.actions sync    (Yahoo dividends and splits; same exit codes)
 #   actions-check python -m app.actions check   (read-only: splits whose stored prices look unadjusted)
 # Steps run one after another in one heavy-job.lock hold, each in a memory-bounded one-shot backend
@@ -14,15 +15,15 @@ DIR="${STOCKHUB_DIR:-/opt/stockhub}"
 DATA_JOBS_MEMORY="${DATA_JOBS_MEMORY:-768m}"
 DATA_JOBS_CPU_SHARES="${DATA_JOBS_CPU_SHARES:-256}"
 DATA_JOBS_NICE="${DATA_JOBS_NICE:-19}"
-DATA_JOBS_STEPS="${DATA_JOBS_STEPS:-macro-sync actions-sync actions-check}"
+DATA_JOBS_STEPS="${DATA_JOBS_STEPS:-macro-sync regime-compute actions-sync actions-check}"
 LOCK_FILE="${STOCKHUB_LOCK_FILE:-/var/lib/stockhub/heavy-job.lock}"
 LOCK_TIMEOUT="${DATA_JOBS_LOCK_TIMEOUT:-${STOCKHUB_LOCK_TIMEOUT:-7200}}"
 
 for step in $DATA_JOBS_STEPS; do
   case "$step" in
-    macro-sync | actions-sync | actions-check) ;;
+    macro-sync | regime-compute | actions-sync | actions-check) ;;
     *)
-      echo "ERROR: unsupported step: $step (expected macro-sync, actions-sync, actions-check)" >&2
+      echo "ERROR: unsupported step: $step (expected macro-sync, regime-compute, actions-sync, actions-check)" >&2
       exit 2
       ;;
   esac
@@ -77,6 +78,7 @@ run_step() {
   local -a cli
   case "$step" in
     macro-sync) cli=(python -m app.macro sync) ;;
+    regime-compute) cli=(python -m app.regime compute) ;;
     actions-sync) cli=(python -m app.actions sync) ;;
     actions-check) cli=(python -m app.actions check) ;;
   esac
