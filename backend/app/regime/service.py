@@ -8,13 +8,11 @@ history, so early breadth carries a survivorship bias; the validation report say
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -33,12 +31,9 @@ from app.regime.classifier import (
     classify,
     flips_per_year,
 )
+from app.regime.report import SignalExcess, episodes, regime_cells
 from app.signals.stats import (
-    DEFAULT_BOOTSTRAP_SAMPLES,
-    DEFAULT_BOOTSTRAP_SEED,
-    _aggregate_group,
     _compute_ticker_baseline_means,
-    _OutcomeRow,
     extract_strategy_id,
 )
 
@@ -162,15 +157,12 @@ def _distribution(rows: Sequence[MarketRegime]) -> dict[str, float]:
     return {s: (tagged.count(s) / len(tagged) if tagged else 0.0) for s in REGIME_STATES}
 
 
-def _excess_by_regime(
-    db: Session, index: Index, state_by_date: dict[date, str], horizon: int
-) -> list[dict[str, Any]]:
+def _signal_excess(db: Session, index: Index, horizon: int) -> list[SignalExcess]:
+    """Closed signals of the index with their net return minus the random-entry baseline."""
     raw = db.execute(
         select(
             SignalEvent.ticker_id,
-            Ticker.symbol,
             SignalEvent.detector_id,
-            SignalEvent.detector_version,
             SignalEvent.signal_date,
             SignalEvent.direction,
             SignalEvent.sub_type,
@@ -178,62 +170,54 @@ def _excess_by_regime(
             SignalOutcome.status,
             SignalOutcome.exit_return_pct,
             SignalOutcome.fee_bps,
-            SignalOutcome.mfe_pct,
-            SignalOutcome.mae_pct,
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
         .where(Ticker.index_id == index.id, SignalOutcome.horizon_bars == horizon)
     ).all()
-    groups: dict[tuple[str, str, str], list[_OutcomeRow]] = defaultdict(list)
-    for r in raw:
-        state = state_by_date.get(r.signal_date)
-        if state is None:
+    closed = [r for r in raw if r.status in ("hit", "miss", "invalidated")]
+    if not closed:
+        return []
+    baseline = _compute_ticker_baseline_means(
+        db, sorted({int(r.ticker_id) for r in closed}), [horizon]
+    )
+    out: list[SignalExcess] = []
+    for r in closed:
+        base_raw = baseline.get((int(r.ticker_id), horizon))
+        if base_raw is None:
             continue
+        signed = base_raw if r.direction == "bullish" else -base_raw
+        base = signed - float(r.fee_bps) / 100.0
+        exit_ret = float(r.exit_return_pct) if r.exit_return_pct is not None else 0.0
         ctx = dict(r.context) if r.context else {}
-        strategy = extract_strategy_id(r.detector_id, r.direction, r.sub_type, ctx)
-        groups[(r.detector_id, strategy, state)].append(
-            _OutcomeRow(
-                ticker_id=int(r.ticker_id),
-                symbol=str(r.symbol),
-                index_code=index.code,
-                detector_id=str(r.detector_id),
-                detector_version=str(r.detector_version),
+        out.append(
+            SignalExcess(
                 signal_date=r.signal_date,
-                direction=str(r.direction),
-                sub_type=str(r.sub_type),
-                context=ctx,
-                bucket={},
-                horizon_bars=horizon,
-                status=str(r.status),
-                exit_return_pct=None if r.exit_return_pct is None else float(r.exit_return_pct),
-                fee_bps=float(r.fee_bps),
-                mfe_pct=None if r.mfe_pct is None else float(r.mfe_pct),
-                mae_pct=None if r.mae_pct is None else float(r.mae_pct),
+                detector_id=str(r.detector_id),
+                strategy=extract_strategy_id(r.detector_id, r.direction, r.sub_type, ctx),
+                excess_pct=exit_ret - base,
             )
         )
-    if not groups:
-        return []
-    tickers = sorted({row.ticker_id for rows in groups.values() for row in rows})
-    baseline = _compute_ticker_baseline_means(db, tickers, [horizon])
-    rng = np.random.default_rng(DEFAULT_BOOTSTRAP_SEED)
-    out = []
-    for (detector_id, strategy, state), rows in sorted(groups.items()):
-        s = _aggregate_group(rows, baseline, n_bootstrap=DEFAULT_BOOTSTRAP_SAMPLES, rng=rng)
-        suppressed = bool(s["low_sample"])
-        out.append(
-            {
-                "detector_id": detector_id,
-                "strategy": strategy,
-                "regime": state,
-                "n": s["n"],
-                "suppressed": suppressed,
-                "baseline_excess_pct": None if suppressed else s["baseline_excess_pct"],
-                "ci_low": None if suppressed else s["baseline_excess_ci_low"],
-                "ci_high": None if suppressed else s["baseline_excess_ci_high"],
-            }
-        )
     return out
+
+
+def _period(rows: Sequence[MarketRegime]) -> dict[str, Any]:
+    dist = _distribution(rows)
+    fpy = flips_per_year([r.state for r in rows], [r.date for r in rows])
+    return {
+        "from": rows[0].date.isoformat() if rows else None,
+        "to": rows[-1].date.isoformat() if rows else None,
+        "tagged_days": len(rows),
+        "distribution": dist,
+        "flips_per_year": fpy,
+    }
+
+
+def max_gap_days(db: Session, index_code: str) -> int:
+    """Longest calendar gap between consecutive index-level observations (a missing session
+    shifts SMA200 and the 20-day slope window)."""
+    ds = list(load_closes(db, index_code).index)
+    return max(((b - a).days for a, b in zip(ds, ds[1:])), default=0)
 
 
 def validate(
@@ -243,40 +227,44 @@ def validate(
     since: date = date(2015, 1, 1),
     horizon: int = DEFAULT_HORIZON,
 ) -> dict[str, Any]:
-    """The #144 sign-off report over stored regimes (run ``compute`` first)."""
+    """The #144 sign-off report over stored regimes (run ``compute`` first).
+
+    Distribution and flip gates apply to the breadth-covered period only: before breadth
+    exists, ``bull`` means trend and slope alone, so those days are not comparable. The
+    regime-vs-outcome part follows Mirabel's pre-registered rule (``app.regime.report``).
+    """
     index = get_index(db, index_code)
-    rows = stored(db, index.id, version, start=since)
-    tagged = [r for r in rows if r.state is not None]
-    dist = _distribution(rows)
-    fpy = flips_per_year([r.state for r in tagged], [r.date for r in tagged])
-    with_breadth = sum(1 for r in tagged if r.breadth is not None)
+    rows = [r for r in stored(db, index.id, version, start=since) if r.state is not None]
+    with_b = [r for r in rows if r.breadth is not None]
+    without_b = [r for r in rows if r.breadth is None]
+    covered = _period(with_b)
+    dist = covered["distribution"]
+    fpy = covered["flips_per_year"]
     checks = {
-        "has_rows": bool(tagged),
-        "every_state_at_least_5pct": bool(tagged)
+        "has_breadth_rows": bool(with_b),
+        "every_state_at_least_5pct": bool(with_b)
         and all(v >= MIN_STATE_SHARE for v in dist.values()),
-        "no_state_above_60pct": bool(tagged) and all(v <= MAX_STATE_SHARE for v in dist.values()),
+        "no_state_above_60pct": bool(with_b) and all(v <= MAX_STATE_SHARE for v in dist.values()),
         "flips_per_year_below_12": fpy is not None and fpy < MAX_FLIPS_PER_YEAR,
     }
+    tagged = episodes([r.date for r in with_b], [r.state for r in with_b])
     return {
         "index_code": index.code,
         "regime_version": version,
         "params": asdict(REGIME_PARAMS[version]),
         "since": since.isoformat(),
-        "first_tagged": tagged[0].date.isoformat() if tagged else None,
-        "last_tagged": tagged[-1].date.isoformat() if tagged else None,
-        "tagged_days": len(tagged),
-        "breadth_coverage": (with_breadth / len(tagged)) if tagged else 0.0,
-        "distribution": dist,
-        "flips_per_year": fpy,
+        "with_breadth": covered,
+        "without_breadth": _period(without_b),
+        "series_max_gap_days": max_gap_days(db, index.code),
         "checks": checks,
         "passed": all(checks.values()),
         "horizon_bars": horizon,
-        "baseline_excess_by_regime": _excess_by_regime(
-            db, index, {r.date: r.state for r in tagged if r.state}, horizon
-        ),
+        "outcomes": regime_cells(tagged, _signal_excess(db, index, horizon)),
         "caveats": [
-            "breadth uses today's index members for all dates (survivorship bias)",
-            "days without breadth judge bull on trend and slope only",
-            "groups with n < 30 are suppressed",
+            "breadth uses today's index members for all dates (survivorship bias, early "
+            "breadth is inflated); it only confirms bull",
+            "days without breadth judge bull on trend and slope only and are reported apart",
+            "rows before SMA200 exists have no state and are left out",
+            "signals exist from 2021 only, so the outcome comparison covers that period",
         ],
     }
