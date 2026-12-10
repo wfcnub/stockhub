@@ -283,7 +283,7 @@ function FundamentalsFilterForm({
             {RANGE_FIELDS.map((field) => (
               <div key={field.key} className="min-w-0 space-y-1.5" role="group" aria-label={`${field.label} range`}>
                 <p className="text-xs text-muted-foreground">
-                  {field.label} <span className="text-muted-foreground/70">({field.unit})</span>
+                  {field.label} ({field.unit})
                 </p>
                 <div className="flex items-center gap-1.5">
                   <Label htmlFor={`fundamentals-${field.key}-min`} className="sr-only">
@@ -407,7 +407,7 @@ const COLUMNS: Column[] = [
     render: (row) => (
       <div className="min-w-0 [&_p]:max-w-[9rem]">
         <SymbolCell symbol={row.symbol} name={row.name} href={`/tickers/${row.symbol}`} />
-        {row.sector ? <p className="max-w-[11rem] truncate text-xs text-muted-foreground/80">{row.sector}</p> : null}
+        {row.sector ? <p className="max-w-[11rem] truncate text-xs text-muted-foreground">{row.sector}</p> : null}
       </div>
     ),
   },

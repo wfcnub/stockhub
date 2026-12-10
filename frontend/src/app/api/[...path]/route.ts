@@ -13,10 +13,11 @@ async function forward(request: Request, context: RouteContext): Promise<Respons
 export const GET = forward;
 export const HEAD = forward;
 
-// Writes stay blocked until the backend has an admin token. Explicit handlers give a `{ detail }` body
-// instead of Next's empty default 405.
-export const POST = methodNotAllowed;
+// Writes go through proxyRequest, which forwards only the allow-listed user-data routes (watchlists,
+// trade journal) and answers 405 for every other path. PUT and OPTIONS stay blocked; explicit handlers
+// give a `{ detail }` body instead of Next's empty default 405.
+export const POST = forward;
+export const PATCH = forward;
+export const DELETE = forward;
 export const PUT = methodNotAllowed;
-export const PATCH = methodNotAllowed;
-export const DELETE = methodNotAllowed;
 export const OPTIONS = methodNotAllowed;

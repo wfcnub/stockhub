@@ -1,6 +1,9 @@
 """Pluggable historical signal detector interface, registry, and built-in adapters (#131)."""
 
 from app.detectors import divergence as _divergence  # noqa: F401  (registers plugin)
+from app.detectors import (  # noqa: F401  (registers non-default v1.1.0, #187)
+    divergence_v11 as _divergence_v11,
+)
 from app.detectors import triangle as _triangle  # noqa: F401  (registers plugin)
 from app.detectors.base import (
     DEFAULT_HORIZON,
@@ -19,9 +22,11 @@ from app.detectors.loader import TickerBarsBatch, stream_ticker_bars
 from app.detectors.registry import (
     DetectorRegistry,
     detector_metadata,
+    detector_versions,
     get_detector,
     list_detectors,
     register_detector,
+    resolve_detector_spec,
 )
 from app.detectors.triangle import (
     TriangleDetectorPlugin,
@@ -47,8 +52,10 @@ __all__ = [
     "classify_volume_tier",
     "date_to_unix_seconds",
     "detector_metadata",
+    "detector_versions",
     "get_detector",
     "list_detectors",
     "register_detector",
+    "resolve_detector_spec",
     "stream_ticker_bars",
 ]

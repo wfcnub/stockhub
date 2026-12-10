@@ -1,0 +1,74 @@
+'use client';
+
+import { CircleHelp, FlaskConical, TrendingUp } from 'lucide-react';
+import type { EdgeStatus } from '@/types';
+import { EDGE_STATUS_COPY } from '@/lib/signalAudit';
+import { Badge } from '@/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+
+const STATUS_CLASSES: Record<EdgeStatus, string> = {
+  edge: 'border-positive/40 bg-positive/10 text-positive',
+  no_edge: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+  unproven: 'border-border bg-muted/40 text-muted-foreground',
+};
+
+const STATUS_ICONS: Record<EdgeStatus, typeof TrendingUp> = {
+  edge: TrendingUp,
+  no_edge: FlaskConical,
+  unproven: CircleHelp,
+};
+
+export interface EdgeStatusBadgeProps {
+  status?: EdgeStatus | null;
+  /** Set to false inside another interactive element (a button or tab) to avoid nested-interactive a11y errors. */
+  interactive?: boolean;
+  className?: string;
+}
+
+/**
+ * Edge-gate verdict badge (#186) for the screener edge column and chart signal layers.
+ * Renders nothing when the backend has not reported a status.
+ */
+export function EdgeStatusBadge({ status, interactive = true, className }: EdgeStatusBadgeProps) {
+  if (!status) {
+    return null;
+  }
+
+  const copy = EDGE_STATUS_COPY[status];
+  const Icon = STATUS_ICONS[status];
+  const badgeClasses = cn('gap-1 text-[10px] font-semibold', STATUS_CLASSES[status], className);
+  const badge = (
+    <Badge variant="outline" className={badgeClasses} data-edge-status={status}>
+      <Icon className="size-2.5 shrink-0" aria-hidden="true" />
+      {copy.label}
+    </Badge>
+  );
+
+  if (!interactive) {
+    return (
+      <span title={copy.description} className="inline-flex">
+        {badge}
+      </span>
+    );
+  }
+
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`${copy.label}. ${copy.description}`}
+          >
+            {badge}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-xs text-xs leading-relaxed">
+          {copy.description}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}

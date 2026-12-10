@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
+import { EdgeCell } from '@/components/screener/EdgeCell';
 import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/ResultsTable';
 import { ScreenerRowAuditPanel } from '@/components/screener/ScreenerRowAuditPanel';
 import {
@@ -26,7 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
 import { formatCompact, formatDecimal, formatPrice } from '@/lib/format';
-import { formatCompactEdgeCell, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
+import { resolveEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
   MAX_RIGHT_WINDOW,
@@ -206,42 +206,20 @@ export function DivergenceScreener({
       {
         id: 'edge',
         header: 'Edge (+20d)',
-        cell: ({ row }) => {
-          const stats = resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20);
-          const edge = formatCompactEdgeCell(stats);
-          const expanded = row.getIsExpanded();
-          return (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 gap-1.5 px-2 text-left font-normal"
-              aria-expanded={expanded}
-              aria-label={`Inspect historical edge for ${row.original.symbol}`}
-              onClick={row.getToggleExpandedHandler()}
-            >
-              {expanded ? (
-                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              ) : (
-                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              )}
-              <span className="flex flex-col leading-tight tabular-nums">
-                <span
-                  className={
-                    edge.verdict === 'negative'
-                      ? 'text-xs font-medium text-negative'
-                      : edge.verdict === 'positive'
-                        ? 'text-xs font-medium text-positive'
-                        : 'text-xs font-medium text-foreground'
-                  }
-                >
-                  {edge.primary}
-                </span>
-                <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
-              </span>
-            </Button>
-          );
-        },
+        cell: ({ row }) => (
+          <EdgeCell
+            symbol={row.original.symbol}
+            stats={resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20)}
+            edgeStatus={resolveEdgeStatus(
+              detectors,
+              'divergence',
+              row.original.strategy_type,
+              row.original.edge_status,
+            )}
+            expanded={row.getIsExpanded()}
+            onToggle={row.getToggleExpandedHandler()}
+          />
+        ),
       },
     ],
     [detectors, getTickerHref],
@@ -266,6 +244,7 @@ export function DivergenceScreener({
           detectorId="divergence"
           strategyLabel={strategyLabel}
           maturity={maturity}
+          edgeStatus={resolveEdgeStatus(detectors, 'divergence', item.strategy_type, item.edge_status)}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'divergence',

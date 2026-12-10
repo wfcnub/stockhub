@@ -8,7 +8,15 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts';
-import type { AuditStats, DetectorMaturity, SignalHistoryEvent, SignalOutcome, SignalOutcomeStatus } from '@/types';
+import type {
+  AuditStats,
+  DetectorMaturity,
+  EdgeStatus,
+  SignalHistoryEvent,
+  SignalOutcome,
+  SignalOutcomeStatus,
+} from '@/types';
+import { EDGE_STATUSES } from '@/types';
 import type { DetectorRegistryEntry, SignalAuditHorizon } from '@/lib/chartPageState';
 import type { ChartThemeColors } from '@/lib/chartTheme';
 
@@ -111,6 +119,84 @@ export function describeTrackRecordEdge(stats: AuditStats | null | undefined): T
 
   return { verdict: 'neutral', label: 'No measurable edge', detail };
 }
+
+// ============ Edge gate (#186) ============
+
+const VALID_EDGE_STATUSES = new Set<string>(EDGE_STATUSES);
+
+/** Narrows an untrusted API value to a known edge status (unknown values count as "not reported"). */
+export function toEdgeStatus(value: unknown): EdgeStatus | null {
+  return typeof value === 'string' && VALID_EDGE_STATUSES.has(value) ? (value as EdgeStatus) : null;
+}
+
+/**
+ * Resolves the edge-gate verdict for a screener row or chart layer.
+ * Most specific wins: the row's own bucket status, then the strategy's, then the detector version's.
+ * Returns null when the backend has not reported any status (pre-v1.4.0), which never hides a row.
+ */
+export function resolveEdgeStatus(
+  registry: readonly DetectorRegistryEntry[],
+  detectorId: string,
+  strategyId?: string | null,
+  rowStatus?: unknown,
+): EdgeStatus | null {
+  const fromRow = toEdgeStatus(rowStatus);
+  if (fromRow) return fromRow;
+  const detector = registry.find((item) => item.id === detectorId);
+  if (!detector) return null;
+  if (strategyId) {
+    const strategy = detector.strategies.find((item) => item.id === strategyId);
+    const fromStrategy = toEdgeStatus(strategy?.edge_status);
+    if (fromStrategy) return fromStrategy;
+  }
+  return toEdgeStatus(detector.edgeStatus);
+}
+
+/** Whether the edge gate hides a row by default: only a proven `no_edge` verdict does. */
+export function isEdgeGated(status: EdgeStatus | null): boolean {
+  return status === 'no_edge';
+}
+
+export interface EdgeGateResult<T> {
+  visible: T[];
+  /** Rows hidden because their status is `no_edge` and experimental signals are off. */
+  hiddenCount: number;
+}
+
+/** Hides `no_edge` rows unless the user opted into experimental signals. `edge`, `unproven` and unknown stay. */
+export function applyEdgeGate<T>(
+  items: readonly T[],
+  showExperimental: boolean,
+  getStatus: (item: T) => EdgeStatus | null,
+): EdgeGateResult<T> {
+  if (showExperimental) {
+    return { visible: [...items], hiddenCount: 0 };
+  }
+  const visible = items.filter((item) => !isEdgeGated(getStatus(item)));
+  return { visible, hiddenCount: items.length - visible.length };
+}
+
+export interface EdgeStatusCopy {
+  label: string;
+  description: string;
+}
+
+export const EDGE_STATUS_COPY: Record<EdgeStatus, EdgeStatusCopy> = {
+  edge: {
+    label: 'Edge',
+    description:
+      'Beat a random entry after costs: the 95% CI of the excess return is above zero at the default horizon.',
+  },
+  no_edge: {
+    label: 'No edge',
+    description:
+      'Experimental: did worse than a random entry after costs (95% CI of the excess return below zero). Hidden by default.',
+  },
+  unproven: {
+    label: 'Unproven',
+    description: 'Not enough evidence either way yet: the 95% CI crosses zero or the sample is too small.',
+  },
+};
 
 /**
  * Resolves a strategy's maturity from the hydrated detector registry (never hardcoded).

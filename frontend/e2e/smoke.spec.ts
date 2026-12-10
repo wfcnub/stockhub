@@ -94,7 +94,9 @@ test.describe('screener', () => {
     await page.getByLabel('P/BV minimum').fill('3');
     await page.getByLabel('P/BV maximum').fill('1');
     await page.getByRole('button', { name: 'Apply' }).click();
-    await expect(page.getByRole('alert')).toHaveText('P/BV: the minimum is above the maximum.');
+    await expect(page.getByRole('alert').filter({ hasText: 'P/BV' })).toHaveText(
+      'P/BV: the minimum is above the maximum.',
+    );
     expect(problems).toEqual([]);
   });
 
@@ -121,6 +123,28 @@ test.describe('screener', () => {
     await expect(page.getByText('Experimental').first()).toBeVisible();
     await page.getByRole('button', { name: /Inspect historical edge for BBCA/i }).click();
     await expect(page.getByTestId('screener-audit-row-BBCA')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('edge gate hides no_edge signals by default and the toggle persists in the URL (#186)', async ({
+    page,
+    problems,
+  }) => {
+    await page.goto('/screener');
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+
+    const toggle = page.getByRole('switch', { name: /Show experimental signals/i });
+    await expect(toggle).not.toBeChecked();
+    await expect(page.getByTestId('edge-gate')).toContainText(/with no measured edge hidden/);
+    await expect(page.locator('[data-edge-status="no_edge"]')).toHaveCount(0);
+    await expect(page.locator('[data-edge-status="unproven"]').first()).toBeVisible();
+
+    await toggle.click();
+    await expect(page).toHaveURL(/experimental=1/);
+    await expect(page.locator('[data-edge-status="no_edge"]').first()).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('switch', { name: /Show experimental signals/i })).toBeChecked();
     expect(problems).toEqual([]);
   });
 

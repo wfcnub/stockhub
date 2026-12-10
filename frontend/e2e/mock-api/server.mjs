@@ -165,8 +165,15 @@ const triangleEvents = [
   triangle('potential', null, 'medium', 61, last - 35, last - 1),
 ];
 
+// Edge gate (#186, contract v1.4.0): per-strategy verdicts mirroring the JCI backfill.
+const DIVERGENCE_EDGE_STATUS = {
+  BULLISH_CONFIRMED: 'unproven',
+  BULLISH_AGGRESSIVE: 'no_edge',
+  BULLISH_EMERGING: 'no_edge',
+};
 const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   ...divergenceEvents[i % 3],
+  edge_status: DIVERGENCE_EDGE_STATUS[divergenceEvents[i % 3].strategy_type],
   symbol: tk.symbol,
   name: tk.name,
   grade: i % 4 === 0 ? 'oversold' : 'neutral',
@@ -185,6 +192,7 @@ const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   symbol: tk.symbol,
   name: tk.name,
   avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
+  edge_status: 'unproven',
 }));
 
 const stats = {
@@ -212,6 +220,7 @@ const DETECTORS_FIXTURE = {
       version: '1.0.0',
       description: 'Detects bullish regular and hidden RSI(14) divergences stamped at the confirming bar.',
       maturity: 'stable',
+      edge_status: 'no_edge',
       directions: ['bullish'],
       sub_types: ['regular', 'hidden'],
       horizons: [5, 10, 20, 60],
@@ -246,10 +255,11 @@ const DETECTORS_FIXTURE = {
         },
       },
       strategies: [
-        { id: 'BULLISH_CONFIRMED', maturity: 'stable', track_record: null },
+        { id: 'BULLISH_CONFIRMED', maturity: 'stable', edge_status: 'unproven', track_record: null },
         {
           id: 'BULLISH_AGGRESSIVE',
           maturity: 'experimental',
+          edge_status: 'no_edge',
           track_record: {
             source: 'signal_bucket_stats',
             detector_version: '1.0.0',
@@ -280,6 +290,7 @@ const DETECTORS_FIXTURE = {
         {
           id: 'BULLISH_EMERGING',
           maturity: 'experimental',
+          edge_status: 'no_edge',
           track_record: {
             source: 'signal_bucket_stats',
             detector_version: '1.0.0',
@@ -315,6 +326,7 @@ const DETECTORS_FIXTURE = {
       version: '1.0.0',
       description: 'Converging trendlines and breakout markers.',
       maturity: 'stable',
+      edge_status: 'unproven',
       directions: ['bullish', 'bearish'],
       sub_types: ['ascending', 'descending', 'symmetrical'],
       horizons: [5, 10, 20, 60],
@@ -349,8 +361,8 @@ const DETECTORS_FIXTURE = {
         },
       },
       strategies: [
-        { id: 'BREAKOUT_BULLISH', maturity: 'stable', track_record: null },
-        { id: 'BREAKOUT_BEARISH', maturity: 'stable', track_record: null },
+        { id: 'BREAKOUT_BULLISH', maturity: 'stable', edge_status: 'unproven', track_record: null },
+        { id: 'BREAKOUT_BEARISH', maturity: 'stable', edge_status: 'unproven', track_record: null },
       ],
     },
   ],

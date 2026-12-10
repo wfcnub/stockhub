@@ -525,6 +525,8 @@ export interface ScreenerUrlState {
   lookbackDays: number;
   /** Optional minimum 20-day median daily traded value (close * volume). */
   minTradedValue: number | null;
+  /** Edge gate (#186): show `no_edge` signals. Off by default; shared by both tabs. */
+  showExperimental: boolean;
   divergence: DivergenceSettings;
   triangle: TriangleFilters;
 }
@@ -545,6 +547,7 @@ export function parseScreenerUrlState(get: (key: string) => string | null): Scre
       ? lookbackDaysValue
       : DEFAULT_LOOKBACK_DAYS,
     minTradedValue: parseMinTradedValue(get('min_traded_value')),
+    showExperimental: parseBooleanParam(get('experimental'), false),
     divergence: clampDivergenceWindows({
       pivotLeft: parseBoundedInteger(
         get('pivot_left'),
@@ -608,6 +611,7 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
   if (state.minTradedValue !== null && state.minTradedValue > 0) {
     params.set('min_traded_value', String(state.minTradedValue));
   }
+  if (state.showExperimental) params.set('experimental', '1');
 
   if (state.mode === 'divergence') {
     const { divergence } = state;
@@ -718,6 +722,11 @@ export function filterDivergenceResults(
 
     return true;
   });
+}
+
+/** The detector strategy id a triangle row belongs to (bearish breakouts vs everything else). */
+export function triangleStrategyId(item: Pick<TriangleScreenerItem, 'breakout_direction'>): string {
+  return item.breakout_direction === 'bearish' ? 'BREAKOUT_BEARISH' : 'BREAKOUT_BULLISH';
 }
 
 /** Client-side triangle filters; `effectiveState` null (neither potential nor breakout wanted) means no results. */

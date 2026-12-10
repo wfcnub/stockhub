@@ -48,7 +48,7 @@ const USES_SAME_ORIGIN_PROXY = API_BASE_URL.startsWith('/');
 /**
  * Whether write endpoints (sync start/stop, index create/update/delete) can be used from the UI.
  *
- * The /api proxy forwards GET and HEAD only until the backend has an admin token, so by default
+ * The /api proxy forwards GET and HEAD (plus watchlist and journal writes) until the backend has an admin token, so by default
  * writes are disabled when the client uses the same-origin proxy and enabled when it talks to the
  * backend directly (local dev). Override with NEXT_PUBLIC_ADMIN_ACTIONS=enabled|disabled.
  */
