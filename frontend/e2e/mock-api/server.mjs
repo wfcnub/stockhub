@@ -1586,6 +1586,20 @@ function handle(url) {
       checks,
     };
   }
+  if (p === '/fx/rates') {
+    // USD-based daily closes (#143); cross rates go through USD like the API.
+    const perUsd = { USD: 1, IDR: 16400, SGD: 1.34, HKD: 7.8, MYR: 4.7, JPY: 150 };
+    const base = (q.get('base') || 'USD').toUpperCase();
+    if (!(base in perUsd)) return [400, { detail: `Unsupported currency: ${base}` }];
+    const rates = {};
+    const dates = {};
+    for (const code of Object.keys(perUsd)) {
+      if (code === base) continue;
+      rates[code] = perUsd[code] / perUsd[base];
+      dates[code] = '2026-12-09';
+    }
+    return { base, date: null, as_of: '2026-12-09', source: 'yahoo', rates, dates };
+  }
   if (p === '/sync/progress') {
     if (url.searchParams.get('sync_id')) return [404, { detail: 'Sync job not found' }];
     return [200, { status: 'idle' }];

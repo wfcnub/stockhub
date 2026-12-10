@@ -7,6 +7,7 @@ import { ControlShell } from '@/components/layout/ControlShell';
 import { DivergenceScreener } from '@/components/screener/DivergenceScreener';
 import { EdgeGateToggle } from '@/components/screener/EdgeGateToggle';
 import { FundamentalsScreener } from '@/components/screener/FundamentalsScreener';
+import { AmountCurrencyProvider, AmountCurrencyToggle } from '@/components/screener/AmountCurrency';
 import { MarketFilterBar } from '@/components/screener/MarketFilterBar';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
@@ -437,136 +438,141 @@ function ScreenerContent() {
 
   return (
     <ControlShell activeSection="screener" title={SCREENER_TITLES[mode]} subtitle={SCREENER_SUBTITLES[mode]}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
-          {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
-          <TabsList aria-label="Screening mode">
-            <TabsTrigger value="divergence" aria-controls={undefined}>
-              Divergence
-            </TabsTrigger>
-            <TabsTrigger value="triangle" aria-controls={undefined}>
-              Triangle
-            </TabsTrigger>
-            <TabsTrigger value="fundamentals" aria-controls={undefined}>
-              Fundamentals
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        {mode !== 'fundamentals' ? (
-          <EdgeGateToggle
-            checked={showExperimental}
-            onCheckedChange={handleShowExperimentalChange}
-            hiddenCount={activeHiddenCount}
+      <AmountCurrencyProvider>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
+            {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
+            <TabsList aria-label="Screening mode">
+              <TabsTrigger value="divergence" aria-controls={undefined}>
+                Divergence
+              </TabsTrigger>
+              <TabsTrigger value="triangle" aria-controls={undefined}>
+                Triangle
+              </TabsTrigger>
+              <TabsTrigger value="fundamentals" aria-controls={undefined}>
+                Fundamentals
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {mode !== 'fundamentals' ? (
+            <EdgeGateToggle
+              checked={showExperimental}
+              onCheckedChange={handleShowExperimentalChange}
+              hiddenCount={activeHiddenCount}
+              isLoading={isLoading}
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <MarketFilterBar value={market} onChange={handleMarketChange} />
+          <AmountCurrencyToggle />
+        </div>
+
+        {mode === 'fundamentals' ? (
+          <FundamentalsScreener detectors={detectors} />
+        ) : mode === 'divergence' ? (
+          <DivergenceScreener
+            detectors={detectors}
+            counts={divergenceCounts}
+            rows={paginatedDivergenceResults}
             isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            error={error}
+            strategyFilter={strategyFilter}
+            onStrategyFilterChange={setStrategyFilter}
+            signalFilter={signalFilter}
+            onSignalFilterChange={setSignalFilter}
+            gradeFilter={gradeFilter}
+            onGradeFilterChange={setGradeFilter}
+            lookbackDays={lookbackDays}
+            onLookbackDaysChange={handleLookbackDaysChange}
+            minTradedValue={minTradedValue}
+            onMinTradedValueChange={handleMinTradedValueChange}
+            liquidity={liquidity}
+            itemsPerPage={itemsPerPage}
+            onItemsPerPageChange={handleItemsPerPageChange}
+            includeInvalidated={includeInvalidated}
+            onIncludeInvalidatedChange={(checked) => {
+              setDivergenceSettings((current) => ({ ...current, includeInvalidated: checked }));
+              setPage(0);
+            }}
+            pivotLeftWindow={pivotLeftWindow}
+            onPivotLeftWindowChange={(value) => handleDivergenceWindowChange('pivotLeft', value)}
+            confirmedRightMin={confirmedRightMin}
+            onConfirmedRightMinChange={(value) => handleDivergenceWindowChange('confirmedMin', value)}
+            confirmedRightMax={confirmedRightMax}
+            onConfirmedRightMaxChange={(value) => handleDivergenceWindowChange('confirmedMax', value)}
+            aggressiveRightMin={aggressiveRightMin}
+            onAggressiveRightMinChange={(value) => handleDivergenceWindowChange('aggressiveMin', value)}
+            aggressiveRightMax={aggressiveRightMax}
+            onAggressiveRightMaxChange={(value) => handleDivergenceWindowChange('aggressiveMax', value)}
+            onReset={handleResetDivergenceDefaults}
+            onApply={handleApply}
+            getTickerHref={buildDivergenceTickerHref}
           />
-        ) : null}
-      </div>
-      <MarketFilterBar value={market} onChange={handleMarketChange} />
+        ) : (
+          <TriangleScreener
+            detectors={detectors}
+            counts={triangleCounts}
+            rows={paginatedTriangleResults}
+            isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            error={error}
+            typeFilter={triangleTypeFilter}
+            onTypeFilterChange={setTriangleTypeFilter}
+            stateFilter={triangleStateFilter}
+            onStateFilterChange={setTriangleStateFilter}
+            directionFilter={triangleDirectionFilter}
+            onDirectionFilterChange={setTriangleDirectionFilter}
+            minConfidence={triangleMinConfidence}
+            onMinConfidenceChange={setTriangleMinConfidence}
+            lookbackDays={lookbackDays}
+            onLookbackDaysChange={handleLookbackDaysChange}
+            minTradedValue={minTradedValue}
+            onMinTradedValueChange={handleMinTradedValueChange}
+            liquidity={liquidity}
+            itemsPerPage={itemsPerPage}
+            onItemsPerPageChange={handleItemsPerPageChange}
+            includePotential={triangleIncludePotential}
+            onIncludePotentialChange={(checked) => {
+              setTriangleIncludePotential(checked);
+              setPage(0);
+            }}
+            includeBreakouts={triangleIncludeBreakouts}
+            onIncludeBreakoutsChange={(checked) => {
+              setTriangleIncludeBreakouts(checked);
+              setPage(0);
+            }}
+            breakoutRelaxed={triangleBreakoutRelaxed}
+            onBreakoutRelaxedChange={(checked) => {
+              setTriangleBreakoutRelaxed(checked);
+              setPage(0);
+            }}
+            lookbackBars={triangleLookbackBars}
+            onLookbackBarsChange={setTriangleLookbackBars}
+            pivotLeftWindow={trianglePivotLeftWindow}
+            onPivotLeftWindowChange={setTrianglePivotLeftWindow}
+            pivotRightWindow={trianglePivotRightWindow}
+            onPivotRightWindowChange={setTrianglePivotRightWindow}
+            indexCode={triangleIndexCode}
+            onIndexCodeChange={setTriangleIndexCode}
+            onReset={handleResetTriangleDefaults}
+            onApply={handleApply}
+            getTickerHref={buildTriangleTickerHref}
+          />
+        )}
 
-      {mode === 'fundamentals' ? (
-        <FundamentalsScreener detectors={detectors} />
-      ) : mode === 'divergence' ? (
-        <DivergenceScreener
-          detectors={detectors}
-          counts={divergenceCounts}
-          rows={paginatedDivergenceResults}
-          isLoading={isLoading}
-          isRefreshing={isRefreshing}
-          error={error}
-          strategyFilter={strategyFilter}
-          onStrategyFilterChange={setStrategyFilter}
-          signalFilter={signalFilter}
-          onSignalFilterChange={setSignalFilter}
-          gradeFilter={gradeFilter}
-          onGradeFilterChange={setGradeFilter}
-          lookbackDays={lookbackDays}
-          onLookbackDaysChange={handleLookbackDaysChange}
-          minTradedValue={minTradedValue}
-          onMinTradedValueChange={handleMinTradedValueChange}
-          liquidity={liquidity}
-          itemsPerPage={itemsPerPage}
-          onItemsPerPageChange={handleItemsPerPageChange}
-          includeInvalidated={includeInvalidated}
-          onIncludeInvalidatedChange={(checked) => {
-            setDivergenceSettings((current) => ({ ...current, includeInvalidated: checked }));
-            setPage(0);
-          }}
-          pivotLeftWindow={pivotLeftWindow}
-          onPivotLeftWindowChange={(value) => handleDivergenceWindowChange('pivotLeft', value)}
-          confirmedRightMin={confirmedRightMin}
-          onConfirmedRightMinChange={(value) => handleDivergenceWindowChange('confirmedMin', value)}
-          confirmedRightMax={confirmedRightMax}
-          onConfirmedRightMaxChange={(value) => handleDivergenceWindowChange('confirmedMax', value)}
-          aggressiveRightMin={aggressiveRightMin}
-          onAggressiveRightMinChange={(value) => handleDivergenceWindowChange('aggressiveMin', value)}
-          aggressiveRightMax={aggressiveRightMax}
-          onAggressiveRightMaxChange={(value) => handleDivergenceWindowChange('aggressiveMax', value)}
-          onReset={handleResetDivergenceDefaults}
-          onApply={handleApply}
-          getTickerHref={buildDivergenceTickerHref}
-        />
-      ) : (
-        <TriangleScreener
-          detectors={detectors}
-          counts={triangleCounts}
-          rows={paginatedTriangleResults}
-          isLoading={isLoading}
-          isRefreshing={isRefreshing}
-          error={error}
-          typeFilter={triangleTypeFilter}
-          onTypeFilterChange={setTriangleTypeFilter}
-          stateFilter={triangleStateFilter}
-          onStateFilterChange={setTriangleStateFilter}
-          directionFilter={triangleDirectionFilter}
-          onDirectionFilterChange={setTriangleDirectionFilter}
-          minConfidence={triangleMinConfidence}
-          onMinConfidenceChange={setTriangleMinConfidence}
-          lookbackDays={lookbackDays}
-          onLookbackDaysChange={handleLookbackDaysChange}
-          minTradedValue={minTradedValue}
-          onMinTradedValueChange={handleMinTradedValueChange}
-          liquidity={liquidity}
-          itemsPerPage={itemsPerPage}
-          onItemsPerPageChange={handleItemsPerPageChange}
-          includePotential={triangleIncludePotential}
-          onIncludePotentialChange={(checked) => {
-            setTriangleIncludePotential(checked);
-            setPage(0);
-          }}
-          includeBreakouts={triangleIncludeBreakouts}
-          onIncludeBreakoutsChange={(checked) => {
-            setTriangleIncludeBreakouts(checked);
-            setPage(0);
-          }}
-          breakoutRelaxed={triangleBreakoutRelaxed}
-          onBreakoutRelaxedChange={(checked) => {
-            setTriangleBreakoutRelaxed(checked);
-            setPage(0);
-          }}
-          lookbackBars={triangleLookbackBars}
-          onLookbackBarsChange={setTriangleLookbackBars}
-          pivotLeftWindow={trianglePivotLeftWindow}
-          onPivotLeftWindowChange={setTrianglePivotLeftWindow}
-          pivotRightWindow={trianglePivotRightWindow}
-          onPivotRightWindowChange={setTrianglePivotRightWindow}
-          indexCode={triangleIndexCode}
-          onIndexCodeChange={setTriangleIndexCode}
-          onReset={handleResetTriangleDefaults}
-          onApply={handleApply}
-          getTickerHref={buildTriangleTickerHref}
-        />
-      )}
-
-      {mode === 'fundamentals' ? null : (
-        <ScreenerPagination
-          activeFilteredCount={activeFilteredCount}
-          visibleStart={visibleStart}
-          visibleEnd={visibleEnd}
-          page={page}
-          totalPages={totalPages}
-          onPageChange={setPage}
-        />
-      )}
+        {mode === 'fundamentals' ? null : (
+          <ScreenerPagination
+            activeFilteredCount={activeFilteredCount}
+            visibleStart={visibleStart}
+            visibleEnd={visibleEnd}
+            page={page}
+            totalPages={totalPages}
+            onPageChange={setPage}
+          />
+        )}
+      </AmountCurrencyProvider>
     </ControlShell>
   );
 }
