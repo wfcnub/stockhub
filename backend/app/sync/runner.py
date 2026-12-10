@@ -209,6 +209,7 @@ def _sync_one(
     start_date: Optional[str],
     full_recompute: bool,
     prefetcher: Optional[BatchPrefetcher] = None,
+    sync_id: Optional[str] = None,
 ) -> tuple[str, Optional[str]]:
     """Sync one ticker in its own session. Returns (symbol, error or None)."""
     with session_factory() as db:
@@ -220,6 +221,7 @@ def _sync_one(
             service = service_factory(db)
             if prefetcher is not None:
                 service.fetch_bars = prefetcher.fetch_bars
+            service.sync_id = sync_id  # stamped on price_revisions rows (#193)
             service.sync_ticker(ticker, start_date, full_recompute=full_recompute)
             return symbol, None
         except Exception as exc:  # recorded in sync_status by sync_ticker
@@ -376,6 +378,7 @@ def run_job(
                     start_date,
                     full_recompute,
                     prefetcher,
+                    sync_id,
                 )
                 for t in tickers
             ]

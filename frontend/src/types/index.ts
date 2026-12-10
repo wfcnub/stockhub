@@ -132,6 +132,10 @@ export interface DivergenceConfigParams {
   aggressive_right_max?: number;
   include_invalidated?: boolean;
   min_traded_value?: number;
+  /** Screener only (#148): exchange code, e.g. IDX or NASDAQ. */
+  exchange?: string;
+  /** Screener only (#148): equity, etf, index, fx, crypto, rate or commodity. */
+  asset_class?: string;
   limit?: number;
 }
 
@@ -160,6 +164,10 @@ export interface TriangleConfigParams {
   min_confidence?: number;
   index_code?: string;
   min_traded_value?: number;
+  /** Screener only (#148). */
+  exchange?: string;
+  /** Screener only (#148). */
+  asset_class?: string;
   limit?: number;
 }
 
@@ -306,7 +314,8 @@ export type FundamentalsSort = NonNullable<FundamentalsScreenerParams['sort']>;
 // schema; then switch these to `Schemas['...']` like the rest of this file.
 
 export type DataHealthStatus = 'ok' | 'warn' | 'fail';
-export type DataHealthCheckId = 'stale_bars' | 'missing_sessions' | 'zero_null_ohlc' | 'history_rewrites';
+export type DataHealthCheckId =
+  'stale_bars' | 'missing_sessions' | 'zero_null_ohlc' | 'history_rewrites' | 'sync_missed';
 
 export interface DataHealthCheck {
   /** One of the known checks; a newer backend may add others, which the UI shows by id. */
@@ -314,7 +323,7 @@ export interface DataHealthCheck {
   status: DataHealthStatus;
   count: number;
   threshold: { warn: number; fail: number };
-  /** At most 10 symbols. */
+  /** At most 10 symbols; index codes for `sync_missed`. */
   sample_tickers: string[];
   detail?: string | null;
 }

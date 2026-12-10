@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/components/providers/QueryProvider';
@@ -180,6 +180,117 @@ describe('screener URL defaults', () => {
     );
     expect(api.getDivergenceScreener).not.toHaveBeenCalled();
     expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it('sends the market filters (#148) to the screener, keeps them in the URL and across tabs', async () => {
+    renderScreener('?exchange=nasdaq&asset_class=equity');
+    await waitFor(() =>
+      expect(api.getDivergenceScreener).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ exchange: 'NASDAQ', asset_class: 'equity' }),
+        expect.anything(),
+      ),
+    );
+    await waitFor(() => expect(lastReplacedUrl()).toBe('/screener?exchange=NASDAQ&asset_class=equity'));
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Triangle' }));
+    await waitFor(() =>
+      expect(api.getTriangleScreener).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ exchange: 'NASDAQ', asset_class: 'equity' }),
+        expect.anything(),
+      ),
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Fundamentals' }));
+    await waitFor(() =>
+      expect(lastReplacedUrl()).toBe('/screener?mode=fundamentals&exchange=NASDAQ&asset_class=equity'),
+    );
+  });
+
+  it('drops an unknown market from a shared link and clears a known one with "Any market"', async () => {
+    renderScreener('?exchange=SGX&asset_class=bond');
+    await waitFor(() =>
+      expect(api.getDivergenceScreener).toHaveBeenCalledWith(
+        7,
+        expect.not.objectContaining({ asset_class: expect.anything() }),
+        expect.anything(),
+      ),
+    );
+    expect(screen.getByRole('combobox', { name: 'Exchange' })).toHaveTextContent('SGX (Singapore)');
+    expect(screen.getByRole('combobox', { name: 'Asset class' })).toHaveTextContent('All asset classes');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Any market' }));
+    await waitFor(() => expect(lastReplacedUrl()).toBe('/screener'));
+    expect(api.getDivergenceScreener).toHaveBeenLastCalledWith(
+      7,
+      expect.not.objectContaining({ exchange: expect.anything() }),
+      expect.anything(),
+    );
+    expect(screen.queryByRole('button', { name: 'Any market' })).not.toBeInTheDocument();
+  });
+
+  it('links a non-IDX row by EXCHANGE:SYMBOL and shows its prices and value in its own currency', async () => {
+    api.getDivergenceScreener.mockResolvedValue({
+      lookback_days: 7,
+      count: 1,
+      results: [
+        {
+          symbol: 'AAPL',
+          name: 'Apple Inc.',
+          exchange: 'NASDAQ',
+          currency: 'USD',
+          asset_class: 'equity',
+          type: 'regular',
+          strategy_type: 'BULLISH_CONFIRMED',
+          grade: 'neutral',
+          line_style: 'dashed',
+          color_hex: '#f472b6',
+          p1: { timestamp: 1700000000, low: 182.4, rsi_14: 28 },
+          p2: { timestamp: 1700500000, low: 179.85, rsi_14: 34 },
+          signal_timestamp: 1700600000,
+          confirmation_timestamp: 1700600000,
+          invalidation_level: null,
+          is_invalidated: false,
+          action: 'Confirmed divergence setup',
+          avg_traded_value_20d: 12_400_000_000,
+        },
+      ],
+    });
+
+    renderScreener('?exchange=NASDAQ');
+    const link = await screen.findByRole('link', { name: 'AAPL' });
+    expect(link).toHaveAttribute('href', '/tickers/NASDAQ%3AAAPL?mode=divergence');
+    const row = within(link.closest('tr') as HTMLElement);
+    expect(row.getByText('NASDAQ')).toBeInTheDocument();
+    expect(row.getByText('182,40 / 28,00')).toBeInTheDocument();
+    expect(row.getByText('US$ 12,40 B')).toBeInTheDocument();
+  });
+
+  it('labels min traded value in the selected exchange currency, else IDR per listing (#148)', async () => {
+    const { unmount } = renderScreener();
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/applied in each listing's own currency/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '500M' })).toBeInTheDocument();
+    unmount();
+
+    renderScreener('?exchange=NASDAQ');
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(/20-day median daily traded value in USD/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '500M' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: '10M' }));
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(3));
+    expect(api.getDivergenceScreener.mock.calls[2][1]).toMatchObject({
+      exchange: 'NASDAQ',
+      min_traded_value: 10_000_000,
+    });
+
+    // Back to any market: the USD threshold is not reused as rupiah.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Any market' }));
+    await waitFor(() => expect(api.getDivergenceScreener).toHaveBeenCalledTimes(4));
+    expect(api.getDivergenceScreener.mock.calls[3][1].min_traded_value).toBeUndefined();
+    expect(screen.getByLabelText('Min traded value (20d)')).toHaveValue('');
   });
 
   it('does not write tri_right=0 (or any default) when switching to triangle mode', async () => {

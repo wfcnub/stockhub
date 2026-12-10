@@ -1,6 +1,6 @@
 import ipaddress
 import json
-from datetime import time
+from datetime import date, time
 from typing import Annotated, Any
 
 from pydantic import Field, field_validator
@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # Re-fetch this many calendar days before the last stored bar, so late revisions by the
     # data source are picked up by the upsert.
     SYNC_REFETCH_DAYS: int = 7
+    # Macro and cross-asset series (#143): first-sync start and revision window.
+    MACRO_DEFAULT_START_DATE: str = "2015-01-01"
+    MACRO_REFETCH_DAYS: int = Field(default=10, ge=0)
     # Today's daily bar is only stored after this local time in Asia/Jakarta (WIB, UTC+7).
     # The IDX closing auction and post-trading end before this; the margin covers feed delay.
     SYNC_BAR_FINAL_AFTER: str = "17:00"
@@ -87,6 +90,18 @@ class Settings(BaseSettings):
     MARKET_BAR_FINAL_AFTER: Annotated[dict[str, str], NoDecode] = dict(
         DEFAULT_MARKET_BAR_FINAL_AFTER
     )
+    # Data-health monitor (#193). Checks look back this many calendar days.
+    DATA_HEALTH_LOOKBACK_DAYS: int = Field(30, ge=7, le=365)
+    # A stored close the source later changed by more than this percent is a history rewrite.
+    DATA_HEALTH_REWRITE_PCT: float = Field(1.0, ge=0)
+    # price_revisions rows older than this are pruned by `python -m app.health check`.
+    DATA_HEALTH_RETENTION_DAYS: int = Field(180, ge=1)
+    # sync_missed: a trading day counts as missed this long after its bar cutoff.
+    DATA_HEALTH_SYNC_GRACE_MINUTES: int = Field(60, ge=0)
+    # Exchange holidays known in advance, JSON {"MARKET": ["YYYY-MM-DD", ...]} (market codes as
+    # in MARKET_BAR_FINAL_AFTER, e.g. "IDX", "US_EQ"). Only sync_missed needs them: the other
+    # checks derive the trading calendar from the bars themselves.
+    MARKET_HOLIDAYS: Annotated[dict[str, list[date]], NoDecode] = {}
     # A job still `pending` this long after creation, with no worker holding its lock,
     # is treated as abandoned.
     SYNC_PENDING_GRACE_SECONDS: int = 300
@@ -211,6 +226,16 @@ class Settings(BaseSettings):
                 raise ValueError(f"MARKET_BAR_FINAL_AFTER[{market}]: {raw!r} is not HH:MM") from exc
             out[market.strip().upper()] = raw
         return out
+
+    @field_validator("MARKET_HOLIDAYS", mode="before")
+    @classmethod
+    def _parse_holidays(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            text = value.strip()
+            value = json.loads(text) if text else {}
+        if isinstance(value, dict):
+            return {str(k).strip().upper(): v for k, v in value.items()}
+        return value
 
     @field_validator("DATABASE_URL")
     @classmethod

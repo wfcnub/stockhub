@@ -40,6 +40,36 @@ test.describe('market filters (#148)', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the screener market bar narrows every tab and non-IDX rows link by EXCHANGE:SYMBOL', async ({
+    page,
+    problems,
+  }) => {
+    await page.goto('/screener');
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+
+    await page.getByRole('combobox', { name: 'Exchange' }).click();
+    await page.getByRole('option', { name: 'NASDAQ', exact: true }).click();
+    await expect(page).toHaveURL(/exchange=NASDAQ/);
+    // One exchange: the min traded value is typed in its currency, with presets for it.
+    await expect(page.getByText('20-day median daily traded value in USD', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: '10M' })).toBeVisible();
+    const aapl = page.getByRole('link', { name: 'AAPL' });
+    await expect(aapl).toBeVisible();
+    await expect(aapl).toHaveAttribute('href', '/tickers/NASDAQ%3AAAPL?mode=divergence');
+    await expect(page.getByText('US$ 12,40 B')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'BBCA' })).toHaveCount(0);
+
+    await page.getByRole('tab', { name: 'Fundamentals' }).click();
+    await expect(page).toHaveURL(/mode=fundamentals&exchange=NASDAQ/);
+    await expect(page.getByTestId('fundamentals-row')).toHaveCount(1);
+    await expect(page.getByText('US$ 3,40 T')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Any market' }).click();
+    await expect(page).toHaveURL(/\/screener\?mode=fundamentals$/);
+    await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
   test('an unknown exchange in the URL is ignored', async ({ page }) => {
     await page.goto('/tickers?exchange=LSE');
     await expect(page.getByRole('link', { name: 'BBCA' })).toBeVisible();
@@ -119,8 +149,11 @@ test.describe('data health (#193)', () => {
     await page.goto('/');
     const card = page.getByRole('region', { name: 'Data health' });
     const checks = card.getByRole('list', { name: 'Data checks' });
-    await expect(checks.getByTestId('data-health-check')).toHaveCount(4);
+    await expect(checks.getByTestId('data-health-check')).toHaveCount(5);
     await expect(checks.getByTestId('data-health-check').first()).toContainText('Stale prices');
+    // sync_missed samples are index codes: shown as text, never as a /tickers link.
+    await expect(checks.getByTestId('data-health-check').nth(1)).toContainText('Missed syncs');
+    await expect(checks.getByRole('link', { name: 'LQ45' })).toHaveCount(0);
     await expect(card.locator('[data-health-status="warn"]').first()).toHaveText('Warning');
     await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveAttribute('href', '/tickers/GOTO');
 

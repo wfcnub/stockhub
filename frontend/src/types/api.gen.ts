@@ -92,6 +92,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fx/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fx Rates
+         * @description Cross rates between USD, IDR, SGD, HKD, MYR and JPY from the daily Yahoo FX closes.
+         */
+        get: operations["get_fx_rates_api_v1_fx_rates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Data Health
+         * @description Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites
+         *     and missed syncs. The overall status is the worst check status.
+         */
+        get: operations["data_health_api_v1_health_data_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/indexes": {
         parameters: {
             query?: never;
@@ -293,6 +334,46 @@ export interface paths {
          * @description Edit, close (set exit_date and exit_price) or reopen (clear both) a trade.
          */
         patch: operations["update_trade_api_v1_journal_trades__trade_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/macro/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Macro Series
+         * @description Tracked macro series with their newest observation. Empty until the first macro sync.
+         */
+        get: operations["list_macro_series_api_v1_macro_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/macro/series/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Macro Series
+         * @description Observations of one series, oldest first. Codes are case-insensitive.
+         */
+        get: operations["get_macro_series_api_v1_macro_series__code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/prices/{symbol}": {
@@ -1098,6 +1179,65 @@ export interface components {
             /** Sub Type */
             sub_type: string;
         };
+        /** DataHealthCheck */
+        DataHealthCheck: {
+            /**
+             * Count
+             * @description Affected tickers; for sync_missed the most trading days missed by one index
+             */
+            count: number;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Id
+             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | sync_missed; clients should show unknown ids as they are
+             */
+            id: string;
+            /**
+             * Sample Tickers
+             * @description At most 10 symbols (index codes for sync_missed)
+             */
+            sample_tickers: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+            threshold: components["schemas"]["DataHealthThreshold"];
+        };
+        /** DataHealthResponse */
+        DataHealthResponse: {
+            /** Checks */
+            checks: components["schemas"]["DataHealthCheck"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Index
+             * @description The index checked; null for all active indexes
+             */
+            index: string | null;
+            /**
+             * Last Run At
+             * @description The latest finished sync job
+             */
+            last_run_at: string | null;
+            /**
+             * Status
+             * @description The worst check status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+        };
+        /** DataHealthThreshold */
+        DataHealthThreshold: {
+            /** Fail */
+            fail: number;
+            /** Warn */
+            warn: number;
+        };
         /**
          * DetectorRegistryItemResponse
          * @description Public metadata for one registered detector plugin.
@@ -1246,6 +1386,11 @@ export interface components {
         DivergenceScreenerEvent: {
             /** Action */
             action: string;
+            /**
+             * Asset Class
+             * @default equity
+             */
+            asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d?: number | null;
             /** Color Hex */
@@ -1255,11 +1400,23 @@ export interface components {
             /** Confirmation Timestamp */
             confirmation_timestamp: number;
             /**
+             * Currency
+             * @description Quote currency of the prices
+             * @default IDR
+             */
+            currency: string;
+            /**
              * Edge Status
              * @default unproven
              * @enum {string}
              */
             edge_status: "edge" | "no_edge" | "unproven";
+            /**
+             * Exchange
+             * @description Listing exchange code
+             * @default IDX
+             */
+            exchange: string;
             /**
              * Grade
              * @enum {string}
@@ -1361,8 +1518,19 @@ export interface components {
              * @description observation_date of the latest key_metrics row
              */
             as_of: string | null;
+            /**
+             * Asset Class
+             * @default equity
+             */
+            asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d: number | null;
+            /**
+             * Currency
+             * @description Quote currency of prices and market_cap
+             * @default IDR
+             */
+            currency: string;
             /**
              * Dividend Yield
              * @description percent
@@ -1370,6 +1538,12 @@ export interface components {
             dividend_yield: number | null;
             /** Eps */
             eps: number | null;
+            /**
+             * Exchange
+             * @description Listing exchange code
+             * @default IDX
+             */
+            exchange: string;
             /** Index Code */
             index_code: string;
             /** Last Close */
@@ -1417,6 +1591,44 @@ export interface components {
             stale_after_days: number;
             /** Total */
             total: number;
+        };
+        /** FxRatesResponse */
+        FxRatesResponse: {
+            /**
+             * As Of
+             * @description Oldest observation date used for any rate (YYYY-MM-DD)
+             */
+            as_of?: string | null;
+            /**
+             * Base
+             * @description Base currency (ISO 4217)
+             */
+            base: string;
+            /**
+             * Date
+             * @description Requested date (YYYY-MM-DD); null means the latest stored rates
+             */
+            date?: string | null;
+            /**
+             * Dates
+             * @description Observation date behind each rate (the older of its two USD legs)
+             */
+            dates: {
+                [key: string]: string;
+            };
+            /**
+             * Rates
+             * @description Units of each quote currency for 1 unit of the base currency
+             */
+            rates: {
+                [key: string]: number;
+            };
+            /**
+             * Source
+             * @default yahoo
+             * @constant
+             */
+            source: "yahoo";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1926,6 +2138,73 @@ export interface components {
             signal: number | null;
             /** Value */
             value: number;
+        };
+        /** MacroObservationItem */
+        MacroObservationItem: {
+            /** Date */
+            date: string;
+            /** Value */
+            value: number;
+        };
+        /** MacroSeriesListResponse */
+        MacroSeriesListResponse: {
+            /** Data */
+            data: components["schemas"]["MacroSeriesSummary"][];
+            /** Total */
+            total: number;
+        };
+        /** MacroSeriesObservationsResponse */
+        MacroSeriesObservationsResponse: {
+            /** Count */
+            count: number;
+            /** Data */
+            data: components["schemas"]["MacroObservationItem"][];
+            series: components["schemas"]["MacroSeriesSummary"];
+        };
+        /** MacroSeriesSummary */
+        MacroSeriesSummary: {
+            /**
+             * Code
+             * @description Series code, e.g. USDIDR
+             */
+            code: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "daily" | "monthly";
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Last Error
+             * @description Error of the last failed run, if any
+             */
+            last_error?: string | null;
+            /** Last Synced At */
+            last_synced_at?: string | null;
+            /**
+             * Latest Date
+             * @description Newest stored observation (YYYY-MM-DD)
+             */
+            latest_date?: string | null;
+            /** Latest Value */
+            latest_value?: number | null;
+            /** Name */
+            name: string;
+            /** Observation Count */
+            observation_count: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "yahoo" | "fred";
+            /**
+             * Source Symbol
+             * @description Symbol or series id at the source, e.g. IDR=X, DGS10
+             */
+            source_symbol: string;
+            /** Unit */
+            unit: string;
         };
         /**
          * MigrateMacdResponse
@@ -2561,6 +2840,11 @@ export interface components {
             action: string;
             /** Apex Timestamp */
             apex_timestamp: number;
+            /**
+             * Asset Class
+             * @default equity
+             */
+            asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d?: number | null;
             /** Breakout Close Count */
@@ -2577,11 +2861,23 @@ export interface components {
             /** Confidence Score */
             confidence_score: number;
             /**
+             * Currency
+             * @description Quote currency of the prices
+             * @default IDR
+             */
+            currency: string;
+            /**
              * Edge Status
              * @default unproven
              * @enum {string}
              */
             edge_status: "edge" | "no_edge" | "unproven";
+            /**
+             * Exchange
+             * @description Listing exchange code
+             * @default IDX
+             */
+            exchange: string;
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
             /** Invalidation Level */
@@ -3021,6 +3317,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetectorsListResponse"];
+                };
+            };
+        };
+    };
+    get_fx_rates_api_v1_fx_rates_get: {
+        parameters: {
+            query?: {
+                /** @description Base currency, e.g. IDR */
+                base?: string;
+                /** @description Comma-separated quote currencies (default: every supported one) */
+                quotes?: string | null;
+                /** @description Rates as of this date (YYYY-MM-DD); default latest */
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FxRatesResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    data_health_api_v1_health_data_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI. Default: all active indexes */
+                index?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataHealthResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3570,6 +3961,71 @@ export interface operations {
             };
         };
     };
+    list_macro_series_api_v1_macro_series_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacroSeriesListResponse"];
+                };
+            };
+        };
+    };
+    get_macro_series_api_v1_macro_series__code__get: {
+        parameters: {
+            query?: {
+                /** @description First date (YYYY-MM-DD), inclusive */
+                start_date?: string | null;
+                /** @description Last date (YYYY-MM-DD), inclusive */
+                end_date?: string | null;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacroSeriesObservationsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_price_history_api_v1_prices__symbol__get: {
         parameters: {
             query?: {
@@ -3725,6 +4181,10 @@ export interface operations {
                 aggressive_right_max?: number;
                 /** @description Minimum 20-day median daily traded value (close * volume) */
                 min_traded_value?: number | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
             };
             header?: never;
             path?: never;
@@ -3794,6 +4254,10 @@ export interface operations {
                 has_active_signal?: boolean | null;
                 /** @description Count only this detector's signals for has_active_signal and active_signals */
                 signal_detector?: string | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
                 /** @description Drop rows whose metrics are stale */
                 exclude_stale?: boolean;
                 /** @description Sort field; nulls always last */
@@ -3851,6 +4315,10 @@ export interface operations {
             query?: {
                 /** @description Index code, e.g. JCI */
                 index_code?: string | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
             };
             header?: never;
             path?: never;
@@ -3865,6 +4333,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FundamentalsCoverageResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Not Found */
@@ -3914,6 +4391,10 @@ export interface operations {
                 breakout_relaxed?: boolean;
                 /** @description Minimum 20-day median daily traded value (close * volume) */
                 min_traded_value?: number | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
             };
             header?: never;
             path?: never;

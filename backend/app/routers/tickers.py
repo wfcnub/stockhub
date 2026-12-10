@@ -6,8 +6,8 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.markets import ASSET_CLASSES, EXCHANGES
 from app.models import DailyPrice, Index, KeyMetric, TechnicalIndicator, Ticker, in_index
+from app.routers.market_filters import MarketFilter
 from app.schemas.common import (
     DIGITS_ONLY,
     INT32_MAX,
@@ -28,21 +28,6 @@ def _market_fields(t: Ticker) -> dict[str, Any]:
         "timezone": t.timezone,
         "canonical_id": t.canonical_id,
     }
-
-
-def _csv_codes(raw: str | None, known: Any, name: str, *, upper: bool) -> list[str]:
-    """Parse a comma-separated filter; unknown codes are a 400 (#140)."""
-    if not raw:
-        return []
-    codes = [c.strip().upper() if upper else c.strip().lower() for c in raw.split(",")]
-    codes = [c for c in codes if c]
-    unknown = sorted(set(codes) - set(known))
-    if unknown:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unknown {name}: {', '.join(unknown)}. Known: {', '.join(sorted(known))}.",
-        )
-    return codes
 
 
 router = APIRouter(prefix="/tickers", tags=["tickers"])
@@ -92,12 +77,8 @@ def get_tickers(
     if sector:
         query = query.filter(Ticker.sector.ilike(f"%{sector}%"))
 
-    exchanges = _csv_codes(exchange, EXCHANGES, "exchange", upper=True)
-    if exchanges:
-        query = query.filter(Ticker.exchange.in_(exchanges))
-    asset_classes = _csv_codes(asset_class, ASSET_CLASSES, "asset_class", upper=False)
-    if asset_classes:
-        query = query.filter(Ticker.asset_class.in_(asset_classes))
+    for clause in MarketFilter(exchange, asset_class).clauses():
+        query = query.filter(clause)
 
     if search:
         search_term = f"%{search.upper()}%"
