@@ -138,6 +138,25 @@ def test_no_edge_signals_do_not_add_agreement():
     assert row["score"] == 100.0
 
 
+FUND_ONLY = {"edge": 0.0, "agreement": 0.0, "freshness": 0.0, "liquidity": 0.0, "fundamentals": 1.0}
+
+
+@pytest.mark.parametrize(
+    ("roe_pct", "pbv_pct", "expected", "missing"),
+    [
+        (0.98, None, 0.74, ["pbv"]),  # #233: a missing P/BV no longer lifts the score
+        (None, 0.98, 0.74, ["roe"]),
+        (None, None, 0.5, ["roe", "pbv"]),
+        (0.98, 0.5, 0.74, []),
+    ],
+)
+def test_missing_fundamental_scores_neutral(roe_pct, pbv_pct, expected, missing):
+    facts = TickerFacts(1, "T1", "JCI", None, liquidity_pct=0.5, roe_pct=roe_pct, pbv_pct=pbv_pct)
+    row = score_ticker(facts, "bullish", edge_universe=[], able_detectors=2, weights=FUND_ONLY)
+    assert row["components"]["fundamentals"] == pytest.approx(expected)
+    assert row["missing"] == missing
+
+
 # ----------------------------------------------------------------------------- API
 
 TODAY = date(2026, 12, 10)
@@ -306,6 +325,9 @@ def test_confluence_ranks_live_signals(client: TestClient, market) -> None:
     assert c["signals"][0]["edge_status"] == "unproven"
     # negative-equity P/BV is missing, not cheap; ROE still counts
     assert "pbv" in c["missing"] and "roe" not in c["missing"]
+    # #233: the missing P/BV scores neutral 0.5 instead of being dropped from the mean
+    roe_rank = percentile_rank([20.0, 10.0, 5.0, 15.0, 12.0, 8.0], 5.0)
+    assert c["components"]["fundamentals"] == pytest.approx((roe_rank + 0.5) / 2, abs=1e-4)
     # thin name: lowest traded value in the index
     assert c["components"]["liquidity"] < a["components"]["liquidity"] == 1.0
     assert 0 <= c["score"] < b["score"] < a["score"] <= 100
