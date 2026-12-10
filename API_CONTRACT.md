@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.9.0)
+# StockHub API Contract (v1.10.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -32,6 +32,7 @@
 | `/detectors` | GET | Registered signal detectors, maturity labels, and measured track records |
 | `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
 | `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
+| `/signals/confluence` | GET | Per-ticker confluence score over live pending signals (ranking aid) |
 | `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
 | `/watchlists` | GET | List watchlists with item counts |
 | `/watchlists` | POST | Create a named watchlist |
@@ -654,6 +655,7 @@ Returns recent divergence signals across market.
       "symbol": "BBCA",
       "name": "Bank Central Asia Tbk",
       "avg_traded_value_20d": 512000000000.0,
+      "edge_status": "no_edge",
       "is_invalidated": false,
       "strategy_type": "BULLISH_AGGRESSIVE",
       "type": "regular",
@@ -681,6 +683,8 @@ Returns recent divergence signals across market.
   ]
 }
 ```
+
+`edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
 
 ---
 
@@ -778,6 +782,7 @@ Returns recent triangle signals across market.
       "symbol": "BBCA",
       "name": "Bank Central Asia Tbk",
       "avg_traded_value_20d": 512000000000.0,
+      "edge_status": "unproven",
       "triangle_type": "symmetrical",
       "state": "breakout",
       "breakout_direction": "bullish",
@@ -820,6 +825,7 @@ Detection notes:
   - 2+ closes: confirmed breakout (high baseline).
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
+- `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
 - `404`: `Index not found` when `index_code` is unknown/inactive
@@ -1036,7 +1042,7 @@ Known legacy deviation:
 
 ## 12. Signal History, Audit Stats & Detector Registry
 
-Read-only endpoints over persisted `signal_events`, `signal_outcomes`, and `signal_bucket_stats` (see `SIGNAL_HISTORY.md` and `DB_DESIGN.md` v1.4.0).
+Read-only endpoints over persisted `signal_events`, `signal_outcomes`, and `signal_bucket_stats` (see `SIGNAL_HISTORY.md` and `DB_DESIGN.md` v1.5.0).
 
 Shared `AuditStats` shape:
 ```json
@@ -1056,17 +1062,28 @@ Shared `AuditStats` shape:
   "avg_mae_pct": -2.1,
   "invalidation_rate": 0.1429,
   "baseline_excess_pct": 0.41,
+  "baseline_excess_ci_low": -0.22,
+  "baseline_excess_ci_high": 1.05,
   "low_sample": false,
-  "horizon": 20
+  "horizon": 20,
+  "edge_status": "unproven"
 }
 ```
 `low_sample` is `true` when `n < 30`. `expectancy_pct` is mean `exit_return_pct` across resolved signals (invalidated signals are booked at the close of their invalidation bar, net of round-trip `fee_bps`).
+
+`edge_status` (#186, v1.8.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
+- `edge`: `baseline_excess_ci_low > 0`
+- `no_edge`: `baseline_excess_ci_high < 0`
+- `unproven`: the CI straddles 0, `low_sample` is `true`, or no CI is stored yet (stats rebuilt before v1.8.0 read as `unproven` until the next post-sync rebuild).
+
+The backend never filters on `edge_status`; clients decide what to show.
 
 ### GET /detectors
 
 Returns all registered signal detector plugins with per-detector and per-strategy `maturity` (`stable` | `experimental`) and their latest measured `track_record` sourced from `signal_bucket_stats` (`scope="ALL"`). No numbers are hardcoded; `track_record` is `null` before backfill.
 
 - Divergence strategies `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` are marked `experimental`; `BULLISH_CONFIRMED` and triangle `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` are `stable`.
+- `edge_status` on each detector (current `version`, `bucket_hash="all"`) and each strategy is the status at the detector's `default_horizon` (20 bars), `scope="ALL"`; it is `unproven` when no stats exist. Every `AuditStats` inside `track_record.horizons` also carries its own `edge_status` for that horizon.
 
 **Response:**
 ```json
@@ -1085,6 +1102,7 @@ Returns all registered signal detector plugins with per-detector and per-strateg
       "bucket_keys": ["sub_type", "grade"],
       "overlay_kind": "lines",
       "default_params": {},
+      "edge_status": "no_edge",
       "track_record": {
         "source": "signal_bucket_stats",
         "detector_version": "1.0.0",
@@ -1092,9 +1110,9 @@ Returns all registered signal detector plugins with per-detector and per-strateg
         "horizons": { "20": "<AuditStats>" }
       },
       "strategies": [
-        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "track_record": null },
-        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "track_record": null },
-        { "id": "BULLISH_EMERGING", "maturity": "experimental", "track_record": null }
+        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "edge_status": "unproven", "track_record": null },
+        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "edge_status": "unproven", "track_record": null },
+        { "id": "BULLISH_EMERGING", "maturity": "experimental", "edge_status": "unproven", "track_record": null }
       ]
     }
   ]
@@ -1161,7 +1179,7 @@ Returns persisted historical signal events, per-horizon graded outcomes, and tic
 
 ### GET /signals/summary
 
-Returns market-wide `AuditStats` for a detector and optional bucket filters (from `signal_bucket_stats` for full/no bucket filters, or aggregated on demand for partial bucket filters).
+Returns market-wide `AuditStats` for a detector and optional bucket filters (from `signal_bucket_stats` for full/no bucket filters, or aggregated on demand for partial bucket filters). `stats.edge_status` is the per-bucket edge gate at the requested `horizon` (default 20).
 
 **Query Parameters:**
 | Name | Type | Default | Description |
@@ -1177,6 +1195,79 @@ Returns market-wide `AuditStats` for a detector and optional bucket filters (fro
 | bucket_filter | string | null | Generic CSV `key=value` bucket filters |
 
 **Errors:** `404` unknown `detector_id` or `index_code`; `400` invalid `horizon` or unknown bucket key.
+
+### GET /signals/confluence
+
+Ranks tickers by the confluence of their **live pending** signals at the 20-bar default horizon (#151). It is a ranking aid, not a recommendation; the UI must say so. Read-only, no schema change.
+
+`score = 100 x sum(w_c x c) / sum(w)` over five components, each in `[0, 1]`, using data up to the latest session only:
+
+| Component | Default weight | Definition |
+|---|---|---|
+| `edge` | 0.40 | Best `baseline_excess_ci_low` among the ticker's pending signals whose strategy bucket is `edge` (20-bar, `scope="ALL"`), as a percentile rank against every pending `edge` signal in the same direction. `unproven` and `no_edge` score 0 and stay visible in `signals[].edge_status`. |
+| `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
+| `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
+| `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
+| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". Missing both scores 0.5. |
+
+Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUIDITY`, `_FUNDAMENTALS` (normalised by their sum) and are echoed in `weights`.
+
+**Decay clock.** For each detector version and strategy, E(h) is the market-wide `baseline_excess_pct` at h in {5, 10, 20, 60} (low-sample rows ignored). `edge_window_bars` is the h with the highest E(h); `null` when every E(h) <= 0 or no data. `half_edge_bars` linearly interpolates (from E(0) = 0) where E first reaches half the peak; for reading only.
+
+**Live signals only.** A pending signal is dropped when `age_bars` (sessions after `signal_date`) exceeds 20, or when the latest close is already through its `invalidation_level` (below for bullish, above for bearish). Repeats of the same detector + strategy + direction on one ticker keep only the newest. Experimental detectors and strategies are excluded unless `include_experimental=true`.
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| direction | string | `bullish` | `bullish` or `bearish`; rows need at least one live signal in this direction |
+| index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
+| min_traded_value | float | null | Drop tickers whose 20-day median `close x volume` is below this |
+| include_experimental | bool | false | Include experimental detectors and strategies |
+| limit | int | 50 | 1-200 |
+| offset | int | 0 | Rows to skip |
+
+**Response 200:**
+```json
+{
+  "as_of": "2026-12-10",
+  "direction": "bullish",
+  "horizon_bars": 20,
+  "weights": {"edge": 0.4, "agreement": 0.2, "freshness": 0.2, "liquidity": 0.1, "fundamentals": 0.1},
+  "total": 37,
+  "limit": 50,
+  "offset": 0,
+  "items": [
+    {
+      "symbol": "BBCA",
+      "index_code": "JCI",
+      "sector": "Financial Services",
+      "score": 81.5,
+      "components": {"edge": 1.0, "agreement": 0.5, "freshness": 0.9, "liquidity": 1.0, "fundamentals": 0.62},
+      "median_traded_value_20d": 1250000000000.0,
+      "signals": [
+        {
+          "event_id": 12345,
+          "detector_id": "divergence",
+          "detector_version": "1.0.0",
+          "strategy_id": "BULLISH_CONFIRMED",
+          "direction": "bullish",
+          "sub_type": "regular",
+          "signal_date": "2026-12-08",
+          "age_bars": 2,
+          "edge_status": "edge",
+          "edge_window_bars": 20,
+          "half_edge_bars": 7.5
+        }
+      ],
+      "missing": [],
+      "low_sample": false
+    }
+  ]
+}
+```
+`signals` lists same-direction signals first, then opposite-direction ones (which only lower `agreement`). `missing` names inputs that were unavailable (`liquidity`, `roe`, `pbv`). `low_sample` is true when every same-direction signal's bucket is low-sample or has no stats. Items are sorted by `score` descending, then `symbol`; `total` counts rows after `min_traded_value`.
+
+**Errors:** `404` unknown `index_code`; `422` invalid `direction` or out-of-range parameters.
 
 ### GET /signals/{event_id}/similar
 
@@ -1416,7 +1507,7 @@ Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status`
 ```
 
 - Only fresh signals (`signal_date` at most one session behind the index's latest session) unless `include_backfill=true`.
-- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` is `unproven` until #186 ships.
+- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` comes from the strategy's 20-bar stats and is `unproven` until they have baseline-excess CIs.
 - `next_cursor` is the highest id examined (also when everything was filtered out), `null` when nothing newer exists.
 - `401` missing/invalid/revoked key, `403` missing scope, `429` rate limit (60 requests per minute per key, `Retry-After` header).
 
@@ -1473,7 +1564,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.10.0 | 2026-12-10 | Added `GET /signals/confluence` (#151): per-ticker confluence score (edge, agreement, freshness, liquidity, fundamentals) over live pending signals, with a per-strategy decay clock (`edge_window_bars`, `half_edge_bars`). Additive only. |
 | 1.9.0 | 2026-12-10 | Multi-market schema (#140). Additive: ticker list/detail rows gain `exchange`, `currency`, `asset_class`, `timezone`, `canonical_id`; index responses gain `exchange`, `currency`, `timezone`, `asset_class`; `POST /indexes` accepts them (`PATCH` all but `exchange`), `POST /sync/init-index` accepts `exchange`. Ticker path parameters accept `EXCHANGE:SYMBOL`. `GET /tickers?index=` filters by index membership; new `exchange` and `asset_class` list filters. Signal outcomes are graded with a per-market cost profile (IDX 40 bps unchanged). |
+| 1.8.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
 | 1.7.0 | 2026-12-10 | Added the authenticated agent endpoint `GET /alerts/signals` (#155). Additive only; webhook payloads are documented in docs/ALERTS_API.md. |
 | 1.6.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |
 | 1.6.0 | 2026-12-10 | Added the trade journal (#191): `GET/POST /journal/trades`, `GET/PATCH/DELETE /journal/trades/{trade_id}`, `GET /journal/summary`. Additive only. |

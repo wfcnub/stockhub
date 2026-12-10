@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { X } from 'lucide-react';
+import { NotebookPen, X } from 'lucide-react';
 import type {
   AuditStats,
   SignalHistoryEvent,
@@ -31,6 +31,8 @@ import {
   toEdgeStatus,
 } from '@/lib/signalAudit';
 import { formatPrice } from '@/lib/format';
+import { JOURNAL_WRITES_ENABLED } from '@/lib/api';
+import { buildLogTradeHref } from '@/lib/journal';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
 import { Badge } from '@/components/ui/badge';
@@ -188,6 +190,7 @@ function AuditStatsCard({
 }
 
 function PinnedSignalInspector({
+  symbol,
   event,
   detectorLabel,
   horizon,
@@ -195,6 +198,7 @@ function PinnedSignalInspector({
   similarLoading,
   onClear,
 }: {
+  symbol: string;
   event: SignalHistoryEvent;
   detectorLabel: string;
   horizon: SignalAuditHorizon;
@@ -217,9 +221,19 @@ function PinnedSignalInspector({
             {event.signal_date} · {event.direction} · {event.sub_type}
           </div>
         </div>
-        <Button type="button" variant="ghost" size="icon-sm" onClick={onClear} aria-label="Clear pinned signal">
-          <X className="size-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {JOURNAL_WRITES_ENABLED ? (
+            <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2 text-[11px]">
+              <Link href={buildLogTradeHref(symbol, event)}>
+                <NotebookPen className="size-3" aria-hidden="true" />
+                Log trade
+              </Link>
+            </Button>
+          ) : null}
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClear} aria-label="Clear pinned signal">
+            <X className="size-3.5" />
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-3 gap-1.5 rounded-md bg-background/70 p-2 text-[11px] tabular-nums">
@@ -485,6 +499,7 @@ export function SignalAuditPanel({
         <>
           <Separator />
           <PinnedSignalInspector
+            symbol={symbol}
             event={selectedEvent}
             detectorLabel={detectorById.get(selectedEvent.detector_id)?.label ?? selectedEvent.detector_id}
             horizon={horizon}

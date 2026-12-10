@@ -20,6 +20,7 @@ from app.services.triangle_detector import (
     TriangleConfig,
     TriangleDetectorService,
 )
+from app.signals.edge import annotate_screener_rows
 
 router = APIRouter(tags=["triangles"])
 
@@ -214,6 +215,16 @@ def get_ticker_triangles(
     }
 
 
+def _triangle_strategy(row: Dict[str, object]) -> Optional[str]:
+    if row.get("state") != TRIANGLE_STATE_BREAKOUT:
+        return None
+    if row.get("breakout_direction") == BREAKOUT_DIRECTION_BULLISH:
+        return "BREAKOUT_BULLISH"
+    if row.get("breakout_direction") == BREAKOUT_DIRECTION_BEARISH:
+        return "BREAKOUT_BEARISH"
+    return None
+
+
 @router.get(
     "/screener/triangles",
     response_model=TriangleScreenerResponse,
@@ -326,6 +337,10 @@ def get_triangle_screener(
 
     if limit:
         filtered_results = filtered_results[:limit]
+
+    # #186 edge gate: breakouts take their strategy's 20-bar edge status; potential
+    # (not yet broken out) triangles are not graded signals, so they stay unproven.
+    annotate_screener_rows(db, "triangle", filtered_results, _triangle_strategy)
 
     return {
         "lookback_days": days,

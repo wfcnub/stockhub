@@ -26,6 +26,10 @@ test.describe('navigation', () => {
     await expect(page).toHaveURL(/\/tickers$/);
     await page.getByRole('link', { name: 'Screener', exact: true }).click();
     await expect(page).toHaveURL(/\/screener$/);
+    await page.getByRole('link', { name: 'Watchlists', exact: true }).click();
+    await expect(page).toHaveURL(/\/watchlists$/);
+    await page.getByRole('link', { name: 'Journal', exact: true }).click();
+    await expect(page).toHaveURL(/\/journal$/);
     await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
   });
@@ -326,6 +330,69 @@ test.describe('ticker chart', () => {
   });
 });
 
+test.describe('trade journal (#191)', () => {
+  // The mock API keeps journal writes in memory for the whole run, and tests run in parallel, so this
+  // test works on its own ticker (KLBF, which no seeded trade uses) and deletes what it creates.
+  test('logs, closes, edits and deletes a trade, with no broker or order step', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/journal?ticker=KLBF');
+    await expect(page.getByText('No trades match these filters.')).toBeVisible();
+    await expect(page.getByText(/never places orders/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Log trade' }).click();
+    const logForm = page.getByRole('dialog');
+    await logForm.getByLabel('Ticker').fill('klbf');
+    await logForm.getByLabel('Entry price').fill('1.500');
+    await logForm.getByLabel('Quantity (shares)').fill('1000');
+    await logForm.getByLabel('Stop').fill('1400');
+    await expect(logForm.getByTestId('journal-preview')).toContainText('Open');
+    await logForm.getByRole('button', { name: 'Log trade' }).click();
+    await expect(logForm).toBeHidden();
+
+    const row = page.getByTestId('journal-row').filter({ hasText: 'KLBF' });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByText('Open')).toBeVisible();
+
+    await row.getByRole('button', { name: /^Close KLBF/ }).click();
+    const closeForm = page.getByRole('dialog');
+    await closeForm.getByLabel('Exit price').fill('1700');
+    await expect(closeForm.getByTestId('journal-preview')).toContainText(/2[.,]00/);
+    await closeForm.getByRole('button', { name: 'Close trade' }).click();
+    await expect(closeForm).toBeHidden();
+    await expect(row.getByText('Open')).toHaveCount(0);
+    await expect(row).toContainText(/2[.,]00/);
+
+    await row.getByRole('button', { name: /^Edit KLBF/ }).click();
+    const editForm = page.getByRole('dialog');
+    await editForm.getByLabel('Thesis').fill('Rebound from the 1.400 support');
+    await editForm.getByRole('button', { name: 'Save changes' }).click();
+    await expect(editForm).toBeHidden();
+    await expect(row).toContainText('Rebound from the 1.400 support');
+
+    await row.getByRole('button', { name: /^Delete KLBF/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText('No trades match these filters.')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('"Log trade" on a pinned signal opens the journal form prefilled', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA?hist=divergence&horizon=20');
+    await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
+    await page
+      .getByTestId('signal-inspector')
+      .getByRole('link', { name: /Log trade/ })
+      .click();
+    await expect(page).toHaveURL(/\/journal$/);
+    const form = page.getByRole('dialog');
+    await expect(form.getByLabel('Ticker')).toHaveValue('BBCA');
+    await expect(form.getByLabel('Signal event')).not.toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+});
+
 async function installClsObserver(page: import('@playwright/test').Page) {
   await page.evaluate(() => {
     const win = window as unknown as { __stockhubCls: number };
@@ -409,5 +476,65 @@ test.describe('layout stability & reduced motion', () => {
     expect(transitionMs).toBeGreaterThanOrEqual(0);
     expect(transitionMs).toBeLessThanOrEqual(1);
     expect(problems).toEqual([]);
+  });
+});
+
+test.describe('watchlists', () => {
+  // The mock API keeps watchlists in memory for the whole run, so each test makes its own uniquely named
+  // list and deletes it, leaving the seeded "Core banks" list as it was.
+  test('create a list, add and remove tickers, rename and delete it', async ({ page, problems }) => {
+    const name = `E2E ${Date.now()}`;
+    await page.goto('/watchlists');
+    await page.getByRole('button', { name: 'New watchlist' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill(name);
+    await dialog.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\?list=\d+$/);
+    await expect(page.getByTestId('watchlist-detail').getByText(name)).toBeVisible();
+    await expect(page.getByText('No tickers yet.')).toBeVisible();
+
+    const symbolInput = page.getByLabel('Ticker symbol to add');
+    await symbolInput.fill('adro');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const table = page.getByTestId('watchlist-table');
+    await expect(table.getByRole('link', { name: /^ADRO/ })).toBeVisible();
+
+    await symbolInput.fill('ADRO');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: `ADRO is already on watchlist '${name}'` })).toBeVisible();
+
+    await table.getByRole('button', { name: 'Remove ADRO' }).click();
+    await expect(page.getByText('No tickers yet.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByRole('dialog').getByLabel('Name').fill(`${name} renamed`);
+    await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
+    await expect(page.getByTestId('watchlist-detail').getByText(`${name} renamed`)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('list', { name: 'Watchlists' }).getByText(`${name} renamed`)).toHaveCount(0);
+    await expect(page.getByTestId('watchlist-detail').getByText('Core banks')).toBeVisible();
+    // The duplicate add above is meant to answer 409 (and the browser logs it); nothing else may fail.
+    const expectedConflict = /\b409\b.*\/api\/v1\/watchlists\/\d+\/items$/;
+    expect(problems.filter((problem) => !expectedConflict.test(problem))).toEqual([]);
+  });
+
+  test('a ticker page adds its symbol to a new list from the popover', async ({ page }) => {
+    const name = `From ticker ${Date.now()}`;
+    await page.goto('/tickers/ADRO');
+    await page.getByRole('button', { name: 'Add to watchlist' }).click();
+    const popover = page.getByTestId('add-to-watchlist');
+    await popover.getByLabel('New watchlist name').fill(name);
+    await popover.getByRole('button', { name: 'Create' }).click();
+    await expect(popover.getByText(`ADRO added to ${name}.`)).toBeVisible();
+
+    await popover.getByRole('link', { name: 'Open watchlists' }).click();
+    await page.getByRole('list', { name: 'Watchlists' }).getByText(name).click();
+    await expect(page.getByTestId('watchlist-table').getByRole('link', { name: /^ADRO/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('list', { name: 'Watchlists' }).getByText(name)).toHaveCount(0);
   });
 });

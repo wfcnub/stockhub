@@ -11,8 +11,9 @@ signed webhook. Both use the same rules, so they always agree.
   and `python -m app.signals backfill` never triggers a delivery.
 - **Edge gate (#186).** Every alert has `edge_status`: `edge`, `no_edge` or `unproven`
   (measured at the 20-bar horizon). `no_edge` signals are excluded unless the client passes
-  `include_experimental=true` (webhooks: `include_experimental` filter). Until #186 ships, every
-  alert reports `unproven`.
+  `include_experimental=true` (webhooks: `include_experimental` filter). The status comes from
+  the strategy's 20-bar bucket stats (`app.signals.edge`); it stays `unproven` until stats with
+  baseline-excess CIs exist (rebuilt after each sync).
 - **Audit.** Each alert carries the strategy's `audit` stats (`n`, `win_rate`, `expectancy_pct`,
   `baseline_excess_pct`, `low_sample`). `low_sample` means fewer than 30 resolved outcomes: read it
   as anecdotal.
@@ -52,7 +53,7 @@ Errors: `401` missing, wrong or revoked key (`WWW-Authenticate: Bearer`); `403` 
 ## Push: signed webhooks
 
 A subscription is a URL, the **name** of an environment variable holding the signing secret
-(`secret_ref`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
+(`secret_ref`, which must match `STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}` so it can never name an unrelated variable such as `POSTGRES_PASSWORD`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
 `include_experimental`). The database never holds the secret, and logs never print it or any
 signature.
 
@@ -95,8 +96,15 @@ Also de-duplicate on `X-StockHub-Delivery-Id`: a delivery can arrive twice if yo
   hostname is resolved once; if ANY address is private, loopback, link-local, CGNAT, multicast or
   reserved the URL is rejected. The connection then goes to that exact vetted IP (TLS still
   verifies the hostname), so DNS rebinding cannot swap the address. URLs are validated when a
-  subscription is created and again on every delivery. Receivers on a private LAN are therefore
-  not supported; use a public https endpoint.
+  subscription is created and again on every delivery. By default receivers on a private LAN are
+  therefore not supported; use a public https endpoint.
+- **LAN receivers (opt-in).** Set `ALERT_WEBHOOK_ALLOWED_TARGETS` (comma separated, default empty,
+  in `/opt/stockhub/alerts.env`) to exact hostnames or IP addresses, for example
+  `hooks.lan,192.168.100.54`. No wildcards, CIDR ranges, ports or URLs (the setting is rejected at
+  startup). Only a URL whose host is listed exactly may resolve to a private LAN address. Loopback,
+  link-local (including 169.254.169.254), cloud metadata, unspecified, multicast and reserved
+  addresses stay blocked even when listed, and if any resolved address is one of those the URL is
+  rejected. IP pinning, `https` only, no redirects and the response cap are unchanged.
 
 ## Administration (CLI, run inside the backend container)
 
@@ -105,7 +113,7 @@ python -m app.alerts keys create --name openbot      # prints the key ONCE: stor
 python -m app.alerts keys list
 python -m app.alerts keys revoke --name openbot
 python -m app.alerts subs add --name hook --url https://example.com/in \
-    --secret-ref STOCKHUB_WEBHOOK_SECRET_HOOK --index JCI
+    --secret-ref STOCKHUB_WEBHOOK_HOOK --index JCI
 python -m app.alerts subs list | disable --name hook | enable --name hook
 python -m app.alerts deliver
 ```

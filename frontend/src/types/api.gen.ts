@@ -432,6 +432,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/signals/confluence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Signal Confluence
+         * @description Rank tickers by the confluence of their live pending signals (#151). A ranking aid only.
+         */
+        get: operations["get_signal_confluence_api_v1_signals_confluence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/signals/summary": {
         parameters: {
             query?: never;
@@ -882,12 +902,22 @@ export interface components {
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
             avg_mfe_pct: number | null;
+            /** Baseline Excess Ci High */
+            baseline_excess_ci_high?: number | null;
+            /** Baseline Excess Ci Low */
+            baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
             ci_low: number | null;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Expectancy Pct */
             expectancy_pct: number | null;
             /** Hits */
@@ -972,6 +1002,103 @@ export interface components {
             symbol: string;
         };
         /**
+         * ConfluenceComponentsResponse
+         * @description Score components, each in [0, 1] (#151).
+         */
+        ConfluenceComponentsResponse: {
+            /** Agreement */
+            agreement: number;
+            /** Edge */
+            edge: number;
+            /** Freshness */
+            freshness: number;
+            /** Fundamentals */
+            fundamentals: number;
+            /** Liquidity */
+            liquidity: number;
+        };
+        /**
+         * ConfluenceItemResponse
+         * @description One ticker's confluence score.
+         */
+        ConfluenceItemResponse: {
+            components: components["schemas"]["ConfluenceComponentsResponse"];
+            /** Index Code */
+            index_code: string;
+            /** Low Sample */
+            low_sample: boolean;
+            /** Median Traded Value 20D */
+            median_traded_value_20d: number | null;
+            /** Missing */
+            missing: string[];
+            /** Score */
+            score: number;
+            /** Sector */
+            sector: string | null;
+            /** Signals */
+            signals: components["schemas"]["ConfluenceSignalResponse"][];
+            /** Symbol */
+            symbol: string;
+        };
+        /**
+         * ConfluenceResponse
+         * @description Response envelope for GET /api/v1/signals/confluence.
+         */
+        ConfluenceResponse: {
+            /** As Of */
+            as_of: string | null;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "bullish" | "bearish";
+            /** Horizon Bars */
+            horizon_bars: number;
+            /** Items */
+            items: components["schemas"]["ConfluenceItemResponse"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            weights: components["schemas"]["ConfluenceComponentsResponse"];
+        };
+        /**
+         * ConfluenceSignalResponse
+         * @description One live pending signal behind a confluence row.
+         */
+        ConfluenceSignalResponse: {
+            /** Age Bars */
+            age_bars: number;
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "bullish" | "bearish";
+            /**
+             * Edge Status
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
+            /** Edge Window Bars */
+            edge_window_bars: number | null;
+            /** Event Id */
+            event_id: number;
+            /** Half Edge Bars */
+            half_edge_bars: number | null;
+            /** Signal Date */
+            signal_date: string;
+            /** Strategy Id */
+            strategy_id: string;
+            /** Sub Type */
+            sub_type: string;
+        };
+        /**
          * DetectorRegistryItemResponse
          * @description Public metadata for one registered detector plugin.
          */
@@ -988,6 +1115,12 @@ export interface components {
             description: string;
             /** Directions */
             directions: string[];
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Horizons */
             horizons: number[];
             /** Id */
@@ -1014,6 +1147,12 @@ export interface components {
          * @description Per-strategy maturity label and measured track record.
          */
         DetectorStrategyResponse: {
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Id */
             id: string;
             /**
@@ -1115,6 +1254,12 @@ export interface components {
             confirmation_degree: number;
             /** Confirmation Timestamp */
             confirmation_timestamp: number;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /**
              * Grade
              * @enum {string}
@@ -2032,12 +2177,22 @@ export interface components {
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
             avg_mfe_pct: number | null;
+            /** Baseline Excess Ci High */
+            baseline_excess_ci_high?: number | null;
+            /** Baseline Excess Ci Low */
+            baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
             ci_low: number | null;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Expectancy Pct */
             expectancy_pct: number | null;
             /** Hits */
@@ -2417,6 +2572,12 @@ export interface components {
             confidence_level: "low" | "medium" | "high";
             /** Confidence Score */
             confidence_score: number;
+            /**
+             * Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            edge_status: "edge" | "no_edge" | "unproven";
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
             /** Invalidation Level */
@@ -3763,6 +3924,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TriangleScreenerResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_signal_confluence_api_v1_signals_confluence_get: {
+        parameters: {
+            query?: {
+                /** @description Rank tickers by pending signals in this direction */
+                direction?: "bullish" | "bearish";
+                /** @description Optional index scope (e.g. JCI); omit for ALL markets */
+                index_code?: string | null;
+                /** @description Drop tickers whose 20-day median close x volume is below this */
+                min_traded_value?: number | null;
+                /** @description Include signals from experimental detectors and strategies */
+                include_experimental?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfluenceResponse"];
                 };
             };
             /** @description Bad Request */

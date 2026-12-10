@@ -9,6 +9,7 @@ from pydantic import BaseModel
 MaturityLiteral = Literal["stable", "experimental"]
 DirectionLiteral = Literal["bullish", "bearish"]
 OutcomeStatusLiteral = Literal["pending", "hit", "miss", "invalidated"]
+EdgeStatusLiteral = Literal["edge", "no_edge", "unproven"]
 
 
 class AuditStatsResponse(BaseModel):
@@ -29,8 +30,11 @@ class AuditStatsResponse(BaseModel):
     avg_mae_pct: float | None
     invalidation_rate: float | None
     baseline_excess_pct: float | None
+    baseline_excess_ci_low: float | None = None
+    baseline_excess_ci_high: float | None = None
     low_sample: bool
     horizon: int
+    edge_status: EdgeStatusLiteral = "unproven"
 
 
 class SimilarAuditStatsResponse(AuditStatsResponse):
@@ -53,6 +57,7 @@ class DetectorStrategyResponse(BaseModel):
 
     id: str
     maturity: MaturityLiteral
+    edge_status: EdgeStatusLiteral = "unproven"
     track_record: StrategyTrackRecordResponse | None
 
 
@@ -71,6 +76,7 @@ class DetectorRegistryItemResponse(BaseModel):
     bucket_keys: list[str]
     overlay_kind: str
     default_params: dict[str, Any]
+    edge_status: EdgeStatusLiteral = "unproven"
     track_record: StrategyTrackRecordResponse | None
     strategies: list[DetectorStrategyResponse]
 
@@ -161,3 +167,56 @@ class SimilarSignalsResponse(BaseModel):
     matched_keys: dict[str, str]
     stats: AuditStatsResponse
     recent_examples: list[SimilarExampleResponse]
+
+
+class ConfluenceComponentsResponse(BaseModel):
+    """Score components, each in [0, 1] (#151)."""
+
+    edge: float
+    agreement: float
+    freshness: float
+    liquidity: float
+    fundamentals: float
+
+
+class ConfluenceSignalResponse(BaseModel):
+    """One live pending signal behind a confluence row."""
+
+    event_id: int
+    detector_id: str
+    detector_version: str
+    strategy_id: str
+    direction: DirectionLiteral
+    sub_type: str
+    signal_date: str
+    age_bars: int
+    edge_status: EdgeStatusLiteral
+    edge_window_bars: int | None
+    half_edge_bars: float | None
+
+
+class ConfluenceItemResponse(BaseModel):
+    """One ticker's confluence score."""
+
+    symbol: str
+    index_code: str
+    sector: str | None
+    score: float
+    components: ConfluenceComponentsResponse
+    median_traded_value_20d: float | None
+    signals: list[ConfluenceSignalResponse]
+    missing: list[str]
+    low_sample: bool
+
+
+class ConfluenceResponse(BaseModel):
+    """Response envelope for GET /api/v1/signals/confluence."""
+
+    as_of: str | None
+    direction: DirectionLiteral
+    horizon_bars: int
+    weights: ConfluenceComponentsResponse
+    total: int
+    limit: int
+    offset: int
+    items: list[ConfluenceItemResponse]

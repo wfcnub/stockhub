@@ -18,6 +18,7 @@ import { KeyMetrics, TickerChart, MACDChart, TradeTicket } from '@/components/ti
 import { ChevronLeft } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
+import { AddToWatchlist } from '@/components/watchlists/AddToWatchlist';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
@@ -234,7 +235,10 @@ export default function TickerDetailPage() {
             Back to tickers
           </Link>
         </Button>
-        <TradeTicket symbol={symbol} data={rawChartData} pinnedSignal={pinnedLongSignal} />
+        <div className="flex items-center gap-2">
+          <AddToWatchlist symbol={symbol} />
+          <TradeTicket symbol={symbol} data={rawChartData} pinnedSignal={pinnedLongSignal} />
+        </div>
       </div>
 
       {error ? (

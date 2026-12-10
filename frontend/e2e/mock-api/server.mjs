@@ -4,6 +4,8 @@
  * Deterministic synthetic data (15 IDX tickers, 420 daily bars, a few divergences and triangles), NOT real
  * market data. It answers the read endpoints the pages use, under /api/v1, with the response shapes of
  * API_CONTRACT.md. `GET /sync/progress` without `sync_id` answers 200 `{ status: 'idle' }` when no sync runs.
+ * Watchlists (#190) and the trade journal (#191) are writable: in-memory stores seeded with one list
+ * and four trades, reset on restart.
  *
  * Run: `PORT=4010 node e2e/mock-api/server.mjs` (scripts/serve.mjs starts it together with the app).
  */
@@ -639,6 +641,234 @@ function buildAuditStats(horizon, hits, misses, invalidated, pending, expectancy
   };
 }
 
+// ============ Trade journal (#191): in-memory, seeded with four trades ============
+// Manual bookkeeping only, like the real API: no broker, no orders.
+const JOURNAL_TEXT_MAX = 2000;
+const journal = new Map();
+let nextTradeId = 1;
+const journalNow = () => new Date().toISOString();
+const JOURNAL_FIELDS = [
+  'side',
+  'entry_date',
+  'entry_price',
+  'quantity',
+  'entry_fees',
+  'exit_date',
+  'exit_price',
+  'exit_fees',
+  'stop_price',
+  'target_price',
+  'signal_event_id',
+  'thesis',
+  'exit_note',
+];
+
+function journalSignal(trade) {
+  if (trade.signal_event_id === null) return null;
+  const ev = SIGNAL_HISTORY_EVENTS.find((e) => e.id === trade.signal_event_id);
+  if (!ev) return null;
+  const outcome = ev.outcomes['20'] ?? null;
+  const status = outcome?.status ?? null;
+  const closed = trade.exit_date !== null;
+  const net = closed ? journalMath(trade).net_pnl : null;
+  const resolved = status !== null && status !== 'pending';
+  return {
+    event_id: ev.id,
+    detector_id: ev.detector_id,
+    detector_version: ev.detector_version,
+    direction: ev.direction,
+    sub_type: ev.sub_type,
+    signal_date: ev.signal_date,
+    entry_price: ev.entry_price,
+    side_matches: (trade.side === 'long') === (ev.direction === 'bullish'),
+    horizon: 20,
+    outcome_status: status,
+    outcome_net_return_pct: outcome?.net_return_pct ?? null,
+    agrees: closed && resolved ? net > 0 === (status === 'hit') : null,
+  };
+}
+
+function journalMath(t) {
+  const stopLosing =
+    t.stop_price !== null && (t.side === 'long' ? t.stop_price < t.entry_price : t.stop_price > t.entry_price);
+  const initial_risk = stopLosing ? Math.abs(t.entry_price - t.stop_price) * t.quantity : null;
+  if (t.exit_date === null) {
+    return { gross_pnl: null, net_pnl: null, net_return_pct: null, initial_risk, r_multiple: null, holding_days: null };
+  }
+  const gross_pnl = (t.exit_price - t.entry_price) * t.quantity * (t.side === 'long' ? 1 : -1);
+  const net_pnl = gross_pnl - t.entry_fees - t.exit_fees;
+  return {
+    gross_pnl,
+    net_pnl,
+    net_return_pct: Number(((net_pnl / (t.entry_price * t.quantity)) * 100).toFixed(4)),
+    initial_risk,
+    r_multiple: initial_risk ? Number((net_pnl / initial_risk).toFixed(4)) : null,
+    holding_days: Math.round((Date.parse(t.exit_date) - Date.parse(t.entry_date)) / 86400000),
+  };
+}
+
+function journalRow(t) {
+  return {
+    ...t,
+    status: t.exit_date !== null ? 'closed' : 'open',
+    ...journalMath(t),
+    signal: journalSignal(t),
+  };
+}
+
+/** Applies a create or patch body; returns an error tuple or null. Same rules as §15. */
+function applyJournalBody(target, body, creating) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return [422, { detail: 'Body must be an object' }];
+  if (creating) {
+    const symbol = String(body.symbol ?? '').toUpperCase();
+    if (!TICKERS.some((tk) => tk.symbol === symbol)) return [404, { detail: `Ticker ${symbol} not found` }];
+    target.symbol = symbol;
+  } else if ('symbol' in body) {
+    return [422, { detail: 'symbol cannot change' }];
+  }
+  for (const key of JOURNAL_FIELDS) if (key in body) target[key] = body[key];
+  const t = target;
+  for (const key of ['entry_date', 'entry_price', 'quantity']) {
+    if (t[key] === null || t[key] === undefined) return [creating ? 422 : 400, { detail: `${key} is required` }];
+  }
+  for (const key of ['entry_price', 'quantity', 'exit_price', 'stop_price', 'target_price']) {
+    if (t[key] !== null && !(typeof t[key] === 'number' && t[key] > 0)) {
+      return [creating ? 422 : 400, { detail: `${key} must be positive` }];
+    }
+  }
+  if ((t.exit_date === null) !== (t.exit_price === null)) {
+    return [creating ? 422 : 400, { detail: 'exit_date and exit_price go together' }];
+  }
+  if (t.exit_date !== null && t.exit_date < t.entry_date) {
+    return [creating ? 422 : 400, { detail: 'exit_date cannot be before entry_date' }];
+  }
+  for (const key of ['thesis', 'exit_note']) {
+    if (t[key] !== null && String(t[key]).length > JOURNAL_TEXT_MAX) return [422, { detail: `${key} is too long` }];
+  }
+  if (t.signal_event_id !== null && !SIGNAL_HISTORY_EVENTS.some((e) => e.id === t.signal_event_id)) {
+    return [404, { detail: `Signal event ${t.signal_event_id} not found` }];
+  }
+  return null;
+}
+
+function addJournalTrade(fields) {
+  const now = journalNow();
+  const trade = {
+    id: nextTradeId++,
+    symbol: fields.symbol,
+    side: 'long',
+    entry_fees: 0,
+    exit_date: null,
+    exit_price: null,
+    exit_fees: 0,
+    stop_price: null,
+    target_price: null,
+    signal_event_id: null,
+    thesis: null,
+    exit_note: null,
+    created_at: now,
+    updated_at: now,
+    ...fields,
+  };
+  journal.set(trade.id, trade);
+  return trade;
+}
+
+addJournalTrade({
+  symbol: 'TLKM',
+  entry_date: '2026-10-06',
+  entry_price: 3200,
+  quantity: 1000,
+  entry_fees: 4800,
+  exit_date: '2026-10-20',
+  exit_price: 3050,
+  exit_fees: 7600,
+  stop_price: 3080,
+  thesis: 'Support retest',
+  exit_note: 'Stopped out below support',
+});
+addJournalTrade({
+  symbol: 'BBCA',
+  entry_date: '2026-10-13',
+  entry_price: 9800,
+  quantity: 500,
+  entry_fees: 7350,
+  exit_date: '2026-11-03',
+  exit_price: 10450,
+  exit_fees: 12250,
+  stop_price: 9500,
+  target_price: 10600,
+  signal_event_id: 101,
+  thesis: 'Bullish divergence at support',
+});
+addJournalTrade({
+  symbol: 'ASII',
+  side: 'short',
+  entry_date: '2026-11-10',
+  entry_price: 5200,
+  quantity: 300,
+  exit_date: '2026-11-17',
+  exit_price: 5200,
+});
+addJournalTrade({
+  symbol: 'BBRI',
+  entry_date: '2026-12-01',
+  entry_price: 4150,
+  quantity: 2000,
+  entry_fees: 12450,
+  stop_price: 3990,
+  target_price: 4500,
+  thesis: 'Breakout from the triangle',
+});
+
+function journalTrades(q) {
+  const symbol = (q.get('symbol') || '').toUpperCase();
+  const status = q.get('status');
+  if (status && status !== 'open' && status !== 'closed') return [422, { detail: 'status must be open or closed' }];
+  const limit = Number(q.get('limit') ?? 100);
+  const offset = Number(q.get('offset') ?? 0);
+  const rows = [...journal.values()]
+    .map(journalRow)
+    .filter((r) => (!symbol || r.symbol === symbol) && (!status || r.status === status))
+    .sort((a, b) => b.entry_date.localeCompare(a.entry_date) || b.id - a.id);
+  return { total: rows.length, trades: rows.slice(offset, offset + limit) };
+}
+
+function journalSummary() {
+  const rows = [...journal.values()].map(journalRow);
+  const closed = rows.filter((r) => r.status === 'closed');
+  const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const withR = closed.filter((r) => r.r_multiple !== null);
+  const linked = closed.filter((r) => r.signal);
+  const agreeing = linked.filter((r) => r.signal.agrees !== null);
+  const byDetector = new Map();
+  for (const r of linked) {
+    const list = byDetector.get(r.signal.detector_id) ?? [];
+    list.push(r);
+    byDetector.set(r.signal.detector_id, list);
+  }
+  const wins = closed.filter((r) => r.net_pnl > 0).length;
+  return {
+    open_trades: rows.length - closed.length,
+    closed_trades: closed.length,
+    wins,
+    losses: closed.filter((r) => r.net_pnl < 0).length,
+    win_rate: closed.length ? wins / closed.length : null,
+    avg_r: mean(withR.map((r) => r.r_multiple)),
+    r_trades: withR.length,
+    avg_net_return_pct: mean(closed.map((r) => r.net_return_pct)),
+    total_net_pnl: closed.reduce((a, r) => a + r.net_pnl, 0),
+    linked_closed_trades: linked.length,
+    signal_agreement_rate: agreeing.length ? agreeing.filter((r) => r.signal.agrees).length / agreeing.length : null,
+    low_sample: closed.length < 30,
+    by_detector: [...byDetector.entries()].map(([detector_id, list]) => {
+      const w = list.filter((r) => r.net_pnl > 0).length;
+      const rs = list.filter((r) => r.r_multiple !== null).map((r) => r.r_multiple);
+      return { detector_id, closed_trades: list.length, wins: w, win_rate: w / list.length, avg_r: mean(rs) };
+    }),
+  };
+}
+
 // Fundamentals screener (#194, API_CONTRACT §14). Fixed per-ticker values; MDKA and GOTO miss some fields,
 // ADRO has no metrics row at all, and PGAS is stale (older than the 30-day window).
 const FUNDAMENTALS_STALE_AFTER_DAYS = 30;
@@ -767,6 +997,46 @@ function fundamentalsCoverage(q) {
   };
 }
 
+function writeJournal(method, p, body) {
+  if (p === '/journal/trades' && method === 'POST') {
+    const draft = { symbol: '', entry_date: null, entry_price: null, quantity: null };
+    const fields = {
+      side: 'long',
+      entry_fees: 0,
+      exit_date: null,
+      exit_price: null,
+      exit_fees: 0,
+      stop_price: null,
+      target_price: null,
+      signal_event_id: null,
+      thesis: null,
+      exit_note: null,
+      ...draft,
+    };
+    const err = applyJournalBody(fields, body, true);
+    if (err) return err;
+    if (journal.size >= 10000) return [409, { detail: 'The journal is full (10,000 trades)' }];
+    return [201, journalRow(addJournalTrade(fields))];
+  }
+  const match = p.match(/^\/journal\/trades\/(\d+)$/);
+  if (!match) return [405, { detail: 'Method not allowed' }];
+  const trade = journal.get(Number(match[1]));
+  if (!trade) return [404, { detail: 'Trade not found' }];
+  if (method === 'DELETE') {
+    journal.delete(trade.id);
+    return [204, null];
+  }
+  if (method === 'PATCH') {
+    const next = { ...trade };
+    const err = applyJournalBody(next, body, false);
+    if (err) return err;
+    next.updated_at = journalNow();
+    journal.set(trade.id, next);
+    return journalRow(next);
+  }
+  return [405, { detail: 'Method not allowed' }];
+}
+
 function validateDivergenceParams(q) {
   const pivotLeft = Number(q.get('pivot_left_window') ?? 5);
   const confMin = Number(q.get('confirmed_right_min') ?? 2);
@@ -795,10 +1065,160 @@ function filterByMinTradedValue(items, q) {
   return { error: null, results };
 }
 
+// ============ Watchlists (#190): in-memory, seeded with one list ============
+const WATCHLIST_NAME_MAX = 80;
+const WATCHLIST_LIMIT = 50;
+const WATCHLIST_ITEM_LIMIT = 200;
+const nowIso = () => new Date().toISOString();
+const watchlists = new Map();
+let nextWatchlistId = 1;
+
+function createWatchlistRecord(name, symbols = []) {
+  const created = nowIso();
+  const list = { id: nextWatchlistId++, name, created_at: created, updated_at: created, items: [] };
+  for (const symbol of symbols) list.items.push({ symbol, note: null, added_at: created });
+  watchlists.set(list.id, list);
+  return list;
+}
+createWatchlistRecord('Core banks', ['BBCA', 'BBRI', 'TLKM']);
+
+const summarizeWatchlist = (list) => ({
+  id: list.id,
+  name: list.name,
+  item_count: list.items.length,
+  created_at: list.created_at,
+  updated_at: list.updated_at,
+});
+
+function watchlistRow(item) {
+  const i = TICKERS.findIndex((tk) => tk.symbol === item.symbol);
+  const tk = TICKERS[i];
+  const scale = 1 + i * 0.35;
+  const lastBar = at(last).price;
+  const prevBar = at(last - 1).price;
+  const lastClose = Number((lastBar.close * scale).toFixed(0));
+  const prevClose = Number((prevBar.close * scale).toFixed(0));
+  const open = SIGNAL_HISTORY_EVENTS.filter((ev) => ev.direction === 'bullish').slice(0, i % 3 === 0 ? 1 : 0);
+  return {
+    symbol: tk.symbol,
+    name: tk.name,
+    sector: tk.sector,
+    note: item.note,
+    added_at: item.added_at,
+    last_close: lastClose,
+    last_date: at(last).date,
+    prev_close: prevClose,
+    change_pct: Number((((lastClose - prevClose) / prevClose) * 100).toFixed(2)),
+    avg_traded_value_20d: (TICKERS.length - i) * 500_000_000,
+    active_signals: open.map((ev) => ({
+      event_id: ev.id,
+      detector_id: ev.detector_id,
+      detector_version: ev.detector_version,
+      signal_date: ev.signal_date,
+      direction: ev.direction,
+      sub_type: ev.sub_type,
+      entry_price: ev.entry_price,
+      invalidation_level: ev.invalidation_level,
+      target_level: ev.target_level,
+    })),
+    track_record: [
+      {
+        detector_id: 'divergence',
+        horizon: 20,
+        n: 3 + i,
+        hits: 1 + (i % 4),
+        win_rate: (1 + (i % 4)) / (3 + i),
+        avg_net_return_pct: Number((1.2 - i * 0.4).toFixed(2)),
+        low_sample: 3 + i < 10,
+      },
+    ],
+  };
+}
+
+const watchlistDetail = (list) => ({
+  id: list.id,
+  name: list.name,
+  created_at: list.created_at,
+  updated_at: list.updated_at,
+  items: list.items.map(watchlistRow),
+});
+
+function validWatchlistName(body) {
+  const name = typeof body?.name === 'string' ? body.name.trim() : '';
+  if (!name || name.length > WATCHLIST_NAME_MAX) return [422, { detail: 'name must be 1-80 characters' }];
+  return name;
+}
+
+const nameTaken = (name, exceptId) =>
+  [...watchlists.values()].some((list) => list.id !== exceptId && list.name.toLowerCase() === name.toLowerCase());
+
+/** GET /watchlists and /watchlists/{id}; null when the path is not a watchlist path. */
+function readWatchlists(p) {
+  if (p === '/watchlists') return { watchlists: [...watchlists.values()].map(summarizeWatchlist) };
+  const m = p.match(/^\/watchlists\/(\d+)$/);
+  if (!m) return null;
+  const list = watchlists.get(Number(m[1]));
+  return list ? watchlistDetail(list) : [404, { detail: `Watchlist ${m[1]} not found` }];
+}
+
+/** POST, PATCH and DELETE under /watchlists, with the backend's 404, 409 and 422 details. */
+function writeWatchlists(method, p, body) {
+  if (method === 'POST' && p === '/watchlists') {
+    const name = validWatchlistName(body);
+    if (Array.isArray(name)) return name;
+    if (watchlists.size >= WATCHLIST_LIMIT) return [409, { detail: `At most ${WATCHLIST_LIMIT} watchlists` }];
+    if (nameTaken(name)) return [409, { detail: `Watchlist '${name}' already exists` }];
+    return [201, summarizeWatchlist(createWatchlistRecord(name))];
+  }
+  const m = p.match(/^\/watchlists\/(\d+)(?:\/items(?:\/([^/]+))?)?$/);
+  if (!m) return [405, { detail: 'Method not allowed' }];
+  const list = watchlists.get(Number(m[1]));
+  if (!list) return [404, { detail: `Watchlist ${m[1]} not found` }];
+  const isItems = p.includes('/items');
+  const symbol = m[2] ? decodeURIComponent(m[2]).toUpperCase() : null;
+
+  if (!isItems && method === 'PATCH') {
+    const name = validWatchlistName(body);
+    if (Array.isArray(name)) return name;
+    if (nameTaken(name, list.id)) return [409, { detail: `Watchlist '${name}' already exists` }];
+    list.name = name;
+    list.updated_at = nowIso();
+    return summarizeWatchlist(list);
+  }
+  if (!isItems && method === 'DELETE') {
+    watchlists.delete(list.id);
+    return [204, null];
+  }
+  if (isItems && !symbol && method === 'POST') {
+    const wanted = typeof body?.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
+    if (!wanted) return [422, { detail: 'symbol is required' }];
+    if (!TICKERS.some((tk) => tk.symbol === wanted)) return [404, { detail: `Ticker '${wanted}' not found` }];
+    if (list.items.some((item) => item.symbol === wanted)) {
+      return [409, { detail: `${wanted} is already on watchlist '${list.name}'` }];
+    }
+    if (list.items.length >= WATCHLIST_ITEM_LIMIT) {
+      return [409, { detail: `At most ${WATCHLIST_ITEM_LIMIT} tickers per watchlist` }];
+    }
+    list.items.push({ symbol: wanted, note: body.note ?? null, added_at: nowIso() });
+    list.updated_at = nowIso();
+    return [201, summarizeWatchlist(list)];
+  }
+  if (isItems && symbol && method === 'DELETE') {
+    const index = list.items.findIndex((item) => item.symbol === symbol);
+    if (index === -1) return [404, { detail: `${symbol} is not on watchlist '${list.name}'` }];
+    list.items.splice(index, 1);
+    list.updated_at = nowIso();
+    return [204, null];
+  }
+  return [405, { detail: 'Method not allowed' }];
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
   if (p === '/stats') return stats;
+  const watchlistResult = readWatchlists(p);
+  if (watchlistResult !== null) return watchlistResult;
   if (p === '/detectors') return DETECTORS_FIXTURE;
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
@@ -941,6 +1361,12 @@ function handle(url) {
     return { symbol: 'X', include_invalidated: true, events: divergenceEvents };
   }
   if (/^\/charts\/[^/]+\/triangles$/.test(p)) return { symbol: 'X', events: triangleEvents };
+  if (p === '/journal/trades') return journalTrades(q);
+  if (p === '/journal/summary') return journalSummary();
+  if (/^\/journal\/trades\/\d+$/.test(p)) {
+    const trade = journal.get(Number(p.split('/').pop()));
+    return trade ? journalRow(trade) : [404, { detail: 'Trade not found' }];
+  }
   if (p === '/screener/divergences') {
     const err = validateDivergenceParams(q);
     if (err) return [400, { detail: err }];
@@ -970,13 +1396,45 @@ function handle(url) {
   return [404, { detail: 'Not found' }];
 }
 
+function send(res, status, out) {
+  if (status === 204) {
+    res.writeHead(204, { 'cache-control': 'no-store' });
+    res.end();
+    return;
+  }
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(out));
+}
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    let out = handle(url);
-    let status = 200;
-    if (Array.isArray(out)) [status, out] = out;
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(out));
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      let out = handle(url);
+      let status = 200;
+      if (Array.isArray(out)) [status, out] = out;
+      send(res, status, out);
+      return;
+    }
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      let body = null;
+      try {
+        body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+      } catch {
+        send(res, 400, { detail: 'Invalid JSON body' });
+        return;
+      }
+      const p = url.pathname.replace(/^\/api\/v1/, '');
+      let out = p.startsWith('/watchlists')
+        ? writeWatchlists(req.method, p, body)
+        : p.startsWith('/journal')
+          ? writeJournal(req.method, p, body)
+          : [405, { detail: 'Method not allowed' }];
+      let status = 200;
+      if (Array.isArray(out)) [status, out] = out;
+      send(res, status, out);
+    });
   })
   .listen(PORT, '127.0.0.1', () => console.log(`mock API on http://127.0.0.1:${PORT}/api/v1`));

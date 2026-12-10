@@ -6,6 +6,8 @@ import {
   getFundamentalsCoverage,
   getFundamentalsScreener,
   getIndexes,
+  getJournalSummary,
+  getJournalTrades,
   getSignalSummary,
   getSimilarSignals,
   getStats,
@@ -16,11 +18,14 @@ import {
   getTickerSignalHistory,
   getTickerTriangles,
   getTriangleScreener,
+  getWatchlist,
+  getWatchlists,
 } from '@/lib/api';
 import type {
   ChartQueryParams,
   DivergenceConfigParams,
   FundamentalsScreenerParams,
+  JournalTradesParams,
   SignalSummaryParams,
   SimilarSignalsParams,
   TickerSignalHistoryParams,
@@ -61,6 +66,14 @@ export const queryKeys = {
     ['ticker-signal-history', symbol, params] as const,
   signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
   similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
+  // Prefix used to invalidate the list and every detail after a watchlist write.
+  watchlistsAll: () => ['watchlists'] as const,
+  watchlists: () => ['watchlists', 'list'] as const,
+  watchlist: (id: number) => ['watchlists', 'detail', id] as const,
+  // Prefix used to invalidate the trade list and the summary after a journal write.
+  journalAll: () => ['journal'] as const,
+  journalTrades: (params: JournalTradesParams) => ['journal', 'trades', params] as const,
+  journalSummary: () => ['journal', 'summary'] as const,
 };
 
 export const statsQuery = () =>
@@ -176,4 +189,32 @@ export const similarSignalsQuery = (eventId: number, params: SimilarSignalsParam
     queryKey: queryKeys.similarSignals(eventId, params),
     queryFn: ({ signal }) => getSimilarSignals(eventId, params, { signal }),
     staleTime: SLOW_STALE_TIME,
+  });
+
+export const watchlistsQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.watchlists(),
+    queryFn: ({ signal }) => getWatchlists({ signal }),
+    staleTime: MINUTE,
+  });
+
+export const watchlistQuery = (id: number) =>
+  queryOptions({
+    queryKey: queryKeys.watchlist(id),
+    queryFn: ({ signal }) => getWatchlist(id, { signal }),
+    staleTime: MINUTE,
+  });
+
+export const journalTradesQuery = (params: JournalTradesParams) =>
+  queryOptions({
+    queryKey: queryKeys.journalTrades(params),
+    queryFn: ({ signal }) => getJournalTrades(params, { signal }),
+    staleTime: MINUTE,
+  });
+
+export const journalSummaryQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.journalSummary(),
+    queryFn: ({ signal }) => getJournalSummary({ signal }),
+    staleTime: MINUTE,
   });

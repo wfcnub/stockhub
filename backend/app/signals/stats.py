@@ -179,6 +179,8 @@ def _aggregate_group(
             "avg_mae_pct": None,
             "invalidation_rate": None,
             "baseline_excess_pct": None,
+            "baseline_excess_ci_low": None,
+            "baseline_excess_ci_high": None,
             "low_sample": True,
         }
 
@@ -190,16 +192,21 @@ def _aggregate_group(
     avg_mfe_pct = float(np.mean(mfe_vals)) if mfe_vals else None
     avg_mae_pct = float(np.mean(mae_vals)) if mae_vals else None
 
+    # The baseline is per-(ticker, horizon), so it is paired row by row with each
+    # signal. The excess CI resamples (signal - baseline) over the same
+    # (symbol, ISO week) clusters as the expectancy CI (#186 edge gate).
     baseline_excess_pct: float | None = None
+    base_arr: np.ndarray | None = None
     if len(base_rets) == n:
-        baseline_excess_pct = expectancy_pct - float(np.mean(base_rets))
+        base_arr = np.asarray(base_rets, dtype=np.float64)
+        baseline_excess_pct = expectancy_pct - float(np.mean(base_arr))
 
-    _, ret_ci, hit_ci, _, _ = _cluster_bootstrap(
+    _, ret_ci, hit_ci, exc_ci, _ = _cluster_bootstrap(
         cluster_keys=cluster_keys,
         sig_rets=ret_arr,
         sig_hits=hit_arr,
-        base_rets=None,
-        base_hits=None,
+        base_rets=base_arr,
+        base_hits=np.zeros_like(hit_arr) if base_arr is not None else None,
         n_bootstrap=n_bootstrap,
         rng=rng,
     )
@@ -220,6 +227,8 @@ def _aggregate_group(
         "avg_mae_pct": avg_mae_pct,
         "invalidation_rate": invalidation_rate,
         "baseline_excess_pct": baseline_excess_pct,
+        "baseline_excess_ci_low": exc_ci[0] if exc_ci is not None else None,
+        "baseline_excess_ci_high": exc_ci[1] if exc_ci is not None else None,
         "low_sample": n < LOW_SAMPLE_THRESHOLD,
     }
 

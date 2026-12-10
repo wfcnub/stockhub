@@ -69,6 +69,25 @@ export const PAGES: AppPage[] = [
       await noSkeletons(page);
     },
   },
+  {
+    name: 'watchlists',
+    path: '/watchlists',
+    ready: async (page) => {
+      // The mock API seeds one list, "Core banks", with BBCA, BBRI and TLKM.
+      await expect(page.getByTestId('watchlist-table').getByRole('link', { name: /^BBCA/ })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
+    name: 'journal',
+    path: '/journal',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Trade journal' })).toBeVisible();
+      await expect(page.getByTestId('journal-row').filter({ hasText: 'BBCA' })).toBeVisible();
+      await expect(page.getByText('Closed trades', { exact: true })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
 ];
 
 /** Opens a page in a theme (next-themes reads the stored choice) and waits for its data. */

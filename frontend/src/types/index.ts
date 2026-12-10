@@ -216,6 +216,35 @@ export interface SimilarSignalsParams {
   limit?: number;
 }
 
+// ============ Watchlists (#190) ============
+
+export type WatchlistSummary = Schemas['WatchlistSummary'];
+export type WatchlistsListResponse = Schemas['WatchlistsListResponse'];
+export type WatchlistDetail = Schemas['WatchlistDetailResponse'];
+export type WatchlistItemRow = Schemas['WatchlistItemRow'];
+export type WatchlistActiveSignal = Schemas['WatchlistActiveSignal'];
+export type WatchlistTrackRecord = Schemas['WatchlistTrackRecord'];
+export type WatchlistItemCreate = Schemas['WatchlistItemCreate'];
+
+// ============ Trade journal (#191, API_CONTRACT §15) ============
+
+export type JournalTrade = Schemas['JournalTradeRow'];
+export type JournalLinkedSignal = Schemas['JournalLinkedSignal'];
+export type JournalTradeCreate = Schemas['JournalTradeCreate'];
+export type JournalTradeUpdate = Schemas['JournalTradeUpdate'];
+export type JournalTradesResponse = Schemas['JournalTradesListResponse'];
+export type JournalSummary = Schemas['JournalSummaryResponse'];
+export type JournalDetectorSummary = Schemas['JournalDetectorSummary'];
+export type JournalSide = JournalTrade['side'];
+export type JournalStatus = JournalTrade['status'];
+
+export interface JournalTradesParams {
+  symbol?: string;
+  status?: JournalStatus;
+  limit?: number;
+  offset?: number;
+}
+
 // ============ Time Range Options ============
 
 export const TIME_RANGES = [

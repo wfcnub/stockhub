@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -17,12 +17,15 @@ from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
 from app.models import Index, SignalBucketStats, SignalEvent, SignalOutcome, Ticker
 from app.schemas.common import INT64_MAX, NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signal_history import (
+    ConfluenceResponse,
     DetectorsListResponse,
     SignalSummaryResponse,
     SimilarSignalsResponse,
     TickerSignalHistoryResponse,
 )
 from app.services.ticker_lookup import find_ticker
+from app.signals.confluence import compute_confluence
+from app.signals.edge import UNPROVEN, edge_status_of, edge_status_of_row
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
 from app.signals.stats import (
     DEFAULT_BOOTSTRAP_SEED,
@@ -57,9 +60,17 @@ def _empty_audit_stats(horizon: int) -> dict[str, Any]:
         "avg_mae_pct": None,
         "invalidation_rate": None,
         "baseline_excess_pct": None,
+        "baseline_excess_ci_low": None,
+        "baseline_excess_ci_high": None,
         "low_sample": True,
         "horizon": horizon,
+        "edge_status": UNPROVEN,
     }
+
+
+def _agg_to_dict(agg: dict[str, Any], horizon: int) -> dict[str, Any]:
+    """AuditStats payload for an on-the-fly ``_aggregate_group`` result."""
+    return {**agg, "horizon": horizon, "edge_status": edge_status_of(agg)}
 
 
 def _stats_row_to_dict(row: SignalBucketStats) -> dict[str, Any]:
@@ -79,8 +90,11 @@ def _stats_row_to_dict(row: SignalBucketStats) -> dict[str, Any]:
         "avg_mae_pct": row.avg_mae_pct,
         "invalidation_rate": row.invalidation_rate,
         "baseline_excess_pct": row.baseline_excess_pct,
+        "baseline_excess_ci_low": row.baseline_excess_ci_low,
+        "baseline_excess_ci_high": row.baseline_excess_ci_high,
         "low_sample": bool(row.low_sample),
         "horizon": int(row.horizon_bars),
+        "edge_status": edge_status_of_row(row),
     }
 
 
@@ -131,6 +145,14 @@ def _event_maturity(detector: SignalDetector, event: SignalEvent) -> str:
     )
     strategy_map: dict[str, str] = dict(getattr(detector, "strategy_maturities", {}))
     return strategy_map.get(strategy_id, str(getattr(detector, "maturity", "stable")))
+
+
+def _default_horizon_edge(rows: list[SignalBucketStats], default_horizon: int) -> str:
+    """Edge status at the detector's default horizon (``unproven`` when missing)."""
+    for row in rows:
+        if int(row.horizon_bars) == default_horizon:
+            return edge_status_of_row(row)
+    return UNPROVEN
 
 
 def _build_track_record(
@@ -242,6 +264,8 @@ def get_detectors(db: Session = Depends(get_db)):
     for det in detectors:
         meta = detector_metadata(det)
         det_rows = by_key.get((det.id, det.version, ALL_BUCKET_HASH), [])
+        default_h = int(det.grading_config.default_horizon)
+        meta["edge_status"] = _default_horizon_edge(det_rows, default_h)
         meta["track_record"] = _build_track_record(det_rows, det.version)
 
         strategy_map = dict(getattr(det, "strategy_maturities", {}))
@@ -253,6 +277,7 @@ def get_detectors(db: Session = Depends(get_db)):
                 {
                     "id": strat_id,
                     "maturity": maturity,
+                    "edge_status": _default_horizon_edge(s_rows, default_h),
                     "track_record": _build_track_record(s_rows, det.version),
                 }
             )
@@ -401,7 +426,7 @@ def get_ticker_signal_history(
                 n_bootstrap=_ON_THE_FLY_BOOTSTRAP_SAMPLES,
                 rng=rng,
             )
-            ticker_summary[det.id] = {**agg, "horizon": horizon}
+            ticker_summary[det.id] = _agg_to_dict(agg, horizon)
         else:
             ticker_summary[det.id] = _empty_audit_stats(horizon)
 
@@ -413,7 +438,7 @@ def get_ticker_signal_history(
                 n_bootstrap=_ON_THE_FLY_BOOTSTRAP_SAMPLES,
                 rng=rng,
             )
-            view_summary[det.id] = {**agg_v, "horizon": horizon}
+            view_summary[det.id] = _agg_to_dict(agg_v, horizon)
         else:
             view_summary[det.id] = _empty_audit_stats(horizon)
 
@@ -666,8 +691,52 @@ def get_signals_summary(
         "detector_version": detector.version,
         "scope": scope,
         "bucket": bucket_filters,
-        "stats": {**agg, "horizon": horizon},
+        "stats": _agg_to_dict(agg, horizon),
         "computed_at": None,
+    }
+
+
+@router.get(
+    "/signals/confluence",
+    response_model=ConfluenceResponse,
+    responses=errors(400, 404),
+)
+def get_signal_confluence(
+    direction: Literal["bullish", "bearish"] = Query(
+        "bullish", description="Rank tickers by pending signals in this direction"
+    ),
+    index_code: str | None = Query(
+        None,
+        max_length=20,
+        pattern=NO_NUL_PATTERN,
+        description="Optional index scope (e.g. JCI); omit for ALL markets",
+    ),
+    min_traded_value: float | None = Query(
+        None, ge=0, description="Drop tickers whose 20-day median close x volume is below this"
+    ),
+    include_experimental: bool = Query(
+        False, description="Include signals from experimental detectors and strategies"
+    ),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=INT64_MAX),
+    db: Session = Depends(get_db),
+):
+    """Rank tickers by the confluence of their live pending signals (#151). A ranking aid only."""
+    scope = _resolve_scope(db, index_code)
+    result = compute_confluence(
+        db,
+        direction=direction,
+        index_code=None if scope == SCOPE_ALL else scope,
+        min_traded_value=min_traded_value,
+        include_experimental=include_experimental,
+    )
+    items = result.pop("items")
+    return {
+        **result,
+        "total": len(items),
+        "limit": limit,
+        "offset": offset,
+        "items": items[offset : offset + limit],
     }
 
 

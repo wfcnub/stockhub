@@ -12,6 +12,12 @@ import type {
   FundamentalsScreenerResponse,
   Index,
   IndexesResponse,
+  JournalSummary,
+  JournalTrade,
+  JournalTradeCreate,
+  JournalTradesParams,
+  JournalTradesResponse,
+  JournalTradeUpdate,
   ScreenerQueryParams,
   ScreenerResponse,
   SignalSummaryParams,
@@ -32,6 +38,10 @@ import type {
   TriangleConfigParams,
   TriangleScreenerResponse,
   UpdateIndexRequest,
+  WatchlistDetail,
+  WatchlistItemCreate,
+  WatchlistSummary,
+  WatchlistsListResponse,
 } from '@/types';
 
 // Re-exported because pages import it from '@/lib/api'.
@@ -61,6 +71,24 @@ export const ADMIN_ACTIONS_ENABLED =
 
 export const ADMIN_ACTIONS_DISABLED_MESSAGE =
   'Admin actions are disabled: this deployment is read-only until the admin token is configured.';
+
+/**
+ * Whether watchlist writes (create, rename, delete, add and remove tickers) are offered. Watchlists are
+ * user data, not admin actions, so they are on by default; the same-origin proxy must forward their
+ * write methods (see apiProxy.ts). Set NEXT_PUBLIC_WATCHLIST_WRITES=disabled to make them read-only.
+ */
+export const WATCHLIST_WRITES_ENABLED = process.env.NEXT_PUBLIC_WATCHLIST_WRITES !== 'disabled';
+
+export const WATCHLIST_WRITES_DISABLED_MESSAGE = 'Watchlists are read-only on this deployment.';
+
+/**
+ * Whether trade-journal writes (log, edit, close, delete) are offered. The journal is the user's own
+ * bookkeeping, not an admin action, so it is on by default; the /api proxy forwards its write
+ * methods (API_CONTRACT, proxy rules). Set NEXT_PUBLIC_JOURNAL_WRITES=disabled to make it read-only.
+ */
+export const JOURNAL_WRITES_ENABLED = process.env.NEXT_PUBLIC_JOURNAL_WRITES !== 'disabled';
+
+export const JOURNAL_WRITES_DISABLED_MESSAGE = 'The trade journal is read-only on this deployment.';
 
 export const SESSION_EXPIRED_MESSAGE =
   'Could not reach StockHub. If your session expired, reload the page to sign in again.';
@@ -408,4 +436,84 @@ export function getSimilarSignals(
   options: RequestOptions = {},
 ): Promise<SimilarSignalsResponse> {
   return request(client.get<SimilarSignalsResponse>(`/signals/${eventId}/similar`, withSignal({ params }, options)));
+}
+
+// ============ Watchlists (#190) ============
+
+function assertWatchlistWritesEnabled(): void {
+  if (!WATCHLIST_WRITES_ENABLED) {
+    throw new ApiError(WATCHLIST_WRITES_DISABLED_MESSAGE, 405, 'admin-disabled');
+  }
+}
+
+/** `GET /watchlists`: summaries ordered by creation. */
+export async function getWatchlists(options: RequestOptions = {}): Promise<WatchlistSummary[]> {
+  const response = await request(client.get<WatchlistsListResponse>('/watchlists', withSignal(undefined, options)));
+  return response.watchlists;
+}
+
+export function getWatchlist(id: number, options: RequestOptions = {}): Promise<WatchlistDetail> {
+  return request(client.get<WatchlistDetail>(`/watchlists/${id}`, withSignal(undefined, options)));
+}
+
+export function createWatchlist(name: string): Promise<WatchlistSummary> {
+  assertWatchlistWritesEnabled();
+  return request(client.post<WatchlistSummary>('/watchlists', { name }));
+}
+
+export function renameWatchlist(id: number, name: string): Promise<WatchlistSummary> {
+  assertWatchlistWritesEnabled();
+  return request(client.patch<WatchlistSummary>(`/watchlists/${id}`, { name }));
+}
+
+export async function deleteWatchlist(id: number): Promise<void> {
+  assertWatchlistWritesEnabled();
+  await request(client.delete(`/watchlists/${id}`));
+}
+
+export function addWatchlistItem(id: number, item: WatchlistItemCreate): Promise<WatchlistSummary> {
+  assertWatchlistWritesEnabled();
+  return request(client.post<WatchlistSummary>(`/watchlists/${id}/items`, item));
+}
+
+export async function removeWatchlistItem(id: number, symbol: string): Promise<void> {
+  assertWatchlistWritesEnabled();
+  await request(client.delete(`/watchlists/${id}/items/${encodeURIComponent(symbol)}`));
+}
+
+// ============ Trade journal (#191) ============
+// Manual bookkeeping only: there is no broker connection and no order execution.
+
+function assertJournalWritesEnabled(): void {
+  if (!JOURNAL_WRITES_ENABLED) {
+    throw new ApiError(JOURNAL_WRITES_DISABLED_MESSAGE, 405, 'admin-disabled');
+  }
+}
+
+/** `GET /journal/trades`: newest entry date first. */
+export function getJournalTrades(
+  params: JournalTradesParams = {},
+  options: RequestOptions = {},
+): Promise<JournalTradesResponse> {
+  return request(client.get<JournalTradesResponse>('/journal/trades', withSignal({ params }, options)));
+}
+
+export function getJournalSummary(options: RequestOptions = {}): Promise<JournalSummary> {
+  return request(client.get<JournalSummary>('/journal/summary', withSignal(undefined, options)));
+}
+
+export function createJournalTrade(body: JournalTradeCreate): Promise<JournalTrade> {
+  assertJournalWritesEnabled();
+  return request(client.post<JournalTrade>('/journal/trades', body));
+}
+
+/** `PATCH /journal/trades/{id}`: omitted fields stay, `null` clears an optional field. */
+export function updateJournalTrade(id: number, body: JournalTradeUpdate): Promise<JournalTrade> {
+  assertJournalWritesEnabled();
+  return request(client.patch<JournalTrade>(`/journal/trades/${id}`, body));
+}
+
+export async function deleteJournalTrade(id: number): Promise<void> {
+  assertJournalWritesEnabled();
+  await request(client.delete(`/journal/trades/${id}`));
 }
