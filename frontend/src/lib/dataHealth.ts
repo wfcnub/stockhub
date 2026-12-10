@@ -43,7 +43,8 @@ export const DATA_HEALTH_STATUS_LABEL: Record<DataHealthStatus, string> = {
 };
 
 export const DATA_HEALTH_STATUS_CLASSES: Record<DataHealthStatus, string> = {
-  ok: 'border-positive/40 bg-positive/10 text-positive',
+  // text-positive on its own 10% tint misses 4.5:1 in the light theme, so light uses a darker teal.
+  ok: 'border-positive/40 bg-positive/10 text-teal-800 dark:text-positive',
   warn: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
   fail: 'border-destructive/40 bg-destructive/10 text-destructive',
 };
