@@ -1,0 +1,13 @@
+[Unit]
+Description=StockHub daily data sync (%i)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=stockhub
+Group=stockhub
+SupplementaryGroups=docker
+EnvironmentFile=-/opt/stockhub/sync.d/%i.env
+ExecStart=/opt/stockhub/bin/sync.sh %i
+TimeoutStartSec=3h

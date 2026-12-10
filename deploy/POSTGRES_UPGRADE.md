@@ -77,7 +77,8 @@ Live CT 202 baseline (observed read-only by Elymas on 2026-12-08 22:11 WIB):
    ```bash
    # deployed-tag holds X.Y.Z (e.g. 1.4.2); deploy.sh expects vX.Y.Z in pin:
    printf 'v%s\n' "$(tr -d '[:space:]' < /opt/stockhub/deployed-tag)" > /opt/stockhub/pin
-   sudo systemctl stop stockhub-deploy.timer stockhub-sync.timer stockhub-backup.timer stockhub-restore-test.timer
+   sudo systemctl stop stockhub-deploy.timer stockhub-sync-jci.timer stockhub-backup.timer stockhub-restore-test.timer
+   # Also stop any other enabled stockhub-sync-*.timer units (e.g. stockhub-sync-us.timer) once active.
    ```
 2. Pre-pull `postgres:19-alpine` on CT 202 and verify `df -h /` has at least 10G free.
 3. Muichiro merges the PG 19 PR, cuts `vX.Y.Z`, and confirms both GHCR images are published (`stockhub-deploy.timer` is stopped and `/opt/stockhub/pin` is set, so auto-deploy will not jump ahead).
@@ -150,7 +151,8 @@ $COMPOSE stop frontend backend
    ```bash
    echo "<X.Y.Z>" > /opt/stockhub/deployed-tag
    rm -f /opt/stockhub/pin
-   sudo systemctl start stockhub-deploy.timer stockhub-sync.timer stockhub-backup.timer stockhub-restore-test.timer
+   sudo systemctl start stockhub-deploy.timer stockhub-sync-jci.timer stockhub-backup.timer stockhub-restore-test.timer
+   # Also start any other enabled stockhub-sync-*.timer units (e.g. stockhub-sync-us.timer) once active.
    ```
 4. Run `/opt/stockhub/bin/backup.sh` and `/opt/stockhub/bin/restore-test.sh` once manually to confirm PG 19 backups and `/var/lib/stockhub/last-restore-test` (`result=OK`).
 

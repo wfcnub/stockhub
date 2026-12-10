@@ -1,0 +1,12 @@
+[Unit]
+Description=StockHub data sync on weekdays after the Singapore close (SGX)
+
+[Timer]
+# SGX closes at 17:00 SGT (no DST in Singapore): 18:00 SGT = 17:00 WIB Monday to Friday.
+# Keep disabled until the Asia market wave (#142) lands in production.
+Unit=stockhub-sync@sg.service
+OnCalendar=Mon..Fri 18:00 Asia/Singapore
+Persistent=true
+
+[Install]
+WantedBy=timers.target

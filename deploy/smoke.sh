@@ -88,8 +88,11 @@ SQL
 echo "missing signal tables: ${missing_signal:-none}"
 [[ -z "$missing_signal" ]] || { echo "missing signal tables: $missing_signal" >&2; exit 1; }
 
+step "timer units, DST calendars, and sync.sh multi-region/flock checks"
+bash "$ROOT/deploy/test-timers.sh"
+
 step "sync.sh with a tiny run (--skip-ticker-list: no ticker source needed, no network)"
-STOCKHUB_DIR="$WORK" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh"
+STOCKHUB_DIR="$WORK" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" jci
 
 step "stack up (backend and frontend healthchecks)"
 compose up -d --wait
@@ -169,7 +172,8 @@ step "shared heavy-job flock contention check (sync, backfill, backup, restore-t
     fi
     echo "lock held blocked $label (exit $rc)"
   }
-  check_locked "sync.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh"
+  check_locked "sync.sh jci" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" jci
+  check_locked "sync.sh us" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" us
   check_locked "backfill-signals.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backfill-signals.sh"
   check_locked "backup.sh" env STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backup.sh"
   check_locked "restore-test.sh" env BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/lock-test-state" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/restore-test.sh"

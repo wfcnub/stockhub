@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# Offline/no-Docker verification for #145 systemd units, DST-safe calendars, Sunday restore-test,
+# and deploy/sync.sh multi-region wave + heavy-job.lock serialization behavior.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEPLOY_DIR="$ROOT/deploy"
+
+command -v systemd-analyze >/dev/null 2>&1 || { echo "ERROR: systemd-analyze is required" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 is required" >&2; exit 1; }
+
+fail() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+echo "== check legacy single-instance sync units are removed"
+[[ ! -e "$DEPLOY_DIR/stockhub-sync.service" ]] || fail "legacy deploy/stockhub-sync.service still exists"
+[[ ! -e "$DEPLOY_DIR/stockhub-sync.timer" ]] || fail "legacy deploy/stockhub-sync.timer still exists"
+
+echo "== check template service unit"
+template_unit="$DEPLOY_DIR/stockhub-sync@.service"
+[[ -f "$template_unit" ]] || fail "missing $template_unit"
+for expected in \
+  'Type=oneshot' \
+  'User=stockhub' \
+  'Group=stockhub' \
+  'SupplementaryGroups=docker' \
+  'EnvironmentFile=-/opt/stockhub/sync.d/%i.env' \
+  'ExecStart=/opt/stockhub/bin/sync.sh %i' \
+  'TimeoutStartSec=3h'
+do
+  grep -qxF "$expected" "$template_unit" || fail "$template_unit missing line: $expected"
+done
+
+echo "== check all timer calendars and regional unit wiring"
+expected_regions="jci us jp hk sg my"
+for region in $expected_regions; do
+  timer="$DEPLOY_DIR/stockhub-sync-${region}.timer"
+  [[ -f "$timer" ]] || fail "missing $timer"
+  grep -qxF "Unit=stockhub-sync@${region}.service" "$timer" || fail "$timer missing Unit=stockhub-sync@${region}.service"
+  grep -qxF 'Persistent=true' "$timer" || fail "$timer missing Persistent=true"
+  on_cal="$(sed -n 's/^OnCalendar=//p' "$timer")"
+  [[ -n "$on_cal" ]] || fail "$timer missing OnCalendar="
+  [[ "$on_cal" == *"/"* ]] || fail "$timer OnCalendar must include an explicit IANA timezone: $on_cal"
+  systemd-analyze calendar --iterations=3 "$on_cal" >/dev/null || fail "invalid OnCalendar in $timer: $on_cal"
+done
+
+for timer in "$DEPLOY_DIR"/*.timer; do
+  on_cal="$(sed -n 's/^OnCalendar=//p' "$timer")"
+  if [[ -n "$on_cal" ]]; then
+    systemd-analyze calendar --iterations=2 "$on_cal" >/dev/null || fail "invalid OnCalendar in $timer: $on_cal"
+  elif [[ "$(basename "$timer")" == "stockhub-deploy.timer" ]]; then
+    grep -q '^OnUnitActiveSec=' "$timer" || fail "$timer missing OnUnitActiveSec="
+  else
+    fail "$timer missing OnCalendar="
+  fi
+done
+
+echo "== check US timer DST safety (America/New_York -> WIB)"
+us_cal="$(sed -n 's/^OnCalendar=//p' "$DEPLOY_DIR/stockhub-sync-us.timer")"
+python3 - "$us_cal" <<'PY'
+import re
+import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+cal = sys.argv[1]
+m = re.fullmatch(r"Mon\.\.Fri\s+(\d{2}):(\d{2})\s+([A-Za-z_]+/[A-Za-z_]+)", cal)
+assert m, f"unexpected US OnCalendar format: {cal!r}"
+hour, minute, tz_name = int(m.group(1)), int(m.group(2)), m.group(3)
+assert tz_name == "America/New_York", f"expected America/New_York, got {tz_name}"
+
+ny = ZoneInfo(tz_name)
+utc = ZoneInfo("UTC")
+wib = ZoneInfo("Asia/Jakarta")
+
+winter = datetime(2027, 1, 15, hour, minute, tzinfo=ny)
+summer = datetime(2027, 7, 15, hour, minute, tzinfo=ny)
+
+assert winter.astimezone(utc).strftime("%H:%M") == "22:30", winter.astimezone(utc)
+assert winter.astimezone(wib).strftime("%H:%M") == "05:30", winter.astimezone(wib)
+assert summer.astimezone(utc).strftime("%H:%M") == "21:30", summer.astimezone(utc)
+assert summer.astimezone(wib).strftime("%H:%M") == "04:30", summer.astimezone(wib)
+print("US DST verified: EST=05:30 WIB (22:30 UTC), EDT=04:30 WIB (21:30 UTC)")
+PY
+
+echo "== check Sunday afternoon restore-test calendar"
+restore_cal="$(sed -n 's/^OnCalendar=//p' "$DEPLOY_DIR/stockhub-restore-test.timer")"
+[[ "$restore_cal" == *"Asia/Jakarta"* ]] || fail "restore-test OnCalendar missing Asia/Jakarta: $restore_cal"
+cal_out="$(systemd-analyze calendar --iterations=12 "$restore_cal")"
+python3 - "$cal_out" <<'PY'
+import re
+import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+matches = re.findall(r"(?:Next elapse|Iteration #\d+):\s+(Sun \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC)", sys.argv[1])
+assert len(matches) == 12, f"expected 12 Sunday UTC occurrences, got {len(matches)}:\n{sys.argv[1]}"
+utc = ZoneInfo("UTC")
+wib = ZoneInfo("Asia/Jakarta")
+for stamp in matches:
+    dt = datetime.strptime(stamp, "Sun %Y-%m-%d %H:%M:%S UTC").replace(tzinfo=utc)
+    local = dt.astimezone(wib)
+    assert local.weekday() == 6, local
+    assert 1 <= local.day <= 7, f"expected first Sunday (1..7), got {local}"
+    assert local.strftime("%H:%M:%S") == "14:00:00", local
+print("restore-test verified: 12 first-Sunday occurrences at 14:00:00 WIB (07:00:00 UTC)")
+PY
+
+echo "== test deploy/sync.sh with mock docker"
+WORK="$(mktemp -d)"
+cleanup() { rm -rf "$WORK"; }
+trap cleanup EXIT
+
+mkdir -p "$WORK/bin" "$WORK/opt/sync.d" "$WORK/state" "$WORK/rc"
+: > "$WORK/opt/.env"
+: > "$WORK/opt/release.env"
+: > "$WORK/opt/docker-compose.prod.yml"
+MOCK_LOG="$WORK/docker.log"
+
+cat > "$WORK/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == "compose" ]] || exit 1
+shift
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -f|--env-file) shift 2 ;;
+    run) shift; break ;;
+    *) shift ;;
+  esac
+done
+
+region_tag="${MOCK_TAG:-run}"
+sleep_s="${MOCK_SLEEP:-0}"
+start_ns="$(date +%s%N)"
+
+idx=""
+idx_name=""
+yf_suffix=""
+mode="ensure"
+args_str="$*"
+for ((i=1; i<=$#; i++)); do
+  arg="${!i}"
+  if [[ "$arg" == "-e" && $i -lt $# ]]; then
+    next=$((i + 1))
+    kv="${!next}"
+    case "$kv" in
+      INDEX_CODE=*) idx="${kv#*=}" ;;
+      INDEX_NAME=*) idx_name="${kv#*=}" ;;
+      YF_SUFFIX=*) yf_suffix="${kv#*=}" ;;
+    esac
+  elif [[ "$arg" == "--index" && $i -lt $# ]]; then
+    next=$((i + 1))
+    idx="${!next}"
+  fi
+done
+if [[ "$args_str" == *"python -m app.sync run"* ]]; then
+  mode="sync"
+fi
+
+if [[ "$sleep_s" != "0" ]]; then
+  sleep "$sleep_s"
+fi
+end_ns="$(date +%s%N)"
+printf '%s mode=%s index=%s name=%s suffix=%s start=%s end=%s args=%s\n' \
+  "$region_tag" "$mode" "$idx" "$idx_name" "$yf_suffix" "$start_ns" "$end_ns" "$args_str" >> "$MOCK_LOG"
+
+if [[ "$mode" == "sync" && -n "$idx" && -f "$MOCK_RC_DIR/$idx" ]]; then
+  exit "$(cat "$MOCK_RC_DIR/$idx")"
+fi
+exit 0
+EOF
+chmod +x "$WORK/bin/docker"
+
+export PATH="$WORK/bin:$PATH"
+export STOCKHUB_DIR="$WORK/opt"
+export STOCKHUB_LOCK_FILE="$WORK/state/heavy-job.lock"
+export MOCK_LOG
+export MOCK_RC_DIR="$WORK/rc"
+
+run_sync() {
+  : > "$MOCK_LOG"
+  bash "$DEPLOY_DIR/sync.sh" "$@"
+}
+
+# 1) Default invocation (no args) runs JCI with Index bootstrap
+run_sync
+grep -q 'mode=ensure index=JCI name=Jakarta Composite Index suffix=\.JK' "$MOCK_LOG" || fail "default sync missing JCI ensure"
+grep -q 'mode=sync index=JCI .*python -m app.sync run --index JCI' "$MOCK_LOG" || fail "default sync missing JCI run"
+
+# 2) Explicit jci region with extra args
+SYNC_EXTRA_ARGS="--skip-ticker-list --workers 2" run_sync jci
+grep -q 'python -m app.sync run --index JCI --skip-ticker-list --workers 2' "$MOCK_LOG" || fail "jci extra args not forwarded"
+
+# 3) US wave runs SP500, NDX, US_ETF in order without ensure_index
+run_sync us
+! grep -q 'mode=ensure' "$MOCK_LOG" || fail "us wave should not auto-create Index rows by default"
+us_ran="$(awk -F'index=' '/mode=sync/ {split($2, a, " "); print a[1]}' "$MOCK_LOG" | paste -sd ',')"
+[[ "$us_ran" == "SP500,NDX,US_ETF" ]] || fail "unexpected US wave indexes: $us_ran"
+
+# 4) sync.d/us.env override vs caller environment precedence
+cat > "$WORK/opt/sync.d/us.env" <<'EOF'
+SYNC_INDEX_CODES="SP500 QQQ"
+SYNC_EXTRA_ARGS="--skip-ticker-list"
+EOF
+run_sync us
+us_override="$(awk -F'index=' '/mode=sync/ {split($2, a, " "); print a[1]}' "$MOCK_LOG" | paste -sd ',')"
+[[ "$us_override" == "SP500,QQQ" ]] || fail "us.env override failed: $us_override"
+grep -q -- '--skip-ticker-list' "$MOCK_LOG" || fail "us.env SYNC_EXTRA_ARGS not applied"
+
+SYNC_INDEX_CODES="NDX" run_sync us
+us_caller="$(awk -F'index=' '/mode=sync/ {split($2, a, " "); print a[1]}' "$MOCK_LOG" | paste -sd ',')"
+[[ "$us_caller" == "NDX" ]] || fail "caller env did not beat us.env: $us_caller"
+rm -f "$WORK/opt/sync.d/us.env"
+
+# 5) Exit codes: 2 (warning -> 0), 3 (busy -> 0), 1 (failure continues wave, exits 1)
+echo 2 > "$WORK/rc/SP500"
+echo 3 > "$WORK/rc/NDX"
+out_warn="$(run_sync us 2>&1)" || fail "exit codes 2/3 should exit 0"
+grep -q 'WARNING: sync finished for us/SP500' <<<"$out_warn" || fail "missing warning log for exit 2"
+grep -q 'another sync for us/NDX is already running' <<<"$out_warn" || fail "missing skip log for exit 3"
+rm -f "$WORK/rc/SP500" "$WORK/rc/NDX"
+
+echo 1 > "$WORK/rc/SP500"
+set +e
+out_fail="$(run_sync us 2>&1)"
+rc_fail=$?
+set -e
+[[ "$rc_fail" -eq 1 ]] || fail "expected exit 1 when an index fails, got $rc_fail"
+grep -q 'mode=sync index=US_ETF' "$MOCK_LOG" || fail "wave did not continue to US_ETF after SP500 failure"
+grep -q 'ERROR: sync wave failed for region=us failed=SP500:1' <<<"$out_fail" || fail "missing wave failure summary: $out_fail"
+rm -f "$WORK/rc/SP500"
+
+# 6) Unknown region fails fast (exit 2) without calling docker
+: > "$MOCK_LOG"
+set +e
+bash "$DEPLOY_DIR/sync.sh" mars >/dev/null 2>&1
+rc_unknown=$?
+set -e
+[[ "$rc_unknown" -eq 2 ]] || fail "expected exit 2 for unknown region, got $rc_unknown"
+[[ ! -s "$MOCK_LOG" ]] || fail "unknown region should not invoke docker"
+
+# 7) Concurrent waves serialize via heavy-job.lock (non-overlapping [start, end])
+: > "$MOCK_LOG"
+MOCK_TAG=sg MOCK_SLEEP=0.4 bash "$DEPLOY_DIR/sync.sh" sg >/dev/null &
+p1=$!
+MOCK_TAG=jp MOCK_SLEEP=0.4 bash "$DEPLOY_DIR/sync.sh" jp >/dev/null &
+p2=$!
+wait "$p1" "$p2"
+python3 - "$MOCK_LOG" <<'PY'
+import re
+import sys
+
+spans = []
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for line in fh:
+        if "mode=sync" not in line:
+            continue
+        tag = line.split()[0]
+        m = re.search(r"start=(\d+) end=(\d+)", line)
+        assert m, line
+        spans.append((int(m.group(1)), int(m.group(2)), tag))
+
+assert len(spans) == 2, spans
+spans.sort()
+(s1, e1, t1), (s2, e2, t2) = spans
+assert e1 <= s2, f"concurrent sync waves overlapped: {(s1, e1, t1)} vs {(s2, e2, t2)}"
+print(f"flock serialization verified: {t1} finished before {t2} started")
+PY
+
+# 8) Lock contention timeout exits 1 with timeout message
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  set +e
+  lock_out="$(STOCKHUB_LOCK_TIMEOUT=1 bash "$DEPLOY_DIR/sync.sh" us 8>&- 2>&1)"
+  lock_rc=$?
+  set -e
+  [[ "$lock_rc" -ne 0 ]] || fail "expected non-zero exit when heavy-job.lock is held"
+  grep -q 'timed out waiting for' <<<"$lock_out" || fail "missing lock timeout message: $lock_out"
+)
+
+echo "timer and sync wave tests passed"
