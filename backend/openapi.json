@@ -3990,6 +3990,13 @@
           },
           "stats": {
             "$ref": "#/components/schemas/AuditStatsResponse"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Tiers",
+            "type": "object"
           }
         },
         "required": [
@@ -8753,6 +8760,54 @@
               ],
               "description": "Optional generic bucket filters as CSV key=value pairs",
               "title": "Bucket Filter"
+            }
+          },
+          {
+            "description": "Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded value within the home exchange (#189)",
+            "in": "query",
+            "name": "liquidity_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "mid",
+                    "high",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded value within the home exchange (#189)",
+              "title": "Liquidity Tier"
+            }
+          },
+          {
+            "description": "Optional market-cap tier frozen at fire time: tercile within the home exchange, 'unknown' when no market cap was observed by then (#189)",
+            "in": "query",
+            "name": "mcap_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "mid",
+                    "high",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional market-cap tier frozen at fire time: tercile within the home exchange, 'unknown' when no market cap was observed by then (#189)",
+              "title": "Mcap Tier"
             }
           }
         ],

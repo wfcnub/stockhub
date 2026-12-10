@@ -567,6 +567,20 @@ def get_signals_summary(
         pattern=NO_NUL_PATTERN,
         description="Optional generic bucket filters as CSV key=value pairs",
     ),
+    liquidity_tier: Literal["low", "mid", "high", "unknown"] | None = Query(
+        None,
+        description=(
+            "Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded "
+            "value within the home exchange (#189)"
+        ),
+    ),
+    mcap_tier: Literal["low", "mid", "high", "unknown"] | None = Query(
+        None,
+        description=(
+            "Optional market-cap tier frozen at fire time: tercile within the home exchange, "
+            "'unknown' when no market cap was observed by then (#189)"
+        ),
+    ),
     db: Session = Depends(get_db),
 ):
     """Return market-wide AuditStats for a detector and optional bucket filters."""
@@ -587,8 +601,13 @@ def get_signals_summary(
         bucket_filter=bucket_filter,
     )
 
+    tiers = {k: v for k, v in (("liquidity_tier", liquidity_tier), ("mcap_tier", mcap_tier)) if v}
+
     # Full-bucket or no-filter lookup hits signal_bucket_stats by PK in O(1).
-    if not bucket_filters or set(bucket_filters.keys()) == set(detector.bucket_keys):
+    # Tier filters are not part of the bucket hash, so they always aggregate on demand.
+    if not tiers and (
+        not bucket_filters or set(bucket_filters.keys()) == set(detector.bucket_keys)
+    ):
         b_hash = compute_bucket_hash(bucket_filters) if bucket_filters else ALL_BUCKET_HASH
         row = db.get(
             SignalBucketStats,
@@ -600,6 +619,7 @@ def get_signals_summary(
                 "detector_version": detector.version,
                 "scope": scope,
                 "bucket": bucket_filters,
+                "tiers": tiers,
                 "stats": _stats_row_to_dict(row),
                 "computed_at": row.computed_at.isoformat(),
             }
@@ -608,6 +628,7 @@ def get_signals_summary(
             "detector_version": detector.version,
             "scope": scope,
             "bucket": bucket_filters,
+            "tiers": tiers,
             "stats": _empty_audit_stats(horizon),
             "computed_at": None,
         }
@@ -644,6 +665,10 @@ def get_signals_summary(
     )
     if scope != SCOPE_ALL:
         stmt = stmt.where(Index.code == scope)
+    if liquidity_tier:
+        stmt = stmt.where(SignalEvent.liquidity_tier == liquidity_tier)
+    if mcap_tier:
+        stmt = stmt.where(SignalEvent.mcap_tier == mcap_tier)
 
     raw_rows = db.execute(stmt).all()
     if not raw_rows:
@@ -652,6 +677,7 @@ def get_signals_summary(
             "detector_version": detector.version,
             "scope": scope,
             "bucket": bucket_filters,
+            "tiers": tiers,
             "stats": _empty_audit_stats(horizon),
             "computed_at": None,
         }
@@ -691,6 +717,7 @@ def get_signals_summary(
         "detector_version": detector.version,
         "scope": scope,
         "bucket": bucket_filters,
+        "tiers": tiers,
         "stats": _agg_to_dict(agg, horizon),
         "computed_at": None,
     }
