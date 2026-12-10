@@ -69,7 +69,8 @@ def test_chart_keeps_dynamic_indicator_keys_and_mode_payloads(client: TestClient
     body = client.get("/api/v1/tickers/BBCA/chart", params={"macd_ma_type": "ema"}).json()
     assert list(body) == ["symbol", "range", "macd_ma_type", "data"]
     point = body["data"][0]
-    assert point["price"] == {"open": None, "high": 10.0, "low": 9.0, "close": 9.5, "volume": None}
+    # A stored zero volume stays 0; only a NULL column maps to null (#141).
+    assert point["price"] == {"open": None, "high": 10.0, "low": 9.0, "close": 9.5, "volume": 0}
     indicators = point["indicators"]
     assert indicators["ma_20"] == 9.25
     assert indicators["rsi_14"] == 55.0
