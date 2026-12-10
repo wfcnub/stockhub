@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.12.0)
+# StockHub Database Design (v1.13.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -463,6 +463,20 @@ Data-health log (#193): one row per stored close that the data source later chan
 | sync_id | VARCHAR(100) | NULL: `sync_jobs.sync_id` of the run that saw it (no FK; NULL outside a sync job) |
 
 Indexes `ix_price_revisions_detected_at (detected_at)` and `ix_price_revisions_ticker_id_date (ticker_id, date)`.
+### 20. corporate_actions
+Cash dividends and stock splits per ticker from Yahoo (#192), written by `python -m app.actions sync`. `value` is the dividend per share in the quote currency, or new shares per old share for a split (5.0 for 1:5, 0.1 for a 10:1 reverse split). Yahoo has no rights issues, so they are a known gap unless Yahoo books one as a split. A changed value replaces the stored one; nothing is deleted.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK |
+| ticker_id | INTEGER | NOT NULL, FK -> tickers.id ON DELETE CASCADE |
+| ex_date | DATE | NOT NULL |
+| action_type | VARCHAR(16) | NOT NULL, `dividend` \| `split` |
+| value | DOUBLE PRECISION | NOT NULL, > 0 |
+| source | VARCHAR(16) | NOT NULL, DEFAULT `yahoo` |
+| detected_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+Unique `(ticker_id, ex_date, action_type)`; index `ix_corporate_actions_ticker_id_ex_date`.
 
 ---
 
@@ -842,6 +856,21 @@ CREATE TABLE macro_observations (
     CONSTRAINT fk_macro_observations_series_id_macro_series FOREIGN KEY(series_id) REFERENCES macro_series (id) ON DELETE CASCADE
 );
 
+CREATE TABLE corporate_actions (
+    id BIGSERIAL NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    ex_date DATE NOT NULL,
+    action_type VARCHAR(16) NOT NULL,
+    value DOUBLE PRECISION NOT NULL,
+    source VARCHAR(16) DEFAULT 'yahoo' NOT NULL,
+    detected_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_corporate_actions PRIMARY KEY (id),
+    CONSTRAINT uq_corporate_actions_ticker_id_ex_date_action_type UNIQUE (ticker_id, ex_date, action_type),
+    CONSTRAINT ck_corporate_actions_action_type_valid CHECK (action_type IN ('dividend', 'split')),
+    CONSTRAINT ck_corporate_actions_value_positive CHECK (value > 0),
+    CONSTRAINT fk_corporate_actions_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_corporate_actions_ticker_id_ex_date ON corporate_actions (ticker_id, ex_date);
 CREATE TABLE price_revisions (
     id BIGSERIAL NOT NULL,
     ticker_id INTEGER NOT NULL,
@@ -863,6 +892,7 @@ CREATE INDEX ix_price_revisions_ticker_id_date ON price_revisions (ticker_id, da
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.13.0 | 2026-12-10 | Revision `0012` (corporate actions, #192), expand-only: new `corporate_actions` table. No stored price is rewritten. Chained onto `0010` (head after #193). |
 | 1.12.0 | 2026-12-10 | Revision `0010` (data health, #193), expand-only: new `price_revisions` table, written by the sync before a stored close is overwritten and pruned after `DATA_HEALTH_RETENTION_DAYS`. No existing table changes. Chained onto `0011` (#143, DB 1.11.0), which merged first; the head is now `0010`. |
 | 1.11.0 | 2026-12-10 | Revision `0011` (macro series, #143), expand-only: new `macro_series` and `macro_observations`. Chained onto `0009` (#189); `0010` stays reserved for #193 (price_revisions). |
 | 1.10.0 | 2026-12-10 | Revision `0009` (expand-only, #189): nullable `signal_events.liquidity_tier` and `mcap_tier` with check constraints (`low`/`mid`/`high`/`unknown`). Filled once per event by every signal backfill/update run or `python -m app.signals assign-tiers`, from data dated on or before `signal_date`; never rewritten. Not part of `bucket`/`bucket_hash`. |

@@ -817,6 +817,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tickers/{symbol}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ticker Actions
+         * @description Stored dividends and splits of a ticker, oldest first (#192).
+         */
+        get: operations["get_ticker_actions_api_v1_tickers__symbol__actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tickers/{symbol}/chart": {
         parameters: {
             query?: never;
@@ -1198,6 +1218,37 @@ export interface components {
             strategy_id: string;
             /** Sub Type */
             sub_type: string;
+        };
+        /**
+         * CorporateActionItem
+         * @description One dividend or split (#192).
+         */
+        CorporateActionItem: {
+            /**
+             * Action Type
+             * @enum {string}
+             */
+            action_type: "dividend" | "split";
+            /** Ex Date */
+            ex_date: string;
+            /** History */
+            history?: ("consistent" | "unadjusted" | "unknown") | null;
+            /** Value */
+            value: number;
+        };
+        /**
+         * CorporateActionsResponse
+         * @description Response for GET /tickers/{symbol}/actions (#192).
+         */
+        CorporateActionsResponse: {
+            /** Actions */
+            actions: components["schemas"]["CorporateActionItem"][];
+            /** Currency */
+            currency: string;
+            /** Source */
+            source: string;
+            /** Symbol */
+            symbol: string;
         };
         /** DataHealthCheck */
         DataHealthCheck: {
@@ -5158,6 +5209,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TickerDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticker_actions_api_v1_tickers__symbol__actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporateActionsResponse"];
                 };
             };
             /** @description Not Found */

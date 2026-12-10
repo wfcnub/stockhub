@@ -694,6 +694,82 @@
         "title": "ConfluenceSignalResponse",
         "type": "object"
       },
+      "CorporateActionItem": {
+        "description": "One dividend or split (#192).",
+        "properties": {
+          "action_type": {
+            "enum": [
+              "dividend",
+              "split"
+            ],
+            "title": "Action Type",
+            "type": "string"
+          },
+          "ex_date": {
+            "title": "Ex Date",
+            "type": "string"
+          },
+          "history": {
+            "anyOf": [
+              {
+                "enum": [
+                  "consistent",
+                  "unadjusted",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ex_date",
+          "action_type",
+          "value"
+        ],
+        "title": "CorporateActionItem",
+        "type": "object"
+      },
+      "CorporateActionsResponse": {
+        "description": "Response for GET /tickers/{symbol}/actions (#192).",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/CorporateActionItem"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "currency",
+          "source",
+          "actions"
+        ],
+        "title": "CorporateActionsResponse",
+        "type": "object"
+      },
       "DataHealthCheck": {
         "properties": {
           "count": {
@@ -10902,6 +10978,60 @@
           }
         },
         "summary": "Get Ticker",
+        "tags": [
+          "tickers",
+          "tickers"
+        ]
+      }
+    },
+    "/api/v1/tickers/{symbol}/actions": {
+      "get": {
+        "description": "Stored dividends and splits of a ticker, oldest first (#192).",
+        "operationId": "get_ticker_actions_api_v1_tickers__symbol__actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorporateActionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ticker Actions",
         "tags": [
           "tickers",
           "tickers"
