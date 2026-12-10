@@ -32,9 +32,28 @@ describe('HeroSection with TanStack Query', () => {
     renderHero();
 
     expect(await screen.findByText('850')).toBeInTheDocument();
+    expect(screen.getByText(/indexes, screened/)).toBeInTheDocument();
+    expect(screen.getByText('01 Apr 2026, 17:30 WIB')).toBeInTheDocument();
     expect(api.getStats).toHaveBeenCalledTimes(1);
     // The query function receives an AbortSignal for cancellation.
     expect(api.getStats.mock.calls[0][0]).toHaveProperty('signal');
+  });
+
+  it('uses singular wording when there is 1 index or 1 ticker', async () => {
+    api.getStats.mockResolvedValue({
+      total_tickers: 1,
+      total_indexes: 1,
+      last_global_sync: '2026-04-01T10:30:00+00:00',
+      indexes: [{ code: 'JCI', name: 'Jakarta Composite Index', ticker_count: 1 }],
+    });
+
+    renderHero();
+
+    expect(await screen.findByText('Jakarta Composite Index')).toBeInTheDocument();
+    expect(screen.getByText(/ticker in/)).toBeInTheDocument();
+    expect(screen.getByText(/index, screened/)).toBeInTheDocument();
+    expect(screen.queryByText(/indexes, screened/)).not.toBeInTheDocument();
+    expect(screen.getByText('1 ticker')).toBeInTheDocument();
   });
 
   it('shows the failure state with the error message and does not retry', async () => {

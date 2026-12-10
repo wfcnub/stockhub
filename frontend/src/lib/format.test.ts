@@ -3,6 +3,7 @@ import {
   formatCompact,
   formatDate,
   formatDateTime,
+  formatDateTimeWib,
   formatDecimal,
   formatInteger,
   formatNumber,
@@ -62,5 +63,12 @@ describe('format', () => {
     expect(formatted).toMatch(/^\d{2} [A-Z][a-z]{2} 2026, \d{2}:\d{2}$/);
     expect(formatDateTime(null, 'not yet')).toBe('not yet');
     expect(formatDateTime('invalid', 'not yet')).toBe('not yet');
+  });
+
+  it('formats date-times in WIB (Asia/Jakarta) with a fallback', () => {
+    expect(formatDateTimeWib('2026-04-01T10:30:00Z')).toBe('01 Apr 2026, 17:30 WIB');
+    expect(formatDateTimeWib('2026-04-01T20:15:00+00:00')).toBe('02 Apr 2026, 03:15 WIB');
+    expect(formatDateTimeWib(null, 'not yet')).toBe('not yet');
+    expect(formatDateTimeWib('invalid', 'not yet')).toBe('not yet');
   });
 });

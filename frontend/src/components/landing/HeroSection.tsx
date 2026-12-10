@@ -7,7 +7,7 @@ import { statsQuery } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
-import { formatDateTime, formatInteger } from '@/lib/format';
+import { formatDateTimeWib, formatInteger } from '@/lib/format';
 
 /** Dashboard hero: what StockHub covers, from live stats, and the two ways in. */
 export function HeroSection() {
@@ -45,9 +45,9 @@ export function HeroSection() {
               <span className="font-semibold text-foreground tabular-nums">
                 {stats ? formatInteger(stats.total_tickers) : '—'}
               </span>{' '}
-              tickers in{' '}
-              <span className="font-semibold text-foreground tabular-nums">{stats?.total_indexes ?? '—'}</span> indexes,
-              screened for RSI divergences and triangle patterns.
+              {stats?.total_tickers === 1 ? 'ticker' : 'tickers'} in{' '}
+              <span className="font-semibold text-foreground tabular-nums">{stats?.total_indexes ?? '—'}</span>{' '}
+              {stats?.total_indexes === 1 ? 'index' : 'indexes'}, screened for RSI divergences and triangle patterns.
             </p>
           )}
 
@@ -73,7 +73,7 @@ export function HeroSection() {
               ) : error ? (
                 'Failed'
               ) : (
-                formatDateTime(stats?.last_global_sync, 'not yet')
+                formatDateTimeWib(stats?.last_global_sync, 'not yet')
               )}
             </dd>
           </div>
@@ -90,7 +90,7 @@ export function HeroSection() {
                     <li key={index.code} className="flex items-baseline justify-between gap-3">
                       <span className="truncate font-medium">{index.name}</span>
                       <span className="shrink-0 text-muted-foreground tabular-nums">
-                        {formatInteger(index.ticker_count)} tickers
+                        {formatInteger(index.ticker_count)} {index.ticker_count === 1 ? 'ticker' : 'tickers'}
                       </span>
                     </li>
                   ))}

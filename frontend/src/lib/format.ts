@@ -120,6 +120,16 @@ const dateTimeFormatter = new Intl.DateTimeFormat(DATE_LOCALE, {
   hour12: false,
 });
 
+const wibDateTimeFormatter = new Intl.DateTimeFormat(DATE_LOCALE, {
+  year: 'numeric',
+  month: 'short',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  timeZone: 'Asia/Jakarta',
+});
+
 function toValidDate(value: string | Date | null | undefined): { date: Date; dateOnly: boolean } | null {
   if (value === null || value === undefined || value === '') return null;
   if (value instanceof Date) {
@@ -142,4 +152,11 @@ export function formatDateTime(value: string | Date | null | undefined, fallback
   const parsed = toValidDate(value);
   if (!parsed) return fallback;
   return dateTimeFormatter.format(parsed.date);
+}
+
+/** A date and 24-hour time in Western Indonesian Time (Asia/Jakarta): 02 Mar 2026, 17:30 WIB. */
+export function formatDateTimeWib(value: string | Date | null | undefined, fallback = EMPTY): string {
+  const parsed = toValidDate(value);
+  if (!parsed) return fallback;
+  return `${wibDateTimeFormatter.format(parsed.date)} WIB`;
 }
