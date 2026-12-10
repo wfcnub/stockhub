@@ -284,6 +284,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/screener/fundamentals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fundamentals Screener
+         * @description Active tickers with their latest fundamentals. A range filter drops rows where that
+         *     field is missing; leave it unset to keep them.
+         */
+        get: operations["fundamentals_screener_api_v1_screener_fundamentals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/screener/fundamentals/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fundamentals Coverage
+         * @description How many active tickers have each fundamental field in their latest metrics row.
+         */
+        get: operations["fundamentals_coverage_api_v1_screener_fundamentals_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/screener/triangles": {
         parameters: {
             query?: never;
@@ -602,6 +643,99 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Watchlists
+         * @description All watchlists, oldest first, with their item counts.
+         */
+        get: operations["list_watchlists_api_v1_watchlists_get"];
+        put?: never;
+        /**
+         * Create Watchlist
+         * @description Create a named watchlist. Names are unique, case-insensitively.
+         */
+        post: operations["create_watchlist_api_v1_watchlists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Watchlist
+         * @description A watchlist with one row per ticker: last close and change, 20-day median traded value,
+         *     signals still open at the default horizon, and this ticker's own track record.
+         */
+        get: operations["get_watchlist_api_v1_watchlists__watchlist_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Watchlist
+         * @description Delete a watchlist and its items. Tickers and signals are untouched.
+         */
+        delete: operations["delete_watchlist_api_v1_watchlists__watchlist_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename Watchlist
+         * @description Rename a watchlist.
+         */
+        patch: operations["rename_watchlist_api_v1_watchlists__watchlist_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Watchlist Item
+         * @description Add a ticker by symbol. 404 for an unknown symbol, 409 if it is already on the list.
+         */
+        post: operations["add_watchlist_item_api_v1_watchlists__watchlist_id__items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlists/{watchlist_id}/items/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Watchlist Item
+         * @description Remove a ticker from a watchlist. 404 if the list or the item does not exist.
+         */
+        delete: operations["remove_watchlist_item_api_v1_watchlists__watchlist_id__items__symbol__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -964,6 +1098,103 @@ export interface components {
         ErrorDetail: {
             /** Detail */
             detail: string;
+        };
+        /** FundamentalsCoverageResponse */
+        FundamentalsCoverageResponse: {
+            /** Active Tickers */
+            active_tickers: number;
+            /** Fields */
+            fields: components["schemas"]["FundamentalsFieldCoverage"][];
+            /** Index Code */
+            index_code: string | null;
+            /** Newest As Of */
+            newest_as_of: string | null;
+            /** Oldest As Of */
+            oldest_as_of: string | null;
+            /** Stale */
+            stale: number;
+            /** Stale After Days */
+            stale_after_days: number;
+            /** With Metrics */
+            with_metrics: number;
+        };
+        /** FundamentalsFieldCoverage */
+        FundamentalsFieldCoverage: {
+            /** Available */
+            available: number;
+            /** Coverage Pct */
+            coverage_pct: number | null;
+            /** Field */
+            field: string;
+        };
+        /** FundamentalsRow */
+        FundamentalsRow: {
+            /**
+             * Active Signals
+             * @description signal events still pending at the default horizon
+             */
+            active_signals: number;
+            /**
+             * As Of
+             * @description observation_date of the latest key_metrics row
+             */
+            as_of: string | null;
+            /** Avg Traded Value 20D */
+            avg_traded_value_20d: number | null;
+            /**
+             * Dividend Yield
+             * @description percent
+             */
+            dividend_yield: number | null;
+            /** Eps */
+            eps: number | null;
+            /** Index Code */
+            index_code: string;
+            /** Last Close */
+            last_close: number | null;
+            /** Last Date */
+            last_date: string | null;
+            /**
+             * Market Cap
+             * @description quote currency
+             */
+            market_cap: number | null;
+            /**
+             * Missing
+             * @description fundamental fields that are null in the latest row
+             */
+            missing: string[];
+            /** Name */
+            name: string | null;
+            /** Pbv */
+            pbv: number | null;
+            /** Pe Ratio */
+            pe_ratio: number | null;
+            /**
+             * Roe
+             * @description percent
+             */
+            roe: number | null;
+            /** Sector */
+            sector: string | null;
+            /**
+             * Stale
+             * @description as_of is missing or more than `stale_after_days` older than the newest as_of
+             */
+            stale: boolean;
+            /** Symbol */
+            symbol: string;
+        };
+        /** FundamentalsScreenerResponse */
+        FundamentalsScreenerResponse: {
+            /** Newest As Of */
+            newest_as_of: string | null;
+            /** Results */
+            results: components["schemas"]["FundamentalsRow"][];
+            /** Stale After Days */
+            stale_after_days: number;
+            /** Total */
+            total: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1808,6 +2039,140 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** WatchlistActiveSignal */
+        WatchlistActiveSignal: {
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Direction */
+            direction: string;
+            /** Entry Price */
+            entry_price: number;
+            /** Event Id */
+            event_id: number;
+            /** Invalidation Level */
+            invalidation_level: number | null;
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /** Sub Type */
+            sub_type: string;
+            /** Target Level */
+            target_level: number | null;
+        };
+        /** WatchlistCreate */
+        WatchlistCreate: {
+            /** Name */
+            name: string;
+        };
+        /** WatchlistDetailResponse */
+        WatchlistDetailResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Items */
+            items: components["schemas"]["WatchlistItemRow"][];
+            /** Name */
+            name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** WatchlistItemCreate */
+        WatchlistItemCreate: {
+            /** Note */
+            note?: string | null;
+            /** Symbol */
+            symbol: string;
+        };
+        /** WatchlistItemRow */
+        WatchlistItemRow: {
+            /** Active Signals */
+            active_signals: components["schemas"]["WatchlistActiveSignal"][];
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+            /** Avg Traded Value 20D */
+            avg_traded_value_20d: number | null;
+            /** Change Pct */
+            change_pct: number | null;
+            /** Last Close */
+            last_close: number | null;
+            /** Last Date */
+            last_date: string | null;
+            /** Name */
+            name: string | null;
+            /** Note */
+            note: string | null;
+            /** Prev Close */
+            prev_close: number | null;
+            /** Sector */
+            sector: string | null;
+            /** Symbol */
+            symbol: string;
+            /** Track Record */
+            track_record: components["schemas"]["WatchlistTrackRecord"][];
+        };
+        /** WatchlistRename */
+        WatchlistRename: {
+            /** Name */
+            name: string;
+        };
+        /** WatchlistSummary */
+        WatchlistSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Item Count */
+            item_count: number;
+            /** Name */
+            name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * WatchlistTrackRecord
+         * @description This ticker's resolved outcomes for one detector at the default horizon (net of fees).
+         */
+        WatchlistTrackRecord: {
+            /** Avg Net Return Pct */
+            avg_net_return_pct: number | null;
+            /** Detector Id */
+            detector_id: string;
+            /** Hits */
+            hits: number;
+            /** Horizon */
+            horizon: number;
+            /** Low Sample */
+            low_sample: boolean;
+            /** N */
+            n: number;
+            /** Win Rate */
+            win_rate: number | null;
+        };
+        /** WatchlistsListResponse */
+        WatchlistsListResponse: {
+            /** Watchlists */
+            watchlists: components["schemas"]["WatchlistSummary"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -2458,6 +2823,132 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fundamentals_screener_api_v1_screener_fundamentals_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI */
+                index_code?: string | null;
+                /** @description Sector, case-insensitive */
+                sector?: string | null;
+                /** @description Minimum P/E */
+                min_pe?: number | null;
+                /** @description Maximum P/E */
+                max_pe?: number | null;
+                /** @description Minimum P/BV */
+                min_pbv?: number | null;
+                /** @description Maximum P/BV */
+                max_pbv?: number | null;
+                /** @description Minimum dividend yield, percent */
+                min_dividend_yield?: number | null;
+                /** @description Maximum dividend yield, percent */
+                max_dividend_yield?: number | null;
+                /** @description Minimum ROE, percent */
+                min_roe?: number | null;
+                /** @description Maximum ROE, percent */
+                max_roe?: number | null;
+                /** @description Minimum market cap, quote currency */
+                min_market_cap?: number | null;
+                /** @description Maximum market cap, quote currency */
+                max_market_cap?: number | null;
+                /** @description Minimum 20-day median close * volume */
+                min_traded_value?: number | null;
+                /** @description true: only tickers with a pending signal; false: only without */
+                has_active_signal?: boolean | null;
+                /** @description Count only this detector's signals for has_active_signal and active_signals */
+                signal_detector?: string | null;
+                /** @description Drop rows whose metrics are stale */
+                exclude_stale?: boolean;
+                /** @description Sort field; nulls always last */
+                sort?: "symbol" | "pe_ratio" | "pbv" | "dividend_yield" | "roe" | "eps" | "market_cap" | "avg_traded_value_20d" | "as_of";
+                order?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundamentalsScreenerResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fundamentals_coverage_api_v1_screener_fundamentals_coverage_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI */
+                index_code?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundamentalsCoverageResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3203,6 +3694,318 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
                 };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_watchlists_api_v1_watchlists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistsListResponse"];
+                };
+            };
+        };
+    };
+    create_watchlist_api_v1_watchlists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_watchlist_api_v1_watchlists__watchlist_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistDetailResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_watchlist_api_v1_watchlists__watchlist_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_watchlist_api_v1_watchlists__watchlist_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_watchlist_item_api_v1_watchlists__watchlist_id__items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchlistItemCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_watchlist_item_api_v1_watchlists__watchlist_id__items__symbol__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+                watchlist_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not Found */
             404: {

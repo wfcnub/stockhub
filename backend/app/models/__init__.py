@@ -6,6 +6,7 @@ from app.models.price import DailyPrice, SyncStatus
 from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
 from app.models.sync_job import SyncJob
 from app.models.ticker import Ticker
+from app.models.watchlist import Watchlist, WatchlistItem
 
 __all__ = [
     "Base",
@@ -22,4 +23,6 @@ __all__ = [
     "SignalEvent",
     "SignalOutcome",
     "SignalBucketStats",
+    "Watchlist",
+    "WatchlistItem",
 ]

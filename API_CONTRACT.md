@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.4.0)
+# StockHub API Contract (v1.6.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -33,6 +33,15 @@
 | `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
 | `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
 | `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
+| `/watchlists` | GET | List watchlists with item counts |
+| `/watchlists` | POST | Create a named watchlist |
+| `/watchlists/{watchlist_id}` | GET | Watchlist rows: last close, change, liquidity, open signals, per-ticker track record |
+| `/watchlists/{watchlist_id}` | PATCH | Rename a watchlist |
+| `/watchlists/{watchlist_id}` | DELETE | Delete a watchlist and its items |
+| `/watchlists/{watchlist_id}/items` | POST | Add a ticker to a watchlist |
+| `/watchlists/{watchlist_id}/items/{symbol}` | DELETE | Remove a ticker from a watchlist |
+| `/screener/fundamentals` | GET | Fundamentals screener: P/E, P/BV, dividend yield, ROE, market cap with liquidity and signal filters |
+| `/screener/fundamentals/coverage` | GET | Per-field fundamentals coverage for active tickers |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -643,7 +652,7 @@ Returns recent divergence signals across market.
 }
 ```
 
-`edge_status` (v1.4.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
+`edge_status` (v1.6.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
 
 ---
 
@@ -784,7 +793,7 @@ Detection notes:
   - 2+ closes: confirmed breakout (high baseline).
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
-- `edge_status` (v1.4.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
+- `edge_status` (v1.6.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
 - `404`: `Index not found` when `index_code` is unknown/inactive
@@ -1030,10 +1039,10 @@ Shared `AuditStats` shape:
 ```
 `low_sample` is `true` when `n < 30`. `expectancy_pct` is mean `exit_return_pct` across resolved signals (invalidated signals are booked at the close of their invalidation bar, net of round-trip `fee_bps`).
 
-`edge_status` (#186, v1.4.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
+`edge_status` (#186, v1.6.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
 - `edge`: `baseline_excess_ci_low > 0`
 - `no_edge`: `baseline_excess_ci_high < 0`
-- `unproven`: the CI straddles 0, `low_sample` is `true`, or no CI is stored yet (stats rebuilt before v1.4.0 read as `unproven` until the next post-sync rebuild).
+- `unproven`: the CI straddles 0, `low_sample` is `true`, or no CI is stored yet (stats rebuilt before v1.6.0 read as `unproven` until the next post-sync rebuild).
 
 The backend never filters on `edge_status`; clients decide what to show.
 
@@ -1194,6 +1203,118 @@ Returns the event's similarity-bucket `AuditStats` and recent historical example
 
 ---
 
+## 13. Watchlists
+
+Named lists of tickers (#190). Single-user for now: there is no owner and no auth model change. Names are trimmed, inner whitespace collapsed, 1-80 characters, unique case-insensitively. Limits: 50 watchlists, 200 tickers per watchlist (`409` when exceeded). Malformed JSON bodies return `400`, invalid fields `422`.
+
+### GET /watchlists
+
+```json
+{"watchlists": [{"id": 1, "name": "Banks", "item_count": 3, "created_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-10T08:05:00Z"}]}
+```
+
+Ordered by `created_at`, then `id`.
+
+### POST /watchlists
+
+Body `{"name": "Banks"}`. Returns `201` with the summary object above. `409` if the name exists (case-insensitive) or the 50-list limit is reached.
+
+### PATCH /watchlists/{watchlist_id}
+
+Body `{"name": "Big banks"}`. Returns `200` with the summary. `404` unknown list, `409` name taken.
+
+### DELETE /watchlists/{watchlist_id}
+
+`204`, no body. Deletes the list and its items only; tickers and signals are untouched. `404` unknown list.
+
+### POST /watchlists/{watchlist_id}/items
+
+Body `{"symbol": "BBCA", "note": "optional, up to 500 chars"}`. The symbol is upper-cased. Returns `201` with the list summary (new `item_count`). `404` unknown list or ticker, `409` already on the list or the 200-ticker limit is reached.
+
+### DELETE /watchlists/{watchlist_id}/items/{symbol}
+
+`204`, no body. `404` if the list does not exist or the ticker is not on it.
+
+### GET /watchlists/{watchlist_id}
+
+```json
+{
+  "id": 1, "name": "Banks", "created_at": "...", "updated_at": "...",
+  "items": [{
+    "symbol": "BBCA", "name": "Bank Central Asia Tbk", "sector": "Financial Services",
+    "note": null, "added_at": "2026-12-10T08:05:00Z",
+    "last_date": "2026-12-09", "last_close": 9875.0, "prev_close": 9800.0, "change_pct": 0.77,
+    "avg_traded_value_20d": 1.2e12,
+    "active_signals": [{"event_id": 123, "detector_id": "triangle", "detector_version": "1.0.0", "direction": "bullish", "sub_type": "symmetrical", "signal_date": "2026-12-02", "entry_price": 9700.0, "invalidation_level": 9500.0, "target_level": 10400.0}],
+    "track_record": [{"detector_id": "triangle", "horizon": 20, "n": 7, "hits": 3, "win_rate": 0.43, "avg_net_return_pct": 0.9, "low_sample": true}]
+  }]
+}
+```
+
+- Items are ordered by `added_at`.
+- `last_close` / `prev_close` are the two most recent stored closes; `change_pct` is `null` without a previous close (or when it is 0). All price fields are `null` for a ticker with no prices.
+- `avg_traded_value_20d`: 20-day median `close * volume`, the same definition as the screener rows.
+- `active_signals`: persisted signal events whose default-horizon (20 bars) outcome is still `pending`, newest first, at most 5 per ticker.
+- `track_record`: this ticker's own resolved outcomes (`hit`, `miss`, `invalidated`) at the default horizon, per detector, net of fees. `low_sample` is `true` when `n < 30`, which is almost always the case for a single ticker; read it as anecdotal, not as an edge.
+- `404` unknown list.
+
+---
+
+## 14. Fundamentals screener
+
+Latest company fundamentals per active ticker (#194), from the company-info sync (Yahoo quote summary, one `key_metrics` row per ticker per sync day). Units: `pe_ratio` and `pbv` are ratios, `dividend_yield` and `roe` are percent, `eps` is per share, and `market_cap` is in the quote currency. Yahoo leaves fields empty for many IDX names, so every row says which fields are missing and how old they are.
+
+### GET /screener/fundamentals
+
+Query parameters (all optional):
+
+| Parameter | Meaning |
+|-----------|---------|
+| `index_code` | Only this index (`404` if unknown). Default: all active indexes |
+| `sector` | Exact sector, case-insensitive |
+| `min_pe`, `max_pe`, `min_pbv`, `max_pbv`, `min_dividend_yield`, `max_dividend_yield`, `min_roe`, `max_roe`, `min_market_cap`, `max_market_cap` | Inclusive ranges. A range drops rows where that field is missing. `400` when min > max |
+| `min_traded_value` | Minimum 20-day median `close * volume` (same definition as the other screeners) |
+| `has_active_signal` | `true`: only tickers with a signal still `pending` at the default 20-bar horizon; `false`: only tickers without |
+| `signal_detector` | Count only this detector's signals (`404` if unknown) |
+| `exclude_stale` | Drop rows whose metrics are stale (default `false`) |
+| `sort` | `market_cap` (default), `symbol`, `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `avg_traded_value_20d`, `as_of`. Missing values always sort last |
+| `order` | `desc` (default) or `asc` |
+| `limit`, `offset` | 1-500 (default 50), offset default 0 |
+
+```json
+{
+  "total": 1, "newest_as_of": "2026-12-09", "stale_after_days": 14,
+  "results": [{
+    "symbol": "TLKM", "name": "Telkom Indonesia", "sector": "Communication Services", "index_code": "JCI",
+    "as_of": "2026-12-09", "stale": false,
+    "pe_ratio": 12.0, "pbv": 2.0, "dividend_yield": 6.5, "roe": null, "eps": 230.0, "market_cap": 300000000000000,
+    "missing": ["roe"],
+    "last_date": "2026-12-09", "last_close": 3000.0, "avg_traded_value_20d": 30000.0,
+    "active_signals": 1
+  }]
+}
+```
+
+- `as_of` is the date of the ticker's latest metrics row; values come only from that row. A field Yahoo dropped that day is `null` and listed in `missing`.
+- `stale` is true when `as_of` is missing or more than `stale_after_days` (14) days older than `newest_as_of`, the newest `as_of` in the result scope.
+- Active tickers of active indexes only.
+
+### GET /screener/fundamentals/coverage
+
+Query: `index_code` (optional). How many active tickers have each field in their latest row; the source for the per-index coverage report.
+
+```json
+{
+  "index_code": "JCI", "active_tickers": 943, "with_metrics": 900, "stale": 60,
+  "newest_as_of": "2026-12-09", "oldest_as_of": "2026-10-30", "stale_after_days": 14,
+  "fields": [{"field": "pe_ratio", "available": 610, "coverage_pct": 64.7}]
+}
+```
+
+(Example numbers, not measured.) `fields` lists `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `market_cap` in that order; `coverage_pct` is `null` when there are no active tickers.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1239,7 +1360,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.4.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
+| 1.6.0 | 2026-12-10 | Edge gate (#186), additive only: `AuditStats` gains `baseline_excess_ci_low`, `baseline_excess_ci_high` (95% cluster-bootstrap CI of `baseline_excess_pct`) and `edge_status` (`edge` \| `no_edge` \| `unproven`). `GET /detectors` adds `edge_status` per detector version and per strategy (20-bar default horizon). Every row of `GET /screener/divergences` and `GET /screener/triangles` adds `edge_status` from its strategy's 20-bar `scope="ALL"` stats (triangles in `potential` state are `unproven`). The backend does not filter rows. |
+| 1.5.0 | 2026-12-10 | Added the fundamentals screener (#194): `GET /screener/fundamentals` and `GET /screener/fundamentals/coverage`. Additive only; `GET /screener` is unchanged. |
+| 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |
 | 1.2.10 | 2026-12-09 | `GET /sync/progress` now returns `200 {"status": "idle"}` (no job fields) when `sync_id` is omitted and no sync job is active, instead of `404` (#126). Explicit unknown `sync_id` still returns `404`. |

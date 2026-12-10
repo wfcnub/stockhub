@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.5.0)
+# StockHub Database Design (v1.6.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -311,6 +311,31 @@ Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_ve
 | low_sample | BOOLEAN | NOT NULL, DEFAULT true |
 | computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
+### 11. watchlists
+Named watchlists (#190). Single-user for now: no owner column.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | SERIAL | PK |
+| name | VARCHAR(80) | NOT NULL, UNIQUE (`uq_watchlists_name`), CHECK `length(btrim(name)) > 0` |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| updated_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+The API also rejects names that differ only by case.
+
+### 12. watchlist_items
+One ticker on one watchlist.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| watchlist_id | INTEGER | NOT NULL, FK `watchlists.id` ON DELETE CASCADE |
+| ticker_id | INTEGER | NOT NULL, FK `tickers.id` ON DELETE CASCADE, indexed (`ix_watchlist_items_ticker_id`) |
+| note | VARCHAR(500) | NULL |
+| added_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+`uq_watchlist_items_watchlist_ticker UNIQUE (watchlist_id, ticker_id)` also serves lookups by watchlist.
+
 ---
 
 ## Migrations
@@ -525,6 +550,29 @@ CREATE TABLE signal_bucket_stats (
     computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     CONSTRAINT pk_signal_bucket_stats PRIMARY KEY (detector_id, detector_version, bucket_hash, horizon_bars, scope)
 );
+
+CREATE TABLE watchlists (
+    id SERIAL NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_watchlists PRIMARY KEY (id),
+    CONSTRAINT uq_watchlists_name UNIQUE (name),
+    CONSTRAINT ck_watchlists_name_not_blank CHECK (length(btrim(name)) > 0)
+);
+
+CREATE TABLE watchlist_items (
+    id BIGSERIAL NOT NULL,
+    watchlist_id INTEGER NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    note VARCHAR(500),
+    added_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_watchlist_items PRIMARY KEY (id),
+    CONSTRAINT uq_watchlist_items_watchlist_ticker UNIQUE (watchlist_id, ticker_id),
+    CONSTRAINT fk_watchlist_items_watchlist_id_watchlists FOREIGN KEY(watchlist_id) REFERENCES watchlists (id) ON DELETE CASCADE,
+    CONSTRAINT fk_watchlist_items_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_watchlist_items_ticker_id ON watchlist_items (ticker_id);
 ```
 
 ---
@@ -533,7 +581,8 @@ CREATE TABLE signal_bucket_stats (
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.5.0 | 2026-12-10 | Revision `0004` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
+| 1.6.0 | 2026-12-10 | Revision `0005` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
+| 1.5.0 | 2026-12-10 | Revision `0004`: added `watchlists` and `watchlist_items` tables (#190). Expand-only. |
 | 1.4.0 | 2026-12-09 | Revision `0003`: added `signal_events`, `signal_outcomes`, and `signal_bucket_stats` tables for persisted historical signal detection, outcome grading, and market-wide bucket statistics (#132). |
 | 1.3.1 | 2026-12-07 | No schema change. `key_metrics` and `tickers.name`/`sector`/`industry` are now filled by the sync worker (see the `key_metrics` section). `sync_status.status = 'error'` with `error_message` `NoPriceDataError: ...` marks a ticker the source has no data for on a first or full sync. |
 | 1.3.0 | 2026-11-15 | Revision `0002`: `sync_jobs.failed_tickers INTEGER NOT NULL DEFAULT 0`. Sync upserts use `ON CONFLICT` on `uq_prices_ticker_id_date` and `uq_technical_indicators_natural_key` and skip unchanged rows. |
