@@ -303,6 +303,9 @@ export const MA_PERIOD_OPTIONS = [
 export type FundamentalsRow = Schemas['FundamentalsRow'];
 export type FundamentalsScreenerResponse = Schemas['FundamentalsScreenerResponse'];
 export type FundamentalsCoverageResponse = Schemas['FundamentalsCoverageResponse'];
+
+/** `GET /fx/rates` (#143): units of each quote currency for one unit of `base`. */
+export type FxRatesResponse = Schemas['FxRatesResponse'];
 export type FundamentalsFieldCoverage = Schemas['FundamentalsFieldCoverage'];
 export type FundamentalsScreenerParams = NonNullable<
   operations['fundamentals_screener_api_v1_screener_fundamentals_get']['parameters']['query']

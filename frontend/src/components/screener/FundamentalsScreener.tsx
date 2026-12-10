@@ -19,7 +19,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { DetectorRegistryEntry } from '@/lib/chartPageState';
 import { liquidityCurrency, marketQueryParams, type MarketFilter } from '@/lib/markets';
 import { tickerHref } from '@/lib/symbols';
-import { formatAmountCompact, formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
+import { Amount } from '@/components/screener/AmountCurrency';
+import { formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
 import {
   DEFAULT_FUNDAMENTALS_FILTERS,
   FIELD_LABELS,
@@ -428,7 +429,7 @@ const COLUMNS: Column[] = [
     align: 'right',
     render: (row) => (
       <Metric row={row} field="market_cap">
-        {formatAmountCompact(row.market_cap, row.currency)}
+        <Amount value={row.market_cap} currency={row.currency} />
       </Metric>
     ),
   },
@@ -492,7 +493,7 @@ const COLUMNS: Column[] = [
     label: 'Traded 20d',
     sort: 'avg_traded_value_20d',
     align: 'right',
-    render: (row) => formatAmountCompact(row.avg_traded_value_20d, row.currency),
+    render: (row) => <Amount value={row.avg_traded_value_20d} currency={row.currency} />,
   },
   {
     key: 'active_signals',
