@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.3.1)
+# StockHub API Contract (v1.4.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -33,6 +33,13 @@
 | `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
 | `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
 | `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
+| `/watchlists` | GET | List watchlists with item counts |
+| `/watchlists` | POST | Create a named watchlist |
+| `/watchlists/{watchlist_id}` | GET | Watchlist rows: last close, change, liquidity, open signals, per-ticker track record |
+| `/watchlists/{watchlist_id}` | PATCH | Rename a watchlist |
+| `/watchlists/{watchlist_id}` | DELETE | Delete a watchlist and its items |
+| `/watchlists/{watchlist_id}/items` | POST | Add a ticker to a watchlist |
+| `/watchlists/{watchlist_id}/items/{symbol}` | DELETE | Remove a ticker from a watchlist |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -1177,6 +1184,63 @@ Returns the event's similarity-bucket `AuditStats` and recent historical example
 
 ---
 
+## 13. Watchlists
+
+Named lists of tickers (#190). Single-user for now: there is no owner and no auth model change. Names are trimmed, inner whitespace collapsed, 1-80 characters, unique case-insensitively. Limits: 50 watchlists, 200 tickers per watchlist (`409` when exceeded). Malformed JSON bodies return `400`, invalid fields `422`.
+
+### GET /watchlists
+
+```json
+{"watchlists": [{"id": 1, "name": "Banks", "item_count": 3, "created_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-10T08:05:00Z"}]}
+```
+
+Ordered by `created_at`, then `id`.
+
+### POST /watchlists
+
+Body `{"name": "Banks"}`. Returns `201` with the summary object above. `409` if the name exists (case-insensitive) or the 50-list limit is reached.
+
+### PATCH /watchlists/{watchlist_id}
+
+Body `{"name": "Big banks"}`. Returns `200` with the summary. `404` unknown list, `409` name taken.
+
+### DELETE /watchlists/{watchlist_id}
+
+`204`, no body. Deletes the list and its items only; tickers and signals are untouched. `404` unknown list.
+
+### POST /watchlists/{watchlist_id}/items
+
+Body `{"symbol": "BBCA", "note": "optional, up to 500 chars"}`. The symbol is upper-cased. Returns `201` with the list summary (new `item_count`). `404` unknown list or ticker, `409` already on the list or the 200-ticker limit is reached.
+
+### DELETE /watchlists/{watchlist_id}/items/{symbol}
+
+`204`, no body. `404` if the list does not exist or the ticker is not on it.
+
+### GET /watchlists/{watchlist_id}
+
+```json
+{
+  "id": 1, "name": "Banks", "created_at": "...", "updated_at": "...",
+  "items": [{
+    "symbol": "BBCA", "name": "Bank Central Asia Tbk", "sector": "Financial Services",
+    "note": null, "added_at": "2026-12-10T08:05:00Z",
+    "last_date": "2026-12-09", "last_close": 9875.0, "prev_close": 9800.0, "change_pct": 0.77,
+    "avg_traded_value_20d": 1.2e12,
+    "active_signals": [{"event_id": 123, "detector_id": "triangle", "detector_version": "1.0.0", "direction": "bullish", "sub_type": "symmetrical", "signal_date": "2026-12-02", "entry_price": 9700.0, "invalidation_level": 9500.0, "target_level": 10400.0}],
+    "track_record": [{"detector_id": "triangle", "horizon": 20, "n": 7, "hits": 3, "win_rate": 0.43, "avg_net_return_pct": 0.9, "low_sample": true}]
+  }]
+}
+```
+
+- Items are ordered by `added_at`.
+- `last_close` / `prev_close` are the two most recent stored closes; `change_pct` is `null` without a previous close (or when it is 0). All price fields are `null` for a ticker with no prices.
+- `avg_traded_value_20d`: 20-day median `close * volume`, the same definition as the screener rows.
+- `active_signals`: persisted signal events whose default-horizon (20 bars) outcome is still `pending`, newest first, at most 5 per ticker.
+- `track_record`: this ticker's own resolved outcomes (`hit`, `miss`, `invalidated`) at the default horizon, per detector, net of fees. `low_sample` is `true` when `n < 30`, which is almost always the case for a single ticker; read it as anecdotal, not as an edge.
+- `404` unknown list.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1222,6 +1286,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |
 | 1.2.10 | 2026-12-09 | `GET /sync/progress` now returns `200 {"status": "idle"}` (no job fields) when `sync_id` is omitted and no sync job is active, instead of `404` (#126). Explicit unknown `sync_id` still returns `404`. |

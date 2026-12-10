@@ -19,6 +19,7 @@ from app.routers import (
     sync,
     tickers,
     triangles,
+    watchlists,
 )
 from app.schemas.common import HealthResponse, RootResponse
 
@@ -62,6 +63,7 @@ app.include_router(divergences.router, prefix="/api/v1", tags=["divergences"])
 app.include_router(triangles.router, prefix="/api/v1", tags=["triangles"])
 app.include_router(signals.router, prefix="/api/v1", tags=["signals"])
 app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
+app.include_router(watchlists.router, prefix="/api/v1", tags=["watchlists"])
 
 
 @app.get("/", response_model=RootResponse)
