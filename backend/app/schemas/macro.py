@@ -41,7 +41,11 @@ class MacroSeriesObservationsResponse(BaseModel):
 class FxRatesResponse(BaseModel):
     base: str = Field(description="Base currency (ISO 4217)")
     date: Optional[str] = Field(
-        None, description="Requested date (YYYY-MM-DD); null means the latest stored rates"
+        None,
+        description=(
+            "Date the rates are for (YYYY-MM-DD): the requested date, else the newest observation"
+            " used; null only when no FX leg was needed"
+        ),
     )
     as_of: Optional[str] = Field(
         None, description="Oldest observation date used for any rate (YYYY-MM-DD)"

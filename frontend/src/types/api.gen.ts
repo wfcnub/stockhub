@@ -1694,7 +1694,7 @@ export interface components {
             base: string;
             /**
              * Date
-             * @description Requested date (YYYY-MM-DD); null means the latest stored rates
+             * @description Date the rates are for (YYYY-MM-DD): the requested date, else the newest observation used; null only when no FX leg was needed
              */
             date?: string | null;
             /**
@@ -3483,6 +3483,8 @@ export interface operations {
                 base?: string;
                 /** @description Comma-separated quote currencies (default: every supported one) */
                 quotes?: string | null;
+                /** @description Alias of quotes (merged with it when both are given) */
+                quote?: string | null;
                 /** @description Rates as of this date (YYYY-MM-DD); default latest */
                 date?: string | null;
             };
