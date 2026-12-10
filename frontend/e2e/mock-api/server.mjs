@@ -1308,6 +1308,53 @@ function handle(url) {
       total: indexes.length,
       data: q.get('active_only') === 'true' ? indexes.filter((x) => x.is_active) : indexes,
     };
+  // Data health (#193, contract on the issue): one warning, the rest healthy. `?index=` narrows it.
+  if (p === '/health/data') {
+    const index = q.get('index') ? q.get('index').toUpperCase() : null;
+    if (index && !indexes.some((x) => x.code === index)) return [404, { detail: 'Index not found' }];
+    const stale = index === 'LQ45' ? ['SMGR'] : ['SMGR', 'GOTO', 'MDKA'];
+    const checks = [
+      {
+        id: 'stale_bars',
+        status: 'warn',
+        count: stale.length,
+        threshold: { warn: 1, fail: 20 },
+        sample_tickers: stale,
+        detail: 'Last bar older than the last trading day (2026-12-09).',
+      },
+      {
+        id: 'missing_sessions',
+        status: 'ok',
+        count: 0,
+        threshold: { warn: 1, fail: 10 },
+        sample_tickers: [],
+        detail: null,
+      },
+      {
+        id: 'zero_null_ohlc',
+        status: 'ok',
+        count: 0,
+        threshold: { warn: 1, fail: 5 },
+        sample_tickers: [],
+        detail: null,
+      },
+      {
+        id: 'history_rewrites',
+        status: 'ok',
+        count: 0,
+        threshold: { warn: 1, fail: 10 },
+        sample_tickers: [],
+        detail: 'Closes changed by more than 2% after storage.',
+      },
+    ];
+    return {
+      generated_at: '2026-12-10T11:00:00Z',
+      last_run_at: '2026-12-10T10:45:00Z',
+      index,
+      status: 'warn',
+      checks,
+    };
+  }
   if (p === '/sync/progress') {
     if (url.searchParams.get('sync_id')) return [404, { detail: 'Sync job not found' }];
     return [200, { status: 'idle' }];

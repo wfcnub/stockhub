@@ -279,3 +279,32 @@ export type FundamentalsScreenerParams = NonNullable<
   operations['fundamentals_screener_api_v1_screener_fundamentals_get']['parameters']['query']
 >;
 export type FundamentalsSort = NonNullable<FundamentalsScreenerParams['sort']>;
+
+// ============ Data health (#193) ============
+// Hand-written from the contract agreed on issue #193 until `GET /health/data` lands in the OpenAPI
+// schema; then switch these to `Schemas['...']` like the rest of this file.
+
+export type DataHealthStatus = 'ok' | 'warn' | 'fail';
+export type DataHealthCheckId = 'stale_bars' | 'missing_sessions' | 'zero_null_ohlc' | 'history_rewrites';
+
+export interface DataHealthCheck {
+  /** One of the known checks; a newer backend may add others, which the UI shows by id. */
+  id: DataHealthCheckId | (string & {});
+  status: DataHealthStatus;
+  count: number;
+  threshold: { warn: number; fail: number };
+  /** At most 10 symbols. */
+  sample_tickers: string[];
+  detail?: string | null;
+}
+
+export interface DataHealthResponse {
+  generated_at: string;
+  /** The latest finished sync job; null before the first sync. */
+  last_run_at: string | null;
+  /** The index the checks ran on; null for all active indexes. */
+  index?: string | null;
+  /** The worst check status. */
+  status: DataHealthStatus;
+  checks: DataHealthCheck[];
+}
