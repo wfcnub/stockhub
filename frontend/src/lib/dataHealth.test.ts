@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DataHealthCheck } from '@/types';
-import { dataHealthCheckCopy, describeThreshold, hiddenSampleCount, sortDataHealthChecks } from './dataHealth';
+import {
+  dataHealthCheckCopy,
+  dataHealthSampleKind,
+  describeThreshold,
+  hiddenSampleCount,
+  sortDataHealthChecks,
+} from './dataHealth';
 
 const check = (id: string, status: DataHealthCheck['status']): DataHealthCheck => ({
   id,
@@ -17,13 +23,20 @@ describe('dataHealth helpers (#193)', () => {
   });
 
   it('counts tickers the sample leaves out', () => {
-    expect(hiddenSampleCount({ count: 13, sample_tickers: Array(10).fill('X') })).toBe(3);
-    expect(hiddenSampleCount({ count: 2, sample_tickers: ['A', 'B'] })).toBe(0);
-    expect(hiddenSampleCount({ count: 0, sample_tickers: [] })).toBe(0);
+    expect(hiddenSampleCount({ id: 'stale_bars', count: 13, sample_tickers: Array(10).fill('X') })).toBe(3);
+    expect(hiddenSampleCount({ id: 'stale_bars', count: 2, sample_tickers: ['A', 'B'] })).toBe(0);
+    expect(hiddenSampleCount({ id: 'stale_bars', count: 0, sample_tickers: [] })).toBe(0);
   });
 
-  it('has copy for the four agreed checks and falls back to the id', () => {
-    for (const id of ['stale_bars', 'missing_sessions', 'zero_null_ohlc', 'history_rewrites']) {
+  it('treats sync_missed samples as index codes and never adds "+N more" (its count is trading days)', () => {
+    expect(dataHealthSampleKind('sync_missed')).toBe('index');
+    expect(dataHealthSampleKind('stale_bars')).toBe('ticker');
+    expect(dataHealthSampleKind('new_check')).toBe('ticker');
+    expect(hiddenSampleCount({ id: 'sync_missed', count: 4, sample_tickers: ['LQ45'] })).toBe(0);
+  });
+
+  it('has copy for the five agreed checks and falls back to the id', () => {
+    for (const id of ['stale_bars', 'missing_sessions', 'zero_null_ohlc', 'history_rewrites', 'sync_missed']) {
       expect(dataHealthCheckCopy(id).description).not.toBe('');
     }
     expect(dataHealthCheckCopy('new_check')).toEqual({ label: 'new check', description: '' });

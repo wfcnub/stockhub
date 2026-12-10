@@ -1,8 +1,9 @@
 /**
  * Copy and helpers for the dashboard data-health card (#193, `GET /health/data`).
  *
- * The backend computes four post-sync checks; each has a count of affected tickers (or rows), a
- * warn/fail threshold, and up to 10 sample tickers. The card shows the worst status first.
+ * The backend computes post-sync checks; each has a count of affected tickers (or rows, or trading
+ * days for `sync_missed`), a warn/fail threshold, and up to 10 samples. Samples are ticker symbols,
+ * except for `sync_missed`, whose samples are index codes. The card shows the worst status first.
  */
 import type { DataHealthCheck, DataHealthStatus } from '@/types';
 
@@ -29,7 +30,19 @@ export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
     label: 'History rewrites',
     description: 'Stored closes the data provider changed after the fact by more than the allowed share.',
   },
+  sync_missed: {
+    label: 'Missed syncs',
+    description: 'Trading days on which the scheduled sync did not run.',
+  },
 };
+
+/** Checks whose samples are index codes rather than ticker symbols. */
+const INDEX_SAMPLE_CHECKS = new Set(['sync_missed']);
+
+/** Whether a check's samples are ticker symbols (linkable to /tickers) or index codes. */
+export function dataHealthSampleKind(id: string): 'ticker' | 'index' {
+  return INDEX_SAMPLE_CHECKS.has(id) ? 'index' : 'ticker';
+}
 
 /** Copy for a check, falling back to its id for checks this UI does not know yet. */
 export function dataHealthCheckCopy(id: string): DataHealthCheckCopy {
@@ -59,8 +72,12 @@ export function sortDataHealthChecks(checks: readonly DataHealthCheck[]): DataHe
     .map(({ check }) => check);
 }
 
-/** How many affected tickers the sample leaves out ("+3 more"); 0 when the sample covers the count. */
-export function hiddenSampleCount(check: Pick<DataHealthCheck, 'count' | 'sample_tickers'>): number {
+/**
+ * How many affected tickers the sample leaves out ("+3 more"); 0 when the sample covers the count.
+ * Always 0 for checks with index-code samples: their count is trading days, not indexes.
+ */
+export function hiddenSampleCount(check: Pick<DataHealthCheck, 'id' | 'count' | 'sample_tickers'>): number {
+  if (dataHealthSampleKind(check.id) === 'index') return 0;
   return Math.max(0, check.count - check.sample_tickers.length);
 }
 

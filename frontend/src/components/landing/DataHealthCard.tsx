@@ -11,6 +11,7 @@ import {
   DATA_HEALTH_STATUS_CLASSES,
   DATA_HEALTH_STATUS_LABEL,
   dataHealthCheckCopy,
+  dataHealthSampleKind,
   describeThreshold,
   hiddenSampleCount,
   sortDataHealthChecks,
@@ -123,15 +124,21 @@ export function DataHealthCard() {
                   {check.sample_tickers.length ? (
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                       <span className="text-muted-foreground">Examples:</span>
-                      {check.sample_tickers.map((symbol) => (
-                        <Link
-                          key={symbol}
-                          href={`/tickers/${encodeURIComponent(symbol)}`}
-                          className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
-                        >
-                          {symbol}
-                        </Link>
-                      ))}
+                      {check.sample_tickers.map((symbol) =>
+                        dataHealthSampleKind(check.id) === 'index' ? (
+                          <span key={symbol} className="font-mono font-semibold">
+                            {symbol}
+                          </span>
+                        ) : (
+                          <Link
+                            key={symbol}
+                            href={`/tickers/${encodeURIComponent(symbol)}`}
+                            className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
+                          >
+                            {symbol}
+                          </Link>
+                        ),
+                      )}
                       {hidden > 0 ? <span className="text-muted-foreground">+{formatInteger(hidden)} more</span> : null}
                     </p>
                   ) : null}

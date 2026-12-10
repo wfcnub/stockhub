@@ -119,8 +119,11 @@ test.describe('data health (#193)', () => {
     await page.goto('/');
     const card = page.getByRole('region', { name: 'Data health' });
     const checks = card.getByRole('list', { name: 'Data checks' });
-    await expect(checks.getByTestId('data-health-check')).toHaveCount(4);
+    await expect(checks.getByTestId('data-health-check')).toHaveCount(5);
     await expect(checks.getByTestId('data-health-check').first()).toContainText('Stale prices');
+    // sync_missed samples are index codes: shown as text, never as a /tickers link.
+    await expect(checks.getByTestId('data-health-check').nth(1)).toContainText('Missed syncs');
+    await expect(checks.getByRole('link', { name: 'LQ45' })).toHaveCount(0);
     await expect(card.locator('[data-health-status="warn"]').first()).toHaveText('Warning');
     await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveAttribute('href', '/tickers/GOTO');
 

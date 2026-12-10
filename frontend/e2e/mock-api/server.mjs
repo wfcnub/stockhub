@@ -1490,6 +1490,14 @@ function handle(url) {
         sample_tickers: [],
         detail: 'Closes changed by more than 2% after storage.',
       },
+      {
+        id: 'sync_missed',
+        status: 'warn',
+        count: 2,
+        threshold: { warn: 1, fail: 3 },
+        sample_tickers: [index || 'LQ45'],
+        detail: 'No finished sync on 2026-12-08 and 2026-12-09.',
+      },
     ];
     return {
       generated_at: '2026-12-10T11:00:00Z',
