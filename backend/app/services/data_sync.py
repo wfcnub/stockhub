@@ -7,7 +7,7 @@ natural keys, and rows whose values did not change are left alone (no N+1 querie
 
 import json
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -21,6 +21,7 @@ from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
+from app.models.price_revision import PriceRevision
 from app.models.ticker import IndexTicker, Ticker, in_index
 from app.services.company_info import parse_key_metrics, parse_profile
 from app.sync.market_time import drop_unfinished_bars, local_today, now_wib
@@ -91,8 +92,11 @@ class DataSyncService:
         fetch_ticker_list: Optional[FetchTickerList] = None,
         now: Optional[Callable[[], datetime]] = None,
         fetch_info: Optional[FetchInfo] = None,
+        sync_id: Optional[str] = None,
     ):
         self.db = db
+        # Stamped on price_revisions rows (#193); None outside a sync job.
+        self.sync_id = sync_id
         self.fetch_bars = fetch_bars or download_stock_data
         self.fetch_ticker_list = fetch_ticker_list or _default_fetch_ticker_list
         self.now = now or now_wib
@@ -420,6 +424,7 @@ class DataSyncService:
         changed_dates: List[date] = []
         table = DailyPrice.__table__
         for chunk in _chunks(rows):
+            stored_closes = self._stored_closes(ticker_id, [row["date"] for row in chunk])
             stmt = insert(DailyPrice).values(chunk)
             upsert = stmt.on_conflict_do_update(
                 constraint="uq_prices_ticker_id_date",
@@ -428,9 +433,42 @@ class DataSyncService:
                     *(table.c[col].is_distinct_from(stmt.excluded[col]) for col in PRICE_COLUMNS)
                 ),
             ).returning(table.c.date)
-            changed_dates.extend(self.db.scalars(upsert).all())
+            changed = self.db.scalars(upsert).all()
+            changed_dates.extend(changed)
+            self._record_revisions(ticker_id, chunk, changed, stored_closes)
         self.db.flush()
         return len(changed_dates), (min(changed_dates) if changed_dates else None)
+
+    def _stored_closes(self, ticker_id: int, dates: List[date]) -> Dict[date, float]:
+        rows = self.db.execute(
+            select(DailyPrice.date, DailyPrice.close).where(
+                DailyPrice.ticker_id == ticker_id, DailyPrice.date.in_(dates)
+            )
+        ).all()
+        return {d: float(c) for d, c in rows if c is not None}
+
+    def _record_revisions(
+        self,
+        ticker_id: int,
+        chunk: List[Dict[str, Any]],
+        changed: Sequence[date],
+        stored_closes: Dict[date, float],
+    ) -> None:
+        """Log every stored close this upsert changed (#193 history_rewrites)."""
+        new_close = {row["date"]: row["close"] for row in chunk}
+        revisions = [
+            PriceRevision(
+                ticker_id=ticker_id,
+                date=d,
+                old_close=stored_closes[d],
+                new_close=new_close[d],
+                sync_id=self.sync_id,
+            )
+            for d in changed
+            if d in stored_closes and stored_closes[d] != new_close[d]
+        ]
+        if revisions:
+            self.db.add_all(revisions)
 
     def _calculate_and_upsert_indicators(self, ticker_id: int, since: Optional[date] = None) -> int:
         """Recompute all indicators on the full price history; upsert rows from `since` on."""

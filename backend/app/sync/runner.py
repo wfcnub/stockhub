@@ -206,6 +206,7 @@ def _sync_one(
     ticker_id: int,
     start_date: Optional[str],
     full_recompute: bool,
+    sync_id: Optional[str] = None,
 ) -> tuple[str, Optional[str]]:
     """Sync one ticker in its own session. Returns (symbol, error or None)."""
     with session_factory() as db:
@@ -214,7 +215,9 @@ def _sync_one(
             return f"#{ticker_id}", "ticker no longer exists"
         symbol = ticker.symbol
         try:
-            service_factory(db).sync_ticker(ticker, start_date, full_recompute=full_recompute)
+            service = service_factory(db)
+            service.sync_id = sync_id  # stamped on price_revisions rows (#193)
+            service.sync_ticker(ticker, start_date, full_recompute=full_recompute)
             return symbol, None
         except Exception as exc:  # recorded in sync_status by sync_ticker
             logger.warning("Sync failed for %s: %s: %s", symbol, type(exc).__name__, exc)
@@ -320,7 +323,13 @@ def run_job(
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sync") as pool:
             futures = [
                 pool.submit(
-                    _sync_one, session_factory, service_factory, t.id, start_date, full_recompute
+                    _sync_one,
+                    session_factory,
+                    service_factory,
+                    t.id,
+                    start_date,
+                    full_recompute,
+                    sync_id,
                 )
                 for t in tickers
             ]

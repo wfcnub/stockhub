@@ -165,6 +165,7 @@ If a document needs no change, tick its "no change" box in the PR template.
 - IDX symbols always need the `.JK` suffix: bare codes such as `META`, `POOL` and `TECH` are other companies on foreign markets.
 - Ticker `name`, `sector` and `industry` follow Yahoo Finance's classification, not IDX-IC.
 - Today's bar is stored only after the listing's close on its own IANA clock (#141): IDX `SYNC_BAR_FINAL_AFTER` (default 17:00 WIB), other markets `MARKET_BAR_FINAL_AFTER` (JSON override); `crypto`/`fx` wait for the local day to end. The 17:00 IDX figure and the non-IDX default cutoffs are assumptions, not yet checked against official exchange sources.
+- Data health (#193, #226): `GET /health/data?index=` and `python -m app.health check|latest [--index X] [--format kv] [--strict]` (exit 1 fail, 2 warn, 3 unknown index). Every stored close that a sync changes is logged to `price_revisions`; `check` prunes rows older than `DATA_HEALTH_RETENTION_DAYS`. Settings: `DATA_HEALTH_LOOKBACK_DAYS`, `DATA_HEALTH_REWRITE_PCT`, `DATA_HEALTH_SYNC_GRACE_MINUTES`, `MARKET_HOLIDAYS` (JSON, market code to dates; used only by `sync_missed`). Thresholds are first guesses until a week of real JCI runs.
 - The worker CLI does not create the index row; create it first through `POST /indexes` or `POST /sync/init-index`.
 
 ### Environment facts (codenv dev host)

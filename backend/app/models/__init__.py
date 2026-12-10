@@ -5,6 +5,7 @@ from app.models.indicator import TechnicalIndicator
 from app.models.journal import JournalTrade
 from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
+from app.models.price_revision import PriceRevision
 from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
 from app.models.sync_job import SyncJob
 from app.models.ticker import IndexTicker, Ticker, in_index
@@ -21,6 +22,7 @@ __all__ = [
     "in_index",
     "DailyPrice",
     "SyncStatus",
+    "PriceRevision",
     "KeyMetric",
     "SyncJob",
     "TechnicalIndicator",

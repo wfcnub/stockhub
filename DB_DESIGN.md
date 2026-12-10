@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.10.0)
+# StockHub Database Design (v1.12.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -422,6 +422,23 @@ One row per subscription and signal event.
 
 ---
 
+### 19. price_revisions
+Data-health log (#193): one row per stored close that the data source later changed. The sync writes it in `DataSyncService._upsert_prices`, just before the upsert overwrites the close, in the same transaction. The `history_rewrites` check of `GET /health/data` reads it; `python -m app.health check` deletes rows older than `DATA_HEALTH_RETENTION_DAYS` (default 180). New bars and unchanged closes are not logged.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGSERIAL | PK |
+| ticker_id | INTEGER | NOT NULL, FK `tickers.id` ON DELETE CASCADE |
+| date | DATE | NOT NULL: the bar's date |
+| old_close | DOUBLE PRECISION | NOT NULL: the close stored before |
+| new_close | DOUBLE PRECISION | NOT NULL: the close the source sent |
+| detected_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| sync_id | VARCHAR(100) | NULL: `sync_jobs.sync_id` of the run that saw it (no FK; NULL outside a sync job) |
+
+Indexes `ix_price_revisions_detected_at (detected_at)` and `ix_price_revisions_ticker_id_date (ticker_id, date)`.
+
+---
+
 ### 13. index_tickers
 Index membership (#140). One listing can belong to several indexes (e.g. JCI and LQ45, or S&P 500 and Nasdaq-100). Every ticker has a row for its home index; the sync adds and deactivates rows per index. `tickers.is_active` is false only when no active membership is left.
 
@@ -770,6 +787,20 @@ CREATE TABLE webhook_deliveries (
     CONSTRAINT fk_webhook_deliveries_event_id_signal_events FOREIGN KEY(event_id) REFERENCES signal_events (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (status, next_retry_at);
+
+CREATE TABLE price_revisions (
+    id BIGSERIAL NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    old_close DOUBLE PRECISION NOT NULL,
+    new_close DOUBLE PRECISION NOT NULL,
+    detected_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    sync_id VARCHAR(100),
+    CONSTRAINT pk_price_revisions PRIMARY KEY (id),
+    CONSTRAINT fk_price_revisions_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_price_revisions_detected_at ON price_revisions (detected_at);
+CREATE INDEX ix_price_revisions_ticker_id_date ON price_revisions (ticker_id, date);
 ```
 
 ---
@@ -778,6 +809,7 @@ CREATE INDEX ix_webhook_deliveries_status_next_retry_at ON webhook_deliveries (s
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.12.0 | 2026-12-10 | Revision `0010` (data health, #193), expand-only: new `price_revisions` table, written by the sync before a stored close is overwritten and pruned after `DATA_HEALTH_RETENTION_DAYS`. No existing table changes. Chained onto `0009`; if `0011` (#143, DB 1.11.0) lands first, `0010` is re-chained onto it at merge. |
 | 1.10.0 | 2026-12-10 | Revision `0009` (expand-only, #189): nullable `signal_events.liquidity_tier` and `mcap_tier` with check constraints (`low`/`mid`/`high`/`unknown`). Filled once per event by every signal backfill/update run or `python -m app.signals assign-tiers`, from data dated on or before `signal_date`; never rewritten. Not part of `bucket`/`bucket_hash`. |
 | 1.9.0 | 2026-12-10 | Revision `0008` (multi-market, #140), expand-only: `indexes` and `tickers` get `exchange`, `currency`, `timezone`, `asset_class` (backfilled from the home index; existing rows become `IDX`/`IDR`/`Asia/Jakarta`/`equity`); `tickers.provider_symbol`; `uq_tickers_symbol` replaced by `uq_tickers_exchange_symbol (exchange, symbol)`; new `index_tickers` membership table backfilled from `tickers.index_id`; `signal_outcomes.fee_profile`. No data is deleted or rewritten; the downgrade fails if two tickers share a symbol across exchanges. |
 | 1.8.0 | 2026-12-10 | Revision `0007` (expand-only): nullable `signal_bucket_stats.baseline_excess_ci_low` / `baseline_excess_ci_high`, the 95% `(symbol, ISO week)` cluster-bootstrap CI of `baseline_excess_pct`, used for the API `edge_status` gate (#186). Filled by the next `rebuild_bucket_stats` (post-sync or `python -m app.signals`); rows from before read as `unproven`. |
