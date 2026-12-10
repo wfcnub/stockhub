@@ -19,6 +19,8 @@ import {
   normalizeSignalType,
   normalizeStrategyType,
   paginate,
+  parseLiquidityInput,
+  parseMinTradedValue,
   parseScreenerUrlState,
   resolveTriangleState,
   summarizeDivergences,
@@ -566,5 +568,34 @@ describe('paging and summaries', () => {
         triangleItem({ breakout_direction: 'bearish', confidence_level: 'high' }),
       ]),
     ).toEqual({ potential: 1, breakout: 2, bullish: 1, bearish: 1, highConfidence: 2 });
+  });
+});
+
+describe('parseLiquidityInput', () => {
+  it('parses shorthand, comma-grouped, scientific, and prefixed IDR amounts', () => {
+    expect(parseLiquidityInput('500M')).toEqual({ status: 'valid', value: 500_000_000 });
+    expect(parseLiquidityInput('1b')).toEqual({ status: 'valid', value: 1_000_000_000 });
+    expect(parseLiquidityInput('1.5 B')).toEqual({ status: 'valid', value: 1_500_000_000 });
+    expect(parseLiquidityInput('250k')).toEqual({ status: 'valid', value: 250_000 });
+    expect(parseLiquidityInput('1.2T')).toEqual({ status: 'valid', value: 1_200_000_000_000 });
+    expect(parseLiquidityInput('1,000,000,000')).toEqual({ status: 'valid', value: 1_000_000_000 });
+    expect(parseLiquidityInput('IDR 500M')).toEqual({ status: 'valid', value: 500_000_000 });
+    expect(parseLiquidityInput('Rp 1,500,000')).toEqual({ status: 'valid', value: 1_500_000 });
+    expect(parseLiquidityInput('5e8')).toEqual({ status: 'valid', value: 500_000_000 });
+    expect(parseMinTradedValue('500M')).toBe(500_000_000);
+  });
+
+  it('distinguishes empty, partial, capped, and invalid input', () => {
+    expect(parseLiquidityInput('')).toEqual({ status: 'empty', value: null });
+    expect(parseLiquidityInput('   ')).toEqual({ status: 'empty', value: null });
+    expect(parseLiquidityInput('0.')).toEqual({ status: 'partial', value: null });
+    expect(parseLiquidityInput('1e')).toEqual({ status: 'partial', value: null });
+    expect(parseLiquidityInput('500.')).toEqual({ status: 'partial', value: null });
+    expect(parseLiquidityInput('2e18')).toEqual({ status: 'capped', value: 1e18 });
+    expect(parseLiquidityInput('abc')).toEqual({ status: 'invalid', value: null });
+    expect(parseLiquidityInput('-500M')).toEqual({ status: 'invalid', value: null });
+    expect(parseLiquidityInput('500X')).toEqual({ status: 'invalid', value: null });
+    expect(parseLiquidityInput('1,2')).toEqual({ status: 'invalid', value: null });
+    expect(parseMinTradedValue('abc')).toBeNull();
   });
 });

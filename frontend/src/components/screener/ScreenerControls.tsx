@@ -8,7 +8,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ITEMS_PER_PAGE_OPTIONS, LOOKBACK_DAYS_OPTIONS, MAX_MIN_TRADED_VALUE } from '@/lib/screenerLogic';
+import {
+  ITEMS_PER_PAGE_OPTIONS,
+  LIQUIDITY_PRESETS,
+  LOOKBACK_DAYS_OPTIONS,
+  parseLiquidityInput,
+} from '@/lib/screenerLogic';
 
 export const STRATEGY_COLORS: Record<string, string> = {
   BULLISH_CONFIRMED: 'var(--signal-confirmed)',
@@ -140,10 +145,8 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
 }
 
 const LIQUIDITY_DEBOUNCE_MS = 400;
-
-function isPartialNumberInput(trimmed: string): boolean {
-  return trimmed === '0' || trimmed === '.' || trimmed === '0.' || /^[0-9]*\.?[0-9]*[eE][+-]?$/.test(trimmed);
-}
+const LIQUIDITY_INVALID_HINT = 'Enter a positive IDR value (e.g. 500M, 1B, or 1,000,000,000).';
+const LIQUIDITY_CAPPED_HINT = 'Maximum is 1e18 (capped at limit).';
 
 export function LiquidityField({
   value,
@@ -175,9 +178,9 @@ export function LiquidityField({
   const commit = useCallback(
     (input: string, mode: 'debounce' | 'explicit') => {
       clearTimer();
-      const trimmed = input.trim();
+      const result = parseLiquidityInput(input);
 
-      if (trimmed === '') {
+      if (result.status === 'empty') {
         setHint(null);
         if (lastSyncedValue !== null) {
           setLastSyncedValue(null);
@@ -186,32 +189,33 @@ export function LiquidityField({
         return;
       }
 
-      if (mode === 'debounce' && isPartialNumberInput(trimmed)) {
-        setHint(null);
-        return;
-      }
-
-      const parsed = Number(trimmed);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
+      if (result.status === 'partial') {
         if (mode === 'explicit') {
-          setHint('Enter a positive number or leave blank.');
+          setHint(LIQUIDITY_INVALID_HINT);
+        } else {
+          setHint(null);
         }
         return;
       }
 
-      if (parsed > MAX_MIN_TRADED_VALUE) {
-        setHint('Maximum is 1e18 (capped at limit).');
-        if (lastSyncedValue !== MAX_MIN_TRADED_VALUE) {
-          setLastSyncedValue(MAX_MIN_TRADED_VALUE);
-          onChange(MAX_MIN_TRADED_VALUE);
+      if (result.status === 'invalid') {
+        setHint(LIQUIDITY_INVALID_HINT);
+        return;
+      }
+
+      if (result.status === 'capped') {
+        setHint(LIQUIDITY_CAPPED_HINT);
+        if (lastSyncedValue !== result.value) {
+          setLastSyncedValue(result.value);
+          onChange(result.value);
         }
         return;
       }
 
       setHint(null);
-      if (parsed !== lastSyncedValue) {
-        setLastSyncedValue(parsed);
-        onChange(parsed);
+      if (result.value !== lastSyncedValue) {
+        setLastSyncedValue(result.value);
+        onChange(result.value);
       }
     },
     [clearTimer, lastSyncedValue, onChange],
@@ -221,16 +225,11 @@ export function LiquidityField({
     setRaw(nextRaw);
     clearTimer();
 
-    const trimmed = nextRaw.trim();
-    if (trimmed === '' || isPartialNumberInput(trimmed)) {
+    const result = parseLiquidityInput(nextRaw);
+    if (result.status === 'capped') {
+      setHint(LIQUIDITY_CAPPED_HINT);
+    } else if (result.status !== 'invalid') {
       setHint(null);
-    } else {
-      const parsed = Number(trimmed);
-      if (Number.isFinite(parsed) && parsed > MAX_MIN_TRADED_VALUE) {
-        setHint('Maximum is 1e18 (capped at limit).');
-      } else {
-        setHint(null);
-      }
     }
 
     timerRef.current = setTimeout(() => {
@@ -239,30 +238,76 @@ export function LiquidityField({
     }, LIQUIDITY_DEBOUNCE_MS);
   };
 
+  const handlePresetClick = (preset: (typeof LIQUIDITY_PRESETS)[number]) => {
+    clearTimer();
+    setHint(null);
+    if (lastSyncedValue === preset.value) {
+      setRaw('');
+      setLastSyncedValue(null);
+      onChange(null);
+      return;
+    }
+    setRaw(preset.label);
+    setLastSyncedValue(preset.value);
+    onChange(preset.value);
+  };
+
   return (
     <FilterField label="Min traded value (20d)" htmlFor="minTradedValue">
-      <Input
-        id="minTradedValue"
-        type="text"
-        inputMode="decimal"
-        placeholder="Any"
-        value={raw}
-        aria-invalid={hint !== null ? true : undefined}
-        aria-describedby={hint !== null ? 'minTradedValue-hint' : undefined}
-        onChange={(e) => handleChange(e.target.value)}
-        onBlur={() => commit(raw, 'explicit')}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            commit(raw, 'explicit');
-          }
-        }}
-        className="tabular-nums"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[14rem] flex-1 sm:max-w-xs">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-medium text-muted-foreground"
+          >
+            IDR
+          </span>
+          <Input
+            id="minTradedValue"
+            type="text"
+            inputMode="text"
+            placeholder="Any (e.g. 500M, 1B)"
+            value={raw}
+            aria-invalid={hint !== null ? true : undefined}
+            aria-describedby={hint !== null ? 'minTradedValue-hint' : 'minTradedValue-unit'}
+            onChange={(e) => handleChange(e.target.value)}
+            onBlur={() => commit(raw, 'explicit')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commit(raw, 'explicit');
+              }
+            }}
+            className="pl-11 tabular-nums"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Min traded value presets">
+          {LIQUIDITY_PRESETS.map((preset) => {
+            const active = value === preset.value;
+            return (
+              <Button
+                key={preset.label}
+                type="button"
+                variant={active ? 'secondary' : 'outline'}
+                size="sm"
+                aria-pressed={active}
+                className="h-9 px-2.5 text-xs tabular-nums"
+                onClick={() => handlePresetClick(preset)}
+              >
+                {preset.label}
+              </Button>
+            );
+          })}
+        </div>
+      </div>
       {hint !== null ? (
         <p id="minTradedValue-hint" role="alert" className="text-xs text-destructive">
           {hint}
         </p>
-      ) : null}
+      ) : (
+        <p id="minTradedValue-unit" className="text-xs text-muted-foreground">
+          20-day median daily traded value in IDR. Accepts 500M, 1B, or 1,000,000,000.
+        </p>
+      )}
     </FilterField>
   );
 }
