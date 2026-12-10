@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -17,12 +17,14 @@ from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
 from app.models import Index, SignalBucketStats, SignalEvent, SignalOutcome, Ticker
 from app.schemas.common import INT64_MAX, NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signal_history import (
+    ConfluenceResponse,
     DetectorsListResponse,
     SignalSummaryResponse,
     SimilarSignalsResponse,
     TickerSignalHistoryResponse,
 )
 from app.services.ticker_lookup import find_ticker
+from app.signals.confluence import compute_confluence
 from app.signals.edge import UNPROVEN, edge_status_of, edge_status_of_row
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
 from app.signals.stats import (
@@ -691,6 +693,50 @@ def get_signals_summary(
         "bucket": bucket_filters,
         "stats": _agg_to_dict(agg, horizon),
         "computed_at": None,
+    }
+
+
+@router.get(
+    "/signals/confluence",
+    response_model=ConfluenceResponse,
+    responses=errors(400, 404),
+)
+def get_signal_confluence(
+    direction: Literal["bullish", "bearish"] = Query(
+        "bullish", description="Rank tickers by pending signals in this direction"
+    ),
+    index_code: str | None = Query(
+        None,
+        max_length=20,
+        pattern=NO_NUL_PATTERN,
+        description="Optional index scope (e.g. JCI); omit for ALL markets",
+    ),
+    min_traded_value: float | None = Query(
+        None, ge=0, description="Drop tickers whose 20-day median close x volume is below this"
+    ),
+    include_experimental: bool = Query(
+        False, description="Include signals from experimental detectors and strategies"
+    ),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=INT64_MAX),
+    db: Session = Depends(get_db),
+):
+    """Rank tickers by the confluence of their live pending signals (#151). A ranking aid only."""
+    scope = _resolve_scope(db, index_code)
+    result = compute_confluence(
+        db,
+        direction=direction,
+        index_code=None if scope == SCOPE_ALL else scope,
+        min_traded_value=min_traded_value,
+        include_experimental=include_experimental,
+    )
+    items = result.pop("items")
+    return {
+        **result,
+        "total": len(items),
+        "limit": limit,
+        "offset": offset,
+        "items": items[offset : offset + limit],
     }
 
 
