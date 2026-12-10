@@ -4,8 +4,10 @@ Expand-only: a new ``price_revisions`` table. The sync writes one row per stored
 the data source changed, just before the upsert overwrites it; ``python -m app.health check``
 prunes rows older than ``DATA_HEALTH_RETENTION_DAYS``. No existing table is touched.
 
+Chained onto 0011 (#143 merged first); 0010 was the number reserved for this table.
+
 Revision ID: 0010
-Revises: 0009
+Revises: 0011
 Create Date: 2026-12-10
 """
 
@@ -15,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0010"
-down_revision: str | Sequence[str] | None = "0009"
+down_revision: str | Sequence[str] | None = "0011"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

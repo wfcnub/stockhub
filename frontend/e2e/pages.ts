@@ -70,6 +70,15 @@ export const PAGES: AppPage[] = [
     },
   },
   {
+    name: 'confluence',
+    path: '/confluence',
+    ready: async (page) => {
+      await expect(page.getByRole('note', { name: 'Ranking aid, not a trade recommendation' })).toBeVisible();
+      await expect(page.getByTestId('confluence-row').first()).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
     name: 'watchlists',
     path: '/watchlists',
     ready: async (page) => {

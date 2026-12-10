@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
+from app.markets import US_EXCHANGES
 from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.key_metric import KeyMetric
@@ -54,6 +55,13 @@ class NoPriceDataError(RuntimeError):
     Typical causes on IDX: a long trading suspension or a delisting (Yahoo drops the symbol), or
     a symbol that does not exist under the index's suffix.
     """
+
+
+def fetch_start(last_stored: Optional[date], start_date: Optional[str]) -> str:
+    """First date to download: a refetch window before the last stored bar, else the start."""
+    if last_stored:
+        return (last_stored - timedelta(days=settings.SYNC_REFETCH_DAYS)).isoformat()
+    return start_date or settings.DEFAULT_START_DATE
 
 
 def _indicator(name: str, **params: Any) -> BaseIndicator:
@@ -230,6 +238,30 @@ class DataSyncService:
             self.db.refresh(sync_status)
         return sync_status
 
+    def fetch_target(self, ticker: Ticker) -> tuple[str, str]:
+        """``(symbol, suffix)`` to ask the data source for (#140, #142)."""
+        if ticker.provider_symbol:
+            # Full source symbol override (#140), e.g. "BRK-B" or "0700.HK".
+            return ticker.provider_symbol, ""
+        if ticker.exchange in US_EXCHANGES:
+            # Yahoo writes US share classes with a dash: BRK.B -> BRK-B (#142).
+            return ticker.symbol.replace(".", "-"), ""
+        index = self.db.get(Index, ticker.index_id)
+        suffix = index.yfinance_suffix if index and index.yfinance_suffix else ""
+        return ticker.symbol, suffix
+
+    def _company_info_fresh(self, ticker_id: int, now: datetime) -> bool:
+        """True while the newest key_metrics row is younger than SYNC_COMPANY_INFO_MAX_AGE_DAYS."""
+        max_age = settings.SYNC_COMPANY_INFO_MAX_AGE_DAYS
+        if max_age <= 0:
+            return False
+        newest = self.db.scalar(
+            select(func.max(KeyMetric.last_updated)).where(KeyMetric.ticker_id == ticker_id)
+        )
+        if newest is None:
+            return False
+        return now - newest < timedelta(days=max_age)
+
     def sync_ticker(
         self,
         ticker: Ticker,
@@ -253,22 +285,11 @@ class DataSyncService:
             sync_status.error_message = None
             self.db.commit()
 
-            if ticker.provider_symbol:
-                # Full source symbol override (#140), e.g. "BRK-B" or "0700.HK".
-                fetch_symbol, suffix = ticker.provider_symbol, ""
-            else:
-                index = self.db.get(Index, ticker.index_id)
-                fetch_symbol = symbol
-                suffix = index.yfinance_suffix if index and index.yfinance_suffix else ""
+            fetch_symbol, suffix = self.fetch_target(ticker)
 
             now = self.now()
             last_stored = self.get_last_sync_date(ticker_id)
-            if last_stored:
-                start = (last_stored - timedelta(days=settings.SYNC_REFETCH_DAYS)).isoformat()
-            elif start_date:
-                start = start_date
-            else:
-                start = settings.DEFAULT_START_DATE
+            start = fetch_start(last_stored, start_date)
             listing_today = local_today(now, ticker.timezone)
             end = f"{listing_today.isoformat()} 23:59:59"
 
@@ -306,7 +327,11 @@ class DataSyncService:
             # Prices and indicators are committed at this point; company info is best effort
             # and never fails the ticker (see update_company_info).
             info_updated = False
-            refresh_info = prices_written > 0 or last_stored is None or full_recompute
+            refresh_info = (prices_written > 0 or last_stored is None or full_recompute) and (
+                full_recompute
+                or last_stored is None
+                or not self._company_info_fresh(ticker_id, now)
+            )
             if settings.SYNC_COMPANY_INFO and refresh_info:
                 info_updated = self.update_company_info(
                     ticker, suffix, listing_today, fetch_symbol=fetch_symbol

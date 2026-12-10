@@ -13,9 +13,11 @@ from app.routers import (
     alerts,
     divergences,
     fundamentals,
+    fx,
     indexes,
     indicators,
     journal,
+    macro,
     prices,
     signals,
     stats,
@@ -71,6 +73,8 @@ app.include_router(sync.router, prefix="/api/v1", tags=["sync"])
 app.include_router(watchlists.router, prefix="/api/v1", tags=["watchlists"])
 app.include_router(fundamentals.router, prefix="/api/v1", tags=["fundamentals"])
 app.include_router(journal.router, prefix="/api/v1", tags=["journal"])
+app.include_router(macro.router, prefix="/api/v1", tags=["macro"])
+app.include_router(fx.router, prefix="/api/v1", tags=["fx"])
 app.include_router(data_health.router, prefix="/api/v1", tags=["health"])
 
 
