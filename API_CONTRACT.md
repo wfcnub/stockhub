@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.13.0)
+# StockHub API Contract (v1.14.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -57,6 +57,7 @@
 | `/sync/init-index` | POST | Create an index record for sync workflows |
 | `/sync/discover/{index_code}` | POST | Discover/sync index constituents only |
 | `/sync/status/{symbol}` | GET | Get per-ticker sync status |
+| `/health/data` | GET | Data-health checks: stale bars, missing sessions, zero/null OHLC, history rewrites, missed syncs |
 
 Non-prefixed utility endpoints:
 - `GET /health`
@@ -1565,6 +1566,51 @@ Query: `base` (default `USD`), `quotes` (comma-separated, default every other su
 
 ---
 
+## 18. Data health
+
+### GET /health/data
+
+Post-sync data checks (#193; `sync_missed` from #226). Read-only and computed on request over the active tickers of one index, or of every active index.
+
+Query: `index` (optional, case-insensitive index code; `404` `Index not found` if unknown). Omit it for all active indexes.
+
+```json
+{
+  "generated_at": "2026-12-10T12:30:00Z",
+  "last_run_at": "2026-12-10T11:00:00Z",
+  "index": "JCI",
+  "status": "warn",
+  "checks": [
+    {"id": "stale_bars", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 20},
+     "sample_tickers": ["STAL"], "detail": "1 tickers behind their market's newest bar (IDX 2026-12-10)."},
+    {"id": "missing_sessions", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 10},
+     "sample_tickers": [], "detail": null},
+    {"id": "zero_null_ohlc", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 5},
+     "sample_tickers": [], "detail": null},
+    {"id": "history_rewrites", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 10},
+     "sample_tickers": [], "detail": null},
+    {"id": "sync_missed", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 2},
+     "sample_tickers": ["JCI"], "detail": "Trading days missed: JCI 1 (last 2026-12-09T10:37:00+00:00)."}
+  ]
+}
+```
+
+| Check | Counts | Rule |
+|-------|--------|------|
+| `stale_bars` | tickers | Newest bar older than the newest bar of the same market (exchange + asset class) in scope, or no bar at all |
+| `missing_sessions` | tickers | A session of its market missing between the ticker's first and last bar in the lookback window |
+| `zero_null_ohlc` | tickers | A bar in the window with a null or non-positive open/high/low/close, or high < low |
+| `history_rewrites` | tickers | A stored close changed by more than `DATA_HEALTH_REWRITE_PCT` (default 1%) within the window (from `price_revisions`) |
+| `sync_missed` | trading days | The most trading days one active index missed: days whose bar cutoff plus `DATA_HEALTH_SYNC_GRACE_MINUTES` (default 60) passed with no `completed` sync job finishing after that cutoff. Samples are index codes; an index that never synced is listed with a `warn`. Capped at 10 days |
+
+- `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
+- `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
+- `last_run_at` is the latest finished (`completed`, `failed` or `cancelled`) sync job in scope; `null` before the first.
+- The lookback window is `DATA_HEALTH_LOOKBACK_DAYS` (default 30). A market's sessions are the days on which at least half of its listings in scope have a bar, so exchange holidays are never gaps. `sync_missed` skips weekends (except for `crypto`/`fx`, which trade every day) and the dates in `MARKET_HOLIDAYS`.
+- CLI: `python -m app.health check|latest [--index JCI] [--format json|kv] [--strict]`. `check` first prunes `price_revisions` older than `DATA_HEALTH_RETENTION_DAYS`; `latest` is read-only. `--format kv` prints one log line. With `--strict` the exit code is 1 on `fail` and 2 on `warn`; 3 means the index is unknown.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1616,6 +1662,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.14.0 | 2026-12-10 | Data health (#193, #226), additive: `GET /health/data?index=` with the `stale_bars`, `missing_sessions`, `zero_null_ohlc`, `history_rewrites` and `sync_missed` checks (section 18). |
 | 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
 | 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
