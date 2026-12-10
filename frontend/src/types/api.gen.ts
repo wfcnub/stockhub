@@ -2167,6 +2167,10 @@ export interface components {
             /** Scope */
             scope: string;
             stats: components["schemas"]["AuditStatsResponse"];
+            /** Tiers */
+            tiers?: {
+                [key: string]: string;
+            };
         };
         /**
          * SimilarAuditStatsResponse
@@ -4029,6 +4033,10 @@ export interface operations {
                 volume_tier?: string | null;
                 /** @description Optional generic bucket filters as CSV key=value pairs */
                 bucket_filter?: string | null;
+                /** @description Optional liquidity tier frozen at fire time: tercile of the 20-bar median traded value within the home exchange (#189) */
+                liquidity_tier?: ("low" | "mid" | "high" | "unknown") | null;
+                /** @description Optional market-cap tier frozen at fire time: tercile within the home exchange, 'unknown' when no market cap was observed by then (#189) */
+                mcap_tier?: ("low" | "mid" | "high" | "unknown") | null;
             };
             header?: never;
             path?: never;
