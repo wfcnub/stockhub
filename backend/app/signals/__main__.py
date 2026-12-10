@@ -3,6 +3,7 @@
 uv run python -m app.signals backfill --index JCI --chunk-size 25
 uv run python -m app.signals update --index JCI
 uv run python -m app.signals rebuild-stats
+uv run python -m app.signals walkforward --index JCI --out-json wf.json --out-md wf.md
 """
 
 from __future__ import annotations
@@ -49,7 +50,69 @@ def build_parser() -> argparse.ArgumentParser:
     stats.add_argument("--detectors", default=None, help="comma-separated detector ids")
     stats.add_argument("--seed", type=int, default=42, help="bootstrap RNG seed")
 
+    wf = sub.add_parser(
+        "walkforward", help="pre-registered dev/test evaluation of divergence v1.1.0 (#187)"
+    )
+    wf.add_argument("--index", dest="index_code", default="JCI", help="index code, e.g. JCI")
+    wf.add_argument("--symbols", default=None, help="comma-separated symbols")
+    wf.add_argument("--dev-end", default="2023-12-31", help="last dev signal date (ISO)")
+    wf.add_argument("--test-start", default="2024-01-01", help="first test signal date (ISO)")
+    wf.add_argument("--bootstrap", type=int, default=1000, help="bootstrap resamples")
+    wf.add_argument("--min-dev-n", type=int, default=300, help="min dev n for selection")
+    wf.add_argument("--seed", type=int, default=42, help="bootstrap RNG seed")
+    wf.add_argument("--out-json", default=None, help="write the full report as JSON")
+    wf.add_argument("--out-md", default=None, help="write the Markdown summary")
+
     return parser
+
+
+def _run_walkforward(args: argparse.Namespace) -> int:
+    import json
+    from datetime import date
+    from pathlib import Path
+
+    from app.db.database import SessionLocal
+    from app.detectors.loader import stream_ticker_bars
+    from app.evaluation.walkforward import (
+        WalkForwardConfig,
+        collect_signals,
+        evaluate,
+        render_markdown,
+    )
+
+    cfg = WalkForwardConfig(
+        dev_end=date.fromisoformat(args.dev_end),
+        test_start=date.fromisoformat(args.test_start),
+        n_bootstrap=args.bootstrap,
+        min_dev_n=args.min_dev_n,
+        seed=args.seed,
+    )
+    with SessionLocal() as db:
+        batches = stream_ticker_bars(
+            db,
+            index_code=args.index_code,
+            symbols=_csv_list(args.symbols),
+            active_only=False,
+            required_inputs={"ohlcv", "rsi_14"},
+            read_only=True,
+        )
+        collected = collect_signals(batches, cfg)
+    report = evaluate(collected, cfg)
+    markdown = render_markdown(report)
+    if args.out_json:
+        Path(args.out_json).write_text(json.dumps(report, indent=2, default=str))
+    if args.out_md:
+        Path(args.out_md).write_text(markdown)
+    if not args.out_json and not args.out_md:
+        print(markdown)
+    sel = report["selected"]
+    print(
+        f"walkforward dev={report['universe']['dev_signals']} "
+        f"test={report['universe']['test_signals']} "
+        f"selected={sel['label'] if sel else 'none'} "
+        f"recommend={report['decision']['recommend_v1_1_0_as_default']}"
+    )
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -57,6 +120,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+
+    if args.command == "walkforward":
+        return _run_walkforward(args)
 
     from app.db.database import SessionLocal
     from app.signals.pipeline import backfill_signals, run_incremental_signal_update

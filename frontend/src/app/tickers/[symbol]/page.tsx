@@ -14,7 +14,7 @@ import {
   tickerSignalHistoryQuery,
   tickerTrianglesQuery,
 } from '@/lib/queries';
-import { KeyMetrics, TickerChart, MACDChart } from '@/components/ticker';
+import { KeyMetrics, TickerChart, MACDChart, TradeTicket } from '@/components/ticker';
 import { ChevronLeft } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
@@ -153,6 +153,13 @@ export default function TickerDetailPage() {
     enabled: pinnedEventId !== null && pageState.hist.length > 0,
   });
 
+  // The trade ticket is long only, so only a bullish pinned signal prefills it.
+  const pinnedLongSignal = useMemo(() => {
+    if (pinnedEventId === null) return null;
+    const event = signalHistoryResult.data?.events.find((item) => item.id === pinnedEventId);
+    return event && event.direction === 'bullish' ? event : null;
+  }, [pinnedEventId, signalHistoryResult.data]);
+
   const ticker = tickerResult.data ?? null;
   const isLoading = tickerResult.isPending;
   const error = tickerResult.error ? tickerResult.error.message : null;
@@ -226,7 +233,10 @@ export default function TickerDetailPage() {
             Back to tickers
           </Link>
         </Button>
-        <AddToWatchlist symbol={symbol} />
+        <div className="flex items-center gap-2">
+          <AddToWatchlist symbol={symbol} />
+          <TradeTicket symbol={symbol} data={rawChartData} pinnedSignal={pinnedLongSignal} />
+        </div>
       </div>
 
       {error ? (

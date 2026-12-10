@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.4.1)
+# StockHub API Contract (v1.6.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -40,6 +40,14 @@
 | `/watchlists/{watchlist_id}` | DELETE | Delete a watchlist and its items |
 | `/watchlists/{watchlist_id}/items` | POST | Add a ticker to a watchlist |
 | `/watchlists/{watchlist_id}/items/{symbol}` | DELETE | Remove a ticker from a watchlist |
+| `/screener/fundamentals` | GET | Fundamentals screener: P/E, P/BV, dividend yield, ROE, market cap with liquidity and signal filters |
+| `/screener/fundamentals/coverage` | GET | Per-field fundamentals coverage for active tickers |
+| `/journal/trades` | GET | List journal trades with P&L, R and linked signal outcome |
+| `/journal/trades` | POST | Log a trade |
+| `/journal/trades/{trade_id}` | GET | One journal trade |
+| `/journal/trades/{trade_id}` | PATCH | Edit, close or reopen a trade |
+| `/journal/trades/{trade_id}` | DELETE | Delete a journal trade |
+| `/journal/summary` | GET | Win rate, average R and signal agreement over closed trades |
 | `/sync/start` | POST | Trigger a background sync job |
 | `/sync/progress` | GET | Poll sync progress |
 | `/sync/stop` | POST | Stop active sync job |
@@ -1241,6 +1249,124 @@ Body `{"symbol": "BBCA", "note": "optional, up to 500 chars"}`. The symbol is up
 
 ---
 
+## 14. Fundamentals screener
+
+Latest company fundamentals per active ticker (#194), from the company-info sync (Yahoo quote summary, one `key_metrics` row per ticker per sync day). Units: `pe_ratio` and `pbv` are ratios, `dividend_yield` and `roe` are percent, `eps` is per share, and `market_cap` is in the quote currency. Yahoo leaves fields empty for many IDX names, so every row says which fields are missing and how old they are.
+
+### GET /screener/fundamentals
+
+Query parameters (all optional):
+
+| Parameter | Meaning |
+|-----------|---------|
+| `index_code` | Only this index (`404` if unknown). Default: all active indexes |
+| `sector` | Exact sector, case-insensitive |
+| `min_pe`, `max_pe`, `min_pbv`, `max_pbv`, `min_dividend_yield`, `max_dividend_yield`, `min_roe`, `max_roe`, `min_market_cap`, `max_market_cap` | Inclusive ranges. A range drops rows where that field is missing. `400` when min > max |
+| `min_traded_value` | Minimum 20-day median `close * volume` (same definition as the other screeners) |
+| `has_active_signal` | `true`: only tickers with a signal still `pending` at the default 20-bar horizon; `false`: only tickers without |
+| `signal_detector` | Count only this detector's signals (`404` if unknown) |
+| `exclude_stale` | Drop rows whose metrics are stale (default `false`) |
+| `sort` | `market_cap` (default), `symbol`, `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `avg_traded_value_20d`, `as_of`. Missing values always sort last |
+| `order` | `desc` (default) or `asc` |
+| `limit`, `offset` | 1-500 (default 50), offset default 0 |
+
+```json
+{
+  "total": 1, "newest_as_of": "2026-12-09", "stale_after_days": 14,
+  "results": [{
+    "symbol": "TLKM", "name": "Telkom Indonesia", "sector": "Communication Services", "index_code": "JCI",
+    "as_of": "2026-12-09", "stale": false,
+    "pe_ratio": 12.0, "pbv": 2.0, "dividend_yield": 6.5, "roe": null, "eps": 230.0, "market_cap": 300000000000000,
+    "missing": ["roe"],
+    "last_date": "2026-12-09", "last_close": 3000.0, "avg_traded_value_20d": 30000.0,
+    "active_signals": 1
+  }]
+}
+```
+
+- `as_of` is the date of the ticker's latest metrics row; values come only from that row. A field Yahoo dropped that day is `null` and listed in `missing`.
+- `stale` is true when `as_of` is missing or more than `stale_after_days` (14) days older than `newest_as_of`, the newest `as_of` in the result scope.
+- Active tickers of active indexes only.
+
+### GET /screener/fundamentals/coverage
+
+Query: `index_code` (optional). How many active tickers have each field in their latest row; the source for the per-index coverage report.
+
+```json
+{
+  "index_code": "JCI", "active_tickers": 943, "with_metrics": 900, "stale": 60,
+  "newest_as_of": "2026-12-09", "oldest_as_of": "2026-10-30", "stale_after_days": 14,
+  "fields": [{"field": "pe_ratio", "available": 610, "coverage_pct": 64.7}]
+}
+```
+
+(Example numbers, not measured.) `fields` lists `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `market_cap` in that order; `coverage_pct` is `null` when there are no active tickers.
+## 15. Trade journal
+
+Manual bookkeeping of real trades (#191). There is no broker connection and no order execution: every entry is typed in by the user. Single-user, like watchlists. Prices are in the ticker's quote currency; `quantity` is shares (not lots). Fees are absolute amounts in the same currency. Malformed JSON bodies return `400`, invalid fields `422`.
+
+### Trade row
+
+```json
+{
+  "id": 7, "symbol": "BBCA", "side": "long", "status": "closed",
+  "entry_date": "2026-03-03", "entry_price": 1000.0, "quantity": 100.0, "entry_fees": 150.0,
+  "exit_date": "2026-03-20", "exit_price": 1100.0, "exit_fees": 250.0,
+  "stop_price": 950.0, "target_price": 1200.0,
+  "thesis": "Bullish divergence at support", "exit_note": null,
+  "gross_pnl": 10000.0, "net_pnl": 9600.0, "net_return_pct": 9.6,
+  "initial_risk": 5000.0, "r_multiple": 1.92, "holding_days": 17,
+  "signal_event_id": 123,
+  "signal": {
+    "event_id": 123, "detector_id": "divergence", "detector_version": "1.0.0",
+    "direction": "bullish", "sub_type": "regular", "signal_date": "2026-03-02", "entry_price": 1000.0,
+    "side_matches": true, "horizon": 20, "outcome_status": "hit", "outcome_net_return_pct": 5.0,
+    "agrees": true
+  },
+  "created_at": "...", "updated_at": "..."
+}
+```
+
+- `status` is `closed` when `exit_date` and `exit_price` are set, else `open`. The P&L fields and `holding_days` are `null` for open trades.
+- `gross_pnl = (exit_price - entry_price) * quantity`, sign-flipped for `short`. `net_pnl = gross_pnl - entry_fees - exit_fees`. `net_return_pct = net_pnl / (entry_price * quantity) * 100`.
+- `initial_risk = |entry_price - stop_price| * quantity` when the stop is on the losing side of entry (below for long, above for short), else `null`. `r_multiple = net_pnl / initial_risk`.
+- `signal` is the linked signal event and its outcome at the default horizon (20 bars). `side_matches` is true for long + bullish or short + bearish. `agrees` is set only for a closed trade whose signal outcome is resolved: true when the trade made money and the signal hit, or lost money and the signal did not. `signal` is `null` when no event is linked or the event was deleted.
+
+### GET /journal/trades
+
+Query: `symbol` (optional), `status` (`open` or `closed`, optional), `limit` (1-500, default 100), `offset` (default 0). Returns `{"total": 4, "trades": [row, ...]}`, newest `entry_date` first.
+
+### POST /journal/trades
+
+Body: `symbol`, `side` (`long` default, or `short`), `entry_date`, `entry_price`, `quantity`, and optionally `entry_fees` (default 0), `exit_date` + `exit_price` (together), `exit_fees` (default 0), `stop_price`, `target_price`, `signal_event_id`, `thesis`, `exit_note` (each up to 2000 characters). Prices and quantity must be positive, `exit_date` not before `entry_date`. Returns `201` with the row. `404` unknown symbol or signal event, `400` when the signal belongs to another ticker, `409` when the journal already holds 10,000 trades.
+
+### GET /journal/trades/{trade_id}
+
+The row, or `404`.
+
+### PATCH /journal/trades/{trade_id}
+
+Partial update: omitted fields stay, an explicit `null` clears an optional field. Close a trade by sending `exit_date` and `exit_price`; reopen it by clearing both. The symbol cannot change. Returns `200` with the row. `400` when the merged trade breaks a rule above, a required field is set to `null`, or the signal belongs to another ticker; `404` unknown trade or signal event.
+
+### DELETE /journal/trades/{trade_id}
+
+`204`, or `404`.
+
+### GET /journal/summary
+
+```json
+{
+  "open_trades": 1, "closed_trades": 3, "wins": 1, "losses": 1, "win_rate": 0.33,
+  "avg_r": -0.03, "r_trades": 3, "avg_net_return_pct": -0.1, "total_net_pnl": -300.0,
+  "linked_closed_trades": 2, "signal_agreement_rate": 1.0, "low_sample": true,
+  "by_detector": [{"detector_id": "divergence", "closed_trades": 1, "wins": 1, "win_rate": 1.0, "avg_r": 1.97}]
+}
+```
+
+Over closed trades only. `wins` have `net_pnl > 0`, `losses` `net_pnl < 0`; break-even trades count in neither but stay in `win_rate`'s denominator. `avg_r` averages trades that have an `r_multiple`. `total_net_pnl` adds amounts in each trade's quote currency, so it is meaningful only while all trades share one currency; prefer `avg_r` and `avg_net_return_pct`. `signal_agreement_rate` is the share of `agrees = true` among linked trades where it is set. `by_detector` groups linked closed trades by the signal's detector. `low_sample` is true under 30 closed trades.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1292,7 +1418,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.4.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |
+| 1.6.1 | 2026-12-10 | Frontend proxy forwards watchlist and trade-journal writes on an anchored allow-list, with same-origin (`403`), JSON-only (`415`) and 16 KB body (`413`) checks (#190, #191). No backend change. |
+| 1.6.0 | 2026-12-10 | Added the trade journal (#191): `GET/POST /journal/trades`, `GET/PATCH/DELETE /journal/trades/{trade_id}`, `GET /journal/summary`. Additive only. |
+| 1.5.0 | 2026-12-10 | Added the fundamentals screener (#194): `GET /screener/fundamentals` and `GET /screener/fundamentals/coverage`. Additive only; `GET /screener` is unchanged. |
 | 1.4.0 | 2026-12-10 | Added watchlist endpoints (#190): `GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{watchlist_id}`, `POST /watchlists/{watchlist_id}/items`, `DELETE /watchlists/{watchlist_id}/items/{symbol}`. Additive only. |
 | 1.3.1 | 2026-12-09 | Added `avg_traded_value_20d` (20-day median `close * volume`) to each row of `GET /screener/divergences` and `GET /screener/triangles`, and echoed the applied `min_traded_value` in both screener responses (#174). |
 | 1.3.0 | 2026-12-09 | Added read-only signal history and detector registry endpoints (#133): `GET /detectors` (with per-detector/per-strategy `maturity` and measured `track_record` from `signal_bucket_stats`; divergence `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` marked `experimental`), `GET /tickers/{symbol}/signals/history`, `GET /signals/summary`, and `GET /signals/{event_id}/similar`. |

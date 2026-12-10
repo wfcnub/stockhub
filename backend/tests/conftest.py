@@ -12,6 +12,7 @@ started it. Run `scripts/local-pg.sh setup` once first. Default stays skip.
 
 import os
 import subprocess
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,6 +26,7 @@ os.environ.setdefault(
 from hypothesis import HealthCheck, settings  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
+from sqlalchemy.exc import ProgrammingError  # noqa: E402
 
 from app.config import _normalize_database_url  # noqa: E402
 
@@ -87,8 +89,17 @@ def scratch_db_url(pg_server_url: URL) -> Iterator[str]:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
         yield server.set(database=name).render_as_string(hide_password=False)
     finally:
-        with admin.connect() as conn:
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        # FORCE cannot terminate an autovacuum worker as a non-superuser test role
+        # ("permission denied to terminate process"); it exits within moments, so retry.
+        for attempt in range(10):
+            try:
+                with admin.connect() as conn:
+                    conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+                break
+            except ProgrammingError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.5)
         admin.dispose()
 
 

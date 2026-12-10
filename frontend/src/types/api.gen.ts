@@ -205,6 +205,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journal/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Summary
+         * @description Win rate, average R and signal agreement over closed trades, overall and per detector.
+         */
+        get: operations["journal_summary_api_v1_journal_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journal/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Trades
+         * @description Journal entries, newest entry date first, with P&L, R and the linked signal's outcome.
+         */
+        get: operations["list_trades_api_v1_journal_trades_get"];
+        put?: never;
+        /**
+         * Create Trade
+         * @description Log a trade. 404 for an unknown symbol or signal event; 400 when the signal is for
+         *     another ticker.
+         */
+        post: operations["create_trade_api_v1_journal_trades_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journal/trades/{trade_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Trade
+         * @description One journal entry.
+         */
+        get: operations["get_trade_api_v1_journal_trades__trade_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Trade
+         * @description Delete a journal entry.
+         */
+        delete: operations["delete_trade_api_v1_journal_trades__trade_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Trade
+         * @description Edit, close (set exit_date and exit_price) or reopen (clear both) a trade.
+         */
+        patch: operations["update_trade_api_v1_journal_trades__trade_id__patch"];
+        trace?: never;
+    };
     "/api/v1/prices/{symbol}": {
         parameters: {
             query?: never;
@@ -276,6 +349,47 @@ export interface paths {
         };
         /** Get Divergence Screener */
         get: operations["get_divergence_screener_api_v1_screener_divergences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/screener/fundamentals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fundamentals Screener
+         * @description Active tickers with their latest fundamentals. A range filter drops rows where that
+         *     field is missing; leave it unset to keep them.
+         */
+        get: operations["fundamentals_screener_api_v1_screener_fundamentals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/screener/fundamentals/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fundamentals Coverage
+         * @description How many active tickers have each fundamental field in their latest metrics row.
+         */
+        get: operations["fundamentals_coverage_api_v1_screener_fundamentals_coverage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1030,6 +1144,103 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** FundamentalsCoverageResponse */
+        FundamentalsCoverageResponse: {
+            /** Active Tickers */
+            active_tickers: number;
+            /** Fields */
+            fields: components["schemas"]["FundamentalsFieldCoverage"][];
+            /** Index Code */
+            index_code: string | null;
+            /** Newest As Of */
+            newest_as_of: string | null;
+            /** Oldest As Of */
+            oldest_as_of: string | null;
+            /** Stale */
+            stale: number;
+            /** Stale After Days */
+            stale_after_days: number;
+            /** With Metrics */
+            with_metrics: number;
+        };
+        /** FundamentalsFieldCoverage */
+        FundamentalsFieldCoverage: {
+            /** Available */
+            available: number;
+            /** Coverage Pct */
+            coverage_pct: number | null;
+            /** Field */
+            field: string;
+        };
+        /** FundamentalsRow */
+        FundamentalsRow: {
+            /**
+             * Active Signals
+             * @description signal events still pending at the default horizon
+             */
+            active_signals: number;
+            /**
+             * As Of
+             * @description observation_date of the latest key_metrics row
+             */
+            as_of: string | null;
+            /** Avg Traded Value 20D */
+            avg_traded_value_20d: number | null;
+            /**
+             * Dividend Yield
+             * @description percent
+             */
+            dividend_yield: number | null;
+            /** Eps */
+            eps: number | null;
+            /** Index Code */
+            index_code: string;
+            /** Last Close */
+            last_close: number | null;
+            /** Last Date */
+            last_date: string | null;
+            /**
+             * Market Cap
+             * @description quote currency
+             */
+            market_cap: number | null;
+            /**
+             * Missing
+             * @description fundamental fields that are null in the latest row
+             */
+            missing: string[];
+            /** Name */
+            name: string | null;
+            /** Pbv */
+            pbv: number | null;
+            /** Pe Ratio */
+            pe_ratio: number | null;
+            /**
+             * Roe
+             * @description percent
+             */
+            roe: number | null;
+            /** Sector */
+            sector: string | null;
+            /**
+             * Stale
+             * @description as_of is missing or more than `stale_after_days` older than the newest as_of
+             */
+            stale: boolean;
+            /** Symbol */
+            symbol: string;
+        };
+        /** FundamentalsScreenerResponse */
+        FundamentalsScreenerResponse: {
+            /** Newest As Of */
+            newest_as_of: string | null;
+            /** Results */
+            results: components["schemas"]["FundamentalsRow"][];
+            /** Stale After Days */
+            stale_after_days: number;
+            /** Total */
+            total: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1164,6 +1375,273 @@ export interface components {
             name: string;
             /** Yfinance Suffix */
             yfinance_suffix: string;
+        };
+        /** JournalDetectorSummary */
+        JournalDetectorSummary: {
+            /** Avg R */
+            avg_r: number | null;
+            /** Closed Trades */
+            closed_trades: number;
+            /** Detector Id */
+            detector_id: string;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Wins */
+            wins: number;
+        };
+        /** JournalLinkedSignal */
+        JournalLinkedSignal: {
+            /**
+             * Agrees
+             * @description For a closed trade with a resolved signal: true when the trade made money and the signal hit, or lost money and the signal did not. Null otherwise.
+             */
+            agrees: boolean | null;
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Direction */
+            direction: string;
+            /** Entry Price */
+            entry_price: number;
+            /** Event Id */
+            event_id: number;
+            /** Horizon */
+            horizon: number;
+            /** Outcome Net Return Pct */
+            outcome_net_return_pct: number | null;
+            /**
+             * Outcome Status
+             * @description pending, hit, miss or invalidated at `horizon`; null if not graded yet
+             */
+            outcome_status: string | null;
+            /**
+             * Side Matches
+             * @description long with a bullish signal, or short with a bearish one
+             */
+            side_matches: boolean;
+            /**
+             * Signal Date
+             * Format: date
+             */
+            signal_date: string;
+            /** Sub Type */
+            sub_type: string;
+        };
+        /** JournalSummaryResponse */
+        JournalSummaryResponse: {
+            /** Avg Net Return Pct */
+            avg_net_return_pct: number | null;
+            /**
+             * Avg R
+             * @description mean r_multiple over closed trades that have one
+             */
+            avg_r: number | null;
+            /** By Detector */
+            by_detector: components["schemas"]["JournalDetectorSummary"][];
+            /** Closed Trades */
+            closed_trades: number;
+            /** Linked Closed Trades */
+            linked_closed_trades: number;
+            /**
+             * Losses
+             * @description closed trades with net_pnl < 0
+             */
+            losses: number;
+            /**
+             * Low Sample
+             * @description true when closed_trades < 30
+             */
+            low_sample: boolean;
+            /** Open Trades */
+            open_trades: number;
+            /**
+             * R Trades
+             * @description closed trades with an r_multiple
+             */
+            r_trades: number;
+            /** Signal Agreement Rate */
+            signal_agreement_rate: number | null;
+            /**
+             * Total Net Pnl
+             * @description Sum of net_pnl in each quote currency; meaningful only for one currency
+             */
+            total_net_pnl: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /**
+             * Wins
+             * @description closed trades with net_pnl > 0
+             */
+            wins: number;
+        };
+        /** JournalTradeCreate */
+        JournalTradeCreate: {
+            /**
+             * Entry Date
+             * Format: date
+             */
+            entry_date: string;
+            /**
+             * Entry Fees
+             * @default 0
+             */
+            entry_fees: number;
+            /** Entry Price */
+            entry_price: number;
+            /** Exit Date */
+            exit_date?: string | null;
+            /**
+             * Exit Fees
+             * @default 0
+             */
+            exit_fees: number;
+            /** Exit Note */
+            exit_note?: string | null;
+            /** Exit Price */
+            exit_price?: number | null;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Side
+             * @default long
+             * @enum {string}
+             */
+            side: "long" | "short";
+            /** Signal Event Id */
+            signal_event_id?: number | null;
+            /** Stop Price */
+            stop_price?: number | null;
+            /** Symbol */
+            symbol: string;
+            /** Target Price */
+            target_price?: number | null;
+            /** Thesis */
+            thesis?: string | null;
+        };
+        /** JournalTradeRow */
+        JournalTradeRow: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Entry Date
+             * Format: date
+             */
+            entry_date: string;
+            /** Entry Fees */
+            entry_fees: number;
+            /** Entry Price */
+            entry_price: number;
+            /** Exit Date */
+            exit_date: string | null;
+            /** Exit Fees */
+            exit_fees: number;
+            /** Exit Note */
+            exit_note: string | null;
+            /** Exit Price */
+            exit_price: number | null;
+            /**
+             * Gross Pnl
+             * @description (exit - entry) * quantity, sign-flipped for short
+             */
+            gross_pnl: number | null;
+            /** Holding Days */
+            holding_days: number | null;
+            /** Id */
+            id: number;
+            /**
+             * Initial Risk
+             * @description |entry - stop| * quantity when the stop is on the losing side of entry
+             */
+            initial_risk: number | null;
+            /**
+             * Net Pnl
+             * @description gross_pnl minus entry and exit fees
+             */
+            net_pnl: number | null;
+            /**
+             * Net Return Pct
+             * @description net_pnl / (entry_price * quantity) * 100
+             */
+            net_return_pct: number | null;
+            /** Quantity */
+            quantity: number;
+            /**
+             * R Multiple
+             * @description net_pnl / initial_risk
+             */
+            r_multiple: number | null;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "long" | "short";
+            signal: components["schemas"]["JournalLinkedSignal"] | null;
+            /** Signal Event Id */
+            signal_event_id: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Stop Price */
+            stop_price: number | null;
+            /** Symbol */
+            symbol: string;
+            /** Target Price */
+            target_price: number | null;
+            /** Thesis */
+            thesis: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * JournalTradeUpdate
+         * @description Partial update. Omitted fields stay; an explicit null clears an optional field.
+         *
+         *     Close a trade by sending `exit_date` and `exit_price`; reopen it by clearing both.
+         *     The symbol cannot change: delete the entry and log it again.
+         */
+        JournalTradeUpdate: {
+            /** Entry Date */
+            entry_date?: string | null;
+            /** Entry Fees */
+            entry_fees?: number | null;
+            /** Entry Price */
+            entry_price?: number | null;
+            /** Exit Date */
+            exit_date?: string | null;
+            /** Exit Fees */
+            exit_fees?: number | null;
+            /** Exit Note */
+            exit_note?: string | null;
+            /** Exit Price */
+            exit_price?: number | null;
+            /** Quantity */
+            quantity?: number | null;
+            /** Side */
+            side?: ("long" | "short") | null;
+            /** Signal Event Id */
+            signal_event_id?: number | null;
+            /** Stop Price */
+            stop_price?: number | null;
+            /** Target Price */
+            target_price?: number | null;
+            /** Thesis */
+            thesis?: string | null;
+        };
+        /** JournalTradesListResponse */
+        JournalTradesListResponse: {
+            /** Total */
+            total: number;
+            /** Trades */
+            trades: components["schemas"]["JournalTradeRow"][];
         };
         /** KeyMetrics */
         KeyMetrics: {
@@ -2468,6 +2946,253 @@ export interface operations {
             };
         };
     };
+    journal_summary_api_v1_journal_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalSummaryResponse"];
+                };
+            };
+        };
+    };
+    list_trades_api_v1_journal_trades_get: {
+        parameters: {
+            query?: {
+                /** @description Filter by symbol */
+                symbol?: string | null;
+                /** @description open or closed */
+                status?: ("open" | "closed") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalTradesListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_trade_api_v1_journal_trades_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalTradeCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalTradeRow"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trade_api_v1_journal_trades__trade_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalTradeRow"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_trade_api_v1_journal_trades__trade_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_trade_api_v1_journal_trades__trade_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalTradeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalTradeRow"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_price_history_api_v1_prices__symbol__get: {
         parameters: {
             query?: {
@@ -2641,6 +3366,132 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fundamentals_screener_api_v1_screener_fundamentals_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI */
+                index_code?: string | null;
+                /** @description Sector, case-insensitive */
+                sector?: string | null;
+                /** @description Minimum P/E */
+                min_pe?: number | null;
+                /** @description Maximum P/E */
+                max_pe?: number | null;
+                /** @description Minimum P/BV */
+                min_pbv?: number | null;
+                /** @description Maximum P/BV */
+                max_pbv?: number | null;
+                /** @description Minimum dividend yield, percent */
+                min_dividend_yield?: number | null;
+                /** @description Maximum dividend yield, percent */
+                max_dividend_yield?: number | null;
+                /** @description Minimum ROE, percent */
+                min_roe?: number | null;
+                /** @description Maximum ROE, percent */
+                max_roe?: number | null;
+                /** @description Minimum market cap, quote currency */
+                min_market_cap?: number | null;
+                /** @description Maximum market cap, quote currency */
+                max_market_cap?: number | null;
+                /** @description Minimum 20-day median close * volume */
+                min_traded_value?: number | null;
+                /** @description true: only tickers with a pending signal; false: only without */
+                has_active_signal?: boolean | null;
+                /** @description Count only this detector's signals for has_active_signal and active_signals */
+                signal_detector?: string | null;
+                /** @description Drop rows whose metrics are stale */
+                exclude_stale?: boolean;
+                /** @description Sort field; nulls always last */
+                sort?: "symbol" | "pe_ratio" | "pbv" | "dividend_yield" | "roe" | "eps" | "market_cap" | "avg_traded_value_20d" | "as_of";
+                order?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundamentalsScreenerResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fundamentals_coverage_api_v1_screener_fundamentals_coverage_get: {
+        parameters: {
+            query?: {
+                /** @description Index code, e.g. JCI */
+                index_code?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FundamentalsCoverageResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
