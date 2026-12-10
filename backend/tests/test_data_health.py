@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import settings
 from app.db.database import get_db
 from app.health import __main__ as cli
-from app.health.checks import missed_trading_days, prune_revisions, run_data_checks
+from app.health.checks import SUSPENDED_BARS, missed_trading_days, prune_revisions, run_data_checks
 from app.main import app
 from app.models import DailyPrice, Index, PriceRevision, SyncJob, Ticker
 from app.services.data_sync import DataSyncService
@@ -138,6 +138,35 @@ def test_checks_find_each_problem_and_skip_holidays(
     assert result["status"] == "warn"
     assert result["index"] == "JCI"
     assert result["last_run_at"] == datetime(2026, 12, 10, 11, 0, tzinfo=UTC)
+
+
+def test_stale_bars_skips_suspended_like_tickers(
+    db_session: Session, seeded: dict[str, Ticker]
+) -> None:
+    """Zero volume on the last SUSPENDED_BARS bars and behind: named in detail, not counted.
+
+    The source posts the flat filler bars of suspended IDX names a day late (87 on prod on
+    2026-12-10, 74 of them flat and zero-volume for 20 sessions).
+    """
+    jci = db_session.scalar(select(Index).where(Index.code == "JCI"))
+    assert jci is not None
+    days = [date(2026, 10, 26) + timedelta(days=i) for i in range(36)]
+    days = [d for d in days if d.weekday() < 5 and d < date(2026, 12, 1)][-SUSPENDED_BARS:]
+    assert len(days) == SUSPENDED_BARS
+    susp = Ticker(symbol="SUSP", name="SUSP", index_id=jci.id)
+    thin = Ticker(symbol="THIN", name="THIN", index_id=jci.id)
+    db_session.add_all([susp, thin])
+    db_session.flush()
+    for d in [*days, *SESSIONS[:-1]]:
+        db_session.add(_bar(susp, d, volume=0))
+        db_session.add(_bar(thin, d, volume=100 if d == SESSIONS[-2] else 0))
+    db_session.flush()
+
+    stale = _checks(run_data_checks(db_session, jci, NOW))["stale_bars"]
+    assert stale["sample_tickers"] == ["STAL", "THIN"]
+    assert stale["count"] == 2
+    assert "1 behind but suspended-like" in stale["detail"]
+    assert "SUSP" in stale["detail"]
 
 
 def test_failing_thresholds_make_the_status_fail(
