@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.detectors.base import MarketBar
 from app.evaluation.loader import _normalize_requested_symbols
-from app.models import DailyPrice, Index, TechnicalIndicator, Ticker
+from app.models import DailyPrice, Index, TechnicalIndicator, Ticker, in_index
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
 
 DEFAULT_REQUIRED_INPUTS: frozenset[str] = frozenset({"ohlcv", "rsi_14"})
@@ -27,6 +27,8 @@ class TickerBarsBatch:
     is_active: bool
     index_code: str | None
     bars: list[MarketBar]
+    exchange: str = "IDX"
+    asset_class: str = "equity"
 
 
 def stream_ticker_bars(
@@ -58,19 +60,21 @@ def stream_ticker_bars(
         Ticker.symbol,
         Ticker.is_active,
         Index.code.label("index_code"),
+        Ticker.exchange,
+        Ticker.asset_class,
     ).outerjoin(Index, Index.id == Ticker.index_id)
 
     if active_only:
         ticker_query = ticker_query.filter(Ticker.is_active.is_(True))
     if index_code is not None:
-        ticker_query = ticker_query.filter(Index.code == index_code.upper())
+        ticker_query = ticker_query.filter(in_index(index_code, active_only=active_only))
     if symbols:
         normalized = _normalize_requested_symbols(db, symbols, index_code=index_code)
         ticker_query = ticker_query.filter(Ticker.symbol.in_(normalized))
 
     tickers = ticker_query.order_by(Ticker.symbol.asc()).all()
 
-    for ticker_id, symbol, is_active, idx_code in tickers:
+    for ticker_id, symbol, is_active, idx_code, exchange, asset_class in tickers:
         base_q: Any
         if need_rsi:
             base_q = db.query(
@@ -136,6 +140,8 @@ def stream_ticker_bars(
             symbol=str(symbol),
             is_active=bool(is_active),
             index_code=str(idx_code) if idx_code is not None else None,
+            exchange=str(exchange or "IDX"),
+            asset_class=str(asset_class or "equity"),
             bars=bars,
         )
         db.expire_all()

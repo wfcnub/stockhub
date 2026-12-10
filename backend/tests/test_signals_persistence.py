@@ -256,6 +256,12 @@ def test_backfill_idempotency_incremental_update_and_bucket_stats(migrated_url: 
         assert first.events_inserted > 0
         assert first.outcomes_inserted == first.events_inserted * 4  # horizons 5,10,20,60
         assert first.bucket_rows_rebuilt > 0
+        with session_factory() as db:
+            # #140: every outcome records the cost profile it was graded with.
+            profiles = db.execute(
+                select(SignalOutcome.fee_profile, SignalOutcome.fee_bps).distinct()
+            ).all()
+            assert [tuple(p) for p in profiles] == [("idx", 40.0)]
 
         # 2. Idempotent re-run inserts 0 duplicates
         second = backfill_signals(
@@ -368,6 +374,10 @@ def test_backfill_idempotency_incremental_update_and_bucket_stats(migrated_url: 
                     select(func.count()).where(SignalOutcome.status == "pending")
                 ).scalar_one()
                 assert pending_after <= pending_before or event_count_after > event_count_before
+            missing = db.execute(
+                select(func.count()).where(SignalOutcome.fee_profile.is_(None))
+            ).scalar_one()
+            assert missing == 0
     finally:
         engine.dispose()
 

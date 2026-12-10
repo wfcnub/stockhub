@@ -76,7 +76,7 @@ sha256 = "b2dd6c1dd44b4eb680dd9ed27c5a2fd5496f1d5b48d4e950dd757c079b146044"
 [[model.covers]]
 path = "backend/app/sync/runner.py"
 symbol = "run_job"
-sha256 = "cf61b858cbd94c16fb31d0162e413f51cc63f9e64ffe85ab9a10665a202f3eea"
+sha256 = "82285e414d33f164b54b1964ab945bcc6a77d88f3c1e54ac9489c6e009e708f4"
 
 [[model.covers]]
 path = "backend/app/sync/runner.py"

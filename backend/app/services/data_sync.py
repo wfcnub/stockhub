@@ -14,14 +14,14 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
-from app.models.ticker import Ticker
+from app.models.ticker import IndexTicker, Ticker, in_index
 from app.services.company_info import parse_key_metrics, parse_profile
 from app.sync.market_time import drop_unfinished_bars, now_wib
 from app.tools.ticker_list_fetchers import get_ticker_list_fetcher
@@ -127,30 +127,77 @@ class DataSyncService:
         suspended_symbols = set(load_suspended_tickers(index.code))
         remote_tickers -= suspended_symbols
 
-        db_tickers = {
-            t.symbol: t for t in self.db.query(Ticker).filter(Ticker.index_id == index.id).all()
+        # Membership (#140): a ticker belongs to an index through index_tickers, so one listing
+        # (exchange, symbol) can sit in several indexes. tickers.is_active stays the "any active
+        # membership" flag that the rest of the app filters on.
+        memberships = {
+            m.ticker.symbol: m
+            for m in self.db.query(IndexTicker)
+            .options(joinedload(IndexTicker.ticker))
+            .filter(IndexTicker.index_id == index.id)
+            .all()
         }
-        db_symbols = set(db_tickers.keys())
+        db_symbols = set(memberships.keys())
 
         new_symbols = remote_tickers - db_symbols
         removed_symbols = db_symbols - remote_tickers
         existing_symbols = db_symbols & remote_tickers
 
-        for symbol in new_symbols:
-            self.db.add(Ticker(symbol=symbol, index_id=index.id, is_active=True))
+        exchange = index.exchange or "IDX"
+        listed = (
+            {
+                t.symbol: t
+                for t in self.db.query(Ticker)
+                .filter(Ticker.exchange == exchange, Ticker.symbol.in_(new_symbols))
+                .all()
+            }
+            if new_symbols
+            else {}
+        )
+        for symbol in sorted(new_symbols):
+            ticker = listed.get(symbol)
+            if ticker is None:
+                ticker = Ticker(
+                    symbol=symbol,
+                    index_id=index.id,
+                    exchange=exchange,
+                    currency=index.currency or "IDR",
+                    timezone=index.timezone or "Asia/Jakarta",
+                    asset_class=index.asset_class or "equity",
+                    is_active=True,
+                )
+                # The home-index membership row is added by the Ticker after_insert hook.
+                self.db.add(ticker)
+            else:
+                ticker.is_active = True
+                self.db.add(IndexTicker(index=index, ticker=ticker, is_active=True))
+        self.db.flush()
 
         deactivated_count = 0
         to_deactivate = removed_symbols if source == "remote" else (db_symbols & suspended_symbols)
         for symbol in to_deactivate:
-            if db_tickers[symbol].is_active:
-                db_tickers[symbol].is_active = False
+            membership = memberships[symbol]
+            if membership.is_active:
+                membership.is_active = False
                 deactivated_count += 1
+        self.db.flush()
+        for symbol in to_deactivate:
+            ticker = memberships[symbol].ticker
+            still_listed = self.db.scalar(
+                select(func.count())
+                .select_from(IndexTicker)
+                .where(IndexTicker.ticker_id == ticker.id, IndexTicker.is_active.is_(True))
+            )
+            if ticker.is_active and not still_listed:
+                ticker.is_active = False
 
         reactivated_count = 0
         for symbol in existing_symbols:
-            if not db_tickers[symbol].is_active:
-                db_tickers[symbol].is_active = True
+            membership = memberships[symbol]
+            if not membership.is_active:
+                membership.is_active = True
                 reactivated_count += 1
+            membership.ticker.is_active = True
 
         self.db.commit()
 
@@ -201,8 +248,13 @@ class DataSyncService:
             sync_status.error_message = None
             self.db.commit()
 
-            index = self.db.get(Index, ticker.index_id)
-            suffix = index.yfinance_suffix if index and index.yfinance_suffix else ""
+            if ticker.provider_symbol:
+                # Full source symbol override (#140), e.g. "BRK-B" or "0700.HK".
+                fetch_symbol, suffix = ticker.provider_symbol, ""
+            else:
+                index = self.db.get(Index, ticker.index_id)
+                fetch_symbol = symbol
+                suffix = index.yfinance_suffix if index and index.yfinance_suffix else ""
 
             now = self.now()
             last_stored = self.get_last_sync_date(ticker_id)
@@ -214,13 +266,13 @@ class DataSyncService:
                 start = settings.DEFAULT_START_DATE
             end = f"{now.date().isoformat()} 23:59:59"
 
-            df = self.fetch_bars(symbol, start, end, suffix)
+            df = self.fetch_bars(fetch_symbol, start, end, suffix)
             if (df is None or df.empty) and (last_stored is None or full_recompute):
                 # Empty on an incremental run is normal (holiday, no trade yet); on a first or
                 # full sync it means the source does not know the symbol, so it must show up
                 # as a failure instead of a silent "completed" with no data.
                 raise NoPriceDataError(
-                    f"source returned no price data for {symbol}{suffix} "
+                    f"source returned no price data for {fetch_symbol}{suffix} "
                     "(suspended, delisted or unknown symbol)"
                 )
             if df is not None and not df.empty:
@@ -244,7 +296,9 @@ class DataSyncService:
             info_updated = False
             refresh_info = prices_written > 0 or last_stored is None or full_recompute
             if settings.SYNC_COMPANY_INFO and refresh_info:
-                info_updated = self.update_company_info(ticker, suffix, now.date())
+                info_updated = self.update_company_info(
+                    ticker, suffix, now.date(), fetch_symbol=fetch_symbol
+                )
 
             sync_status.status = "completed"
             sync_status.last_sync_date = self.get_last_sync_date(ticker_id)
@@ -266,14 +320,21 @@ class DataSyncService:
             self.record_ticker_error(ticker_id, exc)
             raise
 
-    def update_company_info(self, ticker: Ticker, suffix: str, observed: date) -> bool:
+    def update_company_info(
+        self,
+        ticker: Ticker,
+        suffix: str,
+        observed: date,
+        fetch_symbol: Optional[str] = None,
+    ) -> bool:
         """Refresh name/sector/industry and upsert today's key_metrics row from the source.
 
         Best effort, in its own transaction: a failure is logged and rolled back, and the ticker
         still counts as synced (prices are the critical data). Returns True if anything was
         written. Empty fields never overwrite stored values.
         """
-        ticker_id, symbol = ticker.id, ticker.symbol
+        ticker_id = ticker.id
+        symbol = fetch_symbol or ticker.symbol
         try:
             info = self.fetch_info(symbol, suffix) or {}
             profile = parse_profile(info)
@@ -437,7 +498,7 @@ class DataSyncService:
         """
         ticker_query = self.db.query(Ticker)
         if index_id is not None:
-            ticker_query = ticker_query.filter(Ticker.index_id == index_id)
+            ticker_query = ticker_query.filter(in_index(index_id, active_only=not include_inactive))
         if not include_inactive:
             ticker_query = ticker_query.filter(Ticker.is_active == True)
 

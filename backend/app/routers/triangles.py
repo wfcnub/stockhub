@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models import Index, Ticker
+from app.models import Index
 from app.schemas.common import NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signals import TickerTrianglesResponse, TriangleScreenerResponse
 from app.services._coerce import as_int
+from app.services.ticker_lookup import find_ticker
 from app.services.triangle_detector import (
     BREAKOUT_DIRECTION_BEARISH,
     BREAKOUT_DIRECTION_BULLISH,
@@ -175,9 +176,7 @@ def get_ticker_triangles(
     ),
     db: Session = Depends(get_db),
 ):
-    ticker = (
-        db.query(Ticker).filter(Ticker.symbol == ticker_symbol.upper(), Ticker.is_active).first()
-    )
+    ticker = find_ticker(db, ticker_symbol, active_only=True)
 
     if not ticker:
         raise HTTPException(status_code=404, detail="Ticker not found")

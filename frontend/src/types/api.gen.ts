@@ -1318,10 +1318,30 @@ export interface components {
         };
         /** IndexCreate */
         IndexCreate: {
+            /**
+             * Asset Class
+             * @description Default equity.
+             */
+            asset_class?: string | null;
             /** Code */
             code: string;
+            /**
+             * Currency
+             * @description Defaults from the exchange.
+             */
+            currency?: string | null;
+            /**
+             * Exchange
+             * @description Listing exchange of the index members (#140), default IDX; fixed after creation.
+             */
+            exchange?: string | null;
             /** Name */
             name: string;
+            /**
+             * Timezone
+             * @description IANA name; defaults from the exchange.
+             */
+            timezone?: string | null;
             /**
              * Yfinance Suffix
              * @default
@@ -1355,10 +1375,16 @@ export interface components {
         };
         /** IndexResponse */
         IndexResponse: {
+            /** Asset Class */
+            asset_class: string;
             /** Code */
             code: string;
             /** Created At */
             created_at: string | null;
+            /** Currency */
+            currency: string;
+            /** Exchange */
+            exchange: string;
             /** Id */
             id: number;
             /** Is Active */
@@ -1369,17 +1395,25 @@ export interface components {
             name: string;
             /** Ticker Count */
             ticker_count: number;
+            /** Timezone */
+            timezone: string;
             /** Yfinance Suffix */
             yfinance_suffix: string;
         };
         /** IndexUpdate */
         IndexUpdate: {
+            /** Asset Class */
+            asset_class?: string | null;
             /** Code */
             code?: string | null;
+            /** Currency */
+            currency?: string | null;
             /** Is Active */
             is_active?: boolean | null;
             /** Name */
             name?: string | null;
+            /** Timezone */
+            timezone?: string | null;
             /** Yfinance Suffix */
             yfinance_suffix?: string | null;
         };
@@ -2234,7 +2268,21 @@ export interface components {
         };
         /** TickerDetail */
         TickerDetail: {
-            /** Index */
+            /** Asset Class */
+            asset_class: string;
+            /**
+             * Canonical Id
+             * @description EXCHANGE:SYMBOL, e.g. IDX:BBCA (#140).
+             */
+            canonical_id: string;
+            /** Currency */
+            currency: string;
+            /** Exchange */
+            exchange: string;
+            /**
+             * Index
+             * @description Home index code.
+             */
             index: string | null;
             /** Industry */
             industry: string | null;
@@ -2245,6 +2293,8 @@ export interface components {
             sector: string | null;
             /** Symbol */
             symbol: string;
+            /** Timezone */
+            timezone: string;
         };
         /** TickerDivergencesResponse */
         TickerDivergencesResponse: {
@@ -2257,7 +2307,21 @@ export interface components {
         };
         /** TickerListItem */
         TickerListItem: {
-            /** Index */
+            /** Asset Class */
+            asset_class: string;
+            /**
+             * Canonical Id
+             * @description EXCHANGE:SYMBOL, e.g. IDX:BBCA (#140).
+             */
+            canonical_id: string;
+            /** Currency */
+            currency: string;
+            /** Exchange */
+            exchange: string;
+            /**
+             * Index
+             * @description Home index code.
+             */
             index: string | null;
             /** Industry */
             industry: string | null;
@@ -2267,6 +2331,8 @@ export interface components {
             sector: string | null;
             /** Symbol */
             symbol: string;
+            /** Timezone */
+            timezone: string;
         };
         /** TickerListResponse */
         TickerListResponse: {
@@ -3968,6 +4034,8 @@ export interface operations {
                 name: string;
                 /** @description Yahoo Finance suffix (e.g., .JK for IDX) */
                 yfinance_suffix?: string;
+                /** @description Listing exchange of the members (#140); sets currency and timezone. */
+                exchange?: string;
             };
             header?: never;
             path?: never;
@@ -4248,6 +4316,10 @@ export interface operations {
                 index?: string | null;
                 /** @description Filter by sector */
                 sector?: string | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
                 limit?: number;
                 offset?: number;
                 /** @description Alias for offset */

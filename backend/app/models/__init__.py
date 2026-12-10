@@ -7,7 +7,7 @@ from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
 from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
 from app.models.sync_job import SyncJob
-from app.models.ticker import Ticker
+from app.models.ticker import IndexTicker, Ticker, in_index
 from app.models.watchlist import Watchlist, WatchlistItem
 
 __all__ = [
@@ -17,6 +17,8 @@ __all__ = [
     "get_db",
     "Index",
     "Ticker",
+    "IndexTicker",
+    "in_index",
     "DailyPrice",
     "SyncStatus",
     "KeyMetric",
