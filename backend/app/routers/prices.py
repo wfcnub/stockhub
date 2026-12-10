@@ -40,12 +40,12 @@ def get_price_history(
         "data": [
             {
                 "date": p.date.isoformat(),
-                "open": float(p.open) if p.open else None,
-                "high": float(p.high) if p.high else None,
-                "low": float(p.low) if p.low else None,
+                "open": float(p.open) if p.open is not None else None,
+                "high": float(p.high) if p.high is not None else None,
+                "low": float(p.low) if p.low is not None else None,
                 "close": float(p.close),
-                "volume": int(p.volume) if p.volume else None,
-                "adj_close": float(p.adj_close) if p.adj_close else None,
+                "volume": int(p.volume) if p.volume is not None else None,
+                "adj_close": float(p.adj_close) if p.adj_close is not None else None,
             }
             for p in prices
         ],

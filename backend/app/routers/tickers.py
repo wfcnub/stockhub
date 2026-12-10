@@ -336,11 +336,11 @@ def get_ticker_chart(
         data_point = {
             "date": date_str,
             "price": {
-                "open": float(p.open) if p.open else None,
-                "high": float(p.high) if p.high else None,
-                "low": float(p.low) if p.low else None,
+                "open": float(p.open) if p.open is not None else None,
+                "high": float(p.high) if p.high is not None else None,
+                "low": float(p.low) if p.low is not None else None,
                 "close": float(p.close),
-                "volume": int(p.volume) if p.volume else None,
+                "volume": int(p.volume) if p.volume is not None else None,
             },
             "indicators": indicators_by_date.get(p.date, {}),
         }

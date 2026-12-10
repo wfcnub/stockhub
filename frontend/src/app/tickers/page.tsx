@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatInteger } from '@/lib/format';
+import { HOME_EXCHANGE, tickerHref } from '@/lib/symbols';
 
 const DEFAULT_ITEMS_PER_PAGE = 10;
 const ITEMS_PER_PAGE_OPTIONS = [10, 20, 50] as const;
@@ -269,18 +270,21 @@ function TickersContent() {
               ) : (
                 tickers.map((ticker) => (
                   <TableRow
-                    key={ticker.symbol}
+                    key={ticker.canonical_id ?? ticker.symbol}
                     className="h-12 cursor-pointer"
-                    onClick={() => router.push(`/tickers/${ticker.symbol}`)}
+                    onClick={() => router.push(tickerHref(ticker))}
                   >
                     <TableCell className="pl-5">
                       <Link
-                        href={`/tickers/${ticker.symbol}`}
+                        href={tickerHref(ticker)}
                         className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
                         onClick={(event) => event.stopPropagation()}
                       >
                         {ticker.symbol}
                       </Link>
+                      {ticker.exchange && ticker.exchange.toUpperCase() !== HOME_EXCHANGE ? (
+                        <span className="ml-2 text-xs text-muted-foreground">{ticker.exchange.toUpperCase()}</span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="max-w-[16rem] truncate">{ticker.name}</TableCell>
                     <TableCell className="hidden text-muted-foreground md:table-cell">{ticker.sector || '-'}</TableCell>

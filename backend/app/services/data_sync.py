@@ -23,7 +23,7 @@ from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
 from app.models.ticker import IndexTicker, Ticker, in_index
 from app.services.company_info import parse_key_metrics, parse_profile
-from app.sync.market_time import drop_unfinished_bars, now_wib
+from app.sync.market_time import drop_unfinished_bars, local_today, now_wib
 from app.tools.ticker_list_fetchers import get_ticker_list_fetcher
 from app.tools.ticker_list_fetchers.snapshot import (
     load_snapshot_tickers,
@@ -236,7 +236,8 @@ class DataSyncService:
         Sync one ticker: download bars, upsert prices, recompute and upsert indicators.
 
         - Re-fetches SYNC_REFETCH_DAYS before the last stored bar so revisions are picked up.
-        - Never stores today's bar before the IDX close (see app.sync.market_time).
+        - Never stores a bar that may still change, judged on the listing's own clock and close
+          (``tickers.timezone``/``exchange``/``asset_class``, see app.sync.market_time, #141).
         - Indicators are recomputed on the full history but only rows from the earliest changed
           price date onward are written (all rows when full_recompute=True).
         On failure the error is recorded in sync_status and the exception is re-raised.
@@ -264,7 +265,8 @@ class DataSyncService:
                 start = start_date
             else:
                 start = settings.DEFAULT_START_DATE
-            end = f"{now.date().isoformat()} 23:59:59"
+            listing_today = local_today(now, ticker.timezone)
+            end = f"{listing_today.isoformat()} 23:59:59"
 
             df = self.fetch_bars(fetch_symbol, start, end, suffix)
             if (df is None or df.empty) and (last_stored is None or full_recompute):
@@ -276,7 +278,13 @@ class DataSyncService:
                     "(suspended, delisted or unknown symbol)"
                 )
             if df is not None and not df.empty:
-                df = drop_unfinished_bars(df, now)
+                df = drop_unfinished_bars(
+                    df,
+                    now,
+                    exchange=ticker.exchange,
+                    asset_class=ticker.asset_class,
+                    tz=ticker.timezone,
+                )
 
             prices_written = 0
             indicators_written = 0
@@ -297,7 +305,7 @@ class DataSyncService:
             refresh_info = prices_written > 0 or last_stored is None or full_recompute
             if settings.SYNC_COMPANY_INFO and refresh_info:
                 info_updated = self.update_company_info(
-                    ticker, suffix, now.date(), fetch_symbol=fetch_symbol
+                    ticker, suffix, listing_today, fetch_symbol=fetch_symbol
                 )
 
             sync_status.status = "completed"

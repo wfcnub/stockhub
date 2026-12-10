@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   createChart,
   createSeriesMarkers,
@@ -64,7 +64,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import {
   CHART_DECIMAL_FORMAT,
-  CHART_PRICE_FORMAT,
+  chartPriceFormat,
   CHART_VOLUME_FORMAT,
   formatDecimal,
   formatInteger,
@@ -122,6 +122,9 @@ function createOverlayLine(
 
 export interface TickerChartProps {
   symbol: string;
+  /** Quote currency and asset class (#147): set the price precision of the axis, labels and readout. */
+  currency?: string | null;
+  assetClass?: string | null;
   detectors?: readonly DetectorRegistryEntry[];
   data: ChartDataPoint[];
   divergences: DivergenceEvent[];
@@ -156,6 +159,8 @@ export interface TickerChartProps {
 
 export function TickerChart({
   symbol,
+  currency = null,
+  assetClass = null,
   detectors = CHART_DETECTOR_REGISTRY,
   data,
   divergences,
@@ -187,6 +192,13 @@ export function TickerChart({
   onSelectSignal,
   onClearSelectedSignal,
 }: TickerChartProps) {
+  const priceFormat = useMemo(() => chartPriceFormat(currency, assetClass), [currency, assetClass]);
+  // Read by the effects that create the price and MA series; updated before they run.
+  const priceFormatRef = useRef(priceFormat);
+  const formatQuote = useCallback(
+    (value: number | null | undefined) => formatPrice(value, currency, assetClass),
+    [currency, assetClass],
+  );
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const overlayLayerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -255,6 +267,15 @@ export function TickerChart({
     signalMarkers: null,
     signalLevels: null,
   });
+
+  // Declared before the effects that create series, so a new chart starts with this precision; a
+  // ticker in another currency updates the series that already exist.
+  useEffect(() => {
+    priceFormatRef.current = priceFormat;
+    const seriesStore = seriesRef.current;
+    seriesStore.candlestick?.applyOptions({ priceFormat });
+    seriesStore.ma.forEach((series) => series.applyOptions({ priceFormat }));
+  }, [priceFormat]);
 
   useEffect(() => {
     latestStateRef.current = {
@@ -339,7 +360,7 @@ export function TickerChart({
     const seriesStore = seriesRef.current;
 
     const candlestickSeries = chart.addSeries(CandlestickSeries, {
-      priceFormat: CHART_PRICE_FORMAT,
+      priceFormat: priceFormatRef.current,
       upColor: themeColors.positive,
       downColor: themeColors.negative,
       borderDownColor: themeColors.negative,
@@ -719,7 +740,7 @@ export function TickerChart({
           color: getMAColor(period, themeColors),
           lineWidth: 2,
           priceScaleId: 'right',
-          priceFormat: CHART_PRICE_FORMAT,
+          priceFormat: priceFormatRef.current,
         });
         seriesStore.ma.set(period, maSeries);
       }
@@ -914,9 +935,9 @@ export function TickerChart({
           {cursorReadout ? (
             <div className="flex min-w-0 items-center gap-3 truncate text-muted-foreground">
               <span className="font-semibold text-foreground">{formatDateLabel(cursorReadout.date)}</span>
-              <span>O {formatPrice(cursorReadout.open)}</span>
-              <span>H {formatPrice(cursorReadout.high)}</span>
-              <span>L {formatPrice(cursorReadout.low)}</span>
+              <span>O {formatQuote(cursorReadout.open)}</span>
+              <span>H {formatQuote(cursorReadout.high)}</span>
+              <span>L {formatQuote(cursorReadout.low)}</span>
               <span
                 className={
                   (cursorReadout.close ?? 0) >= (cursorReadout.open ?? 0)
@@ -924,7 +945,7 @@ export function TickerChart({
                     : 'font-medium text-negative'
                 }
               >
-                C {formatPrice(cursorReadout.close)}
+                C {formatQuote(cursorReadout.close)}
               </span>
               {cursorReadout.volume !== null ? <span>Vol {formatInteger(cursorReadout.volume)}</span> : null}
               {cursorReadout.rsi !== null ? (
@@ -932,7 +953,7 @@ export function TickerChart({
               ) : null}
               {cursorReadout.maValues.map((maValue) => (
                 <span key={maValue.period} style={{ color: `var(--ma-${maValue.period})` }}>
-                  MA{maValue.period} {maValue.value !== null ? formatPrice(maValue.value) : '-'}
+                  MA{maValue.period} {maValue.value !== null ? formatQuote(maValue.value) : '-'}
                 </span>
               ))}
               {hoveredSignal ? (

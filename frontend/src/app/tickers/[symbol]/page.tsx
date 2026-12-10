@@ -29,6 +29,7 @@ import {
   type ChartPageState,
 } from '@/lib/chartPageState';
 import { parseMarkerId } from '@/lib/signalAudit';
+import { parseTickerParam } from '@/lib/symbols';
 
 // Stable empty references so memoised values do not change identity on every render.
 const EMPTY_CHART_DATA: ChartDataPoint[] = [];
@@ -49,7 +50,8 @@ export default function TickerDetailPage() {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const symbol = params.symbol as string;
+  // Bare `BBCA` or canonical `NASDAQ:AAPL` (#147); the API accepts both in every ticker path.
+  const symbol = parseTickerParam(params.symbol);
 
   const detectorsResult = useQuery(detectorsQuery());
   const detectors = useMemo(
@@ -242,13 +244,22 @@ export default function TickerDetailPage() {
       {error ? (
         <ErrorNotice title="Failed to load ticker profile" message={error} />
       ) : ticker ? (
-        <KeyMetrics symbol={ticker.symbol} name={ticker.name} sector={ticker.sector} metrics={ticker.key_metrics} />
+        <KeyMetrics
+          symbol={ticker.symbol}
+          name={ticker.name}
+          sector={ticker.sector}
+          metrics={ticker.key_metrics}
+          exchange={ticker.exchange}
+          currency={ticker.currency}
+        />
       ) : (
         <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No profile for this ticker.</p>
       )}
 
       <TickerChart
         symbol={symbol}
+        currency={ticker?.currency}
+        assetClass={ticker?.asset_class}
         detectors={detectors}
         data={rawChartData}
         divergences={divergences}

@@ -173,6 +173,26 @@ test.describe('screener', () => {
 });
 
 test.describe('ticker chart', () => {
+  test('EXCHANGE:SYMBOL routes open a non-IDX ticker in its own currency (#147)', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    // Encoded the way the app links it, and pasted with a bare colon: both resolve to NASDAQ:AAPL.
+    for (const path of ['/tickers/NASDAQ%3AAAPL', '/tickers/nasdaq:aapl']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 2, name: 'AAPL' })).toBeVisible();
+      await expect(page.getByText('NASDAQ · USD')).toBeVisible();
+      await expect(page.getByText('Market cap (USD)')).toBeVisible();
+      await expect(page.getByText('US$ 3,40 T')).toBeVisible();
+    }
+
+    // An IDX ticker keeps its bare URL and rupiah formatting.
+    await page.goto('/tickers?search=BBCA');
+    await page.getByRole('link', { name: 'BBCA', exact: true }).click();
+    await expect(page).toHaveURL(/\/tickers\/BBCA$/);
+    await expect(page.getByText('IDX · IDR')).toBeVisible();
+    await expect(page.getByText('Rp 1.120,00 T')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
   test('compact toolbar popovers, audit panel and ?mode aliases work and persist in URL', async ({
     page,
     problems,
