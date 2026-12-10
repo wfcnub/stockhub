@@ -146,6 +146,31 @@ class SignalSummaryResponse(BaseModel):
     computed_at: str | None
 
 
+class VersionCompareHorizon(BaseModel):
+    """One grading horizon of GET /signals/compare: stats for both versions side by side."""
+
+    horizon: int
+    a: AuditStatsResponse
+    b: AuditStatsResponse
+    # b minus a, only when both have a value; positive means version b did better.
+    baseline_excess_diff_pct: float | None
+    win_rate_diff: float | None
+
+
+class VersionCompareResponse(BaseModel):
+    """Response envelope for GET /api/v1/signals/compare (#188)."""
+
+    detector_id: str
+    scope: str
+    version_a: str
+    version_b: str
+    default_version: str
+    # Registered versions plus any version with stored stats, oldest first.
+    versions: list[str]
+    horizons: list[VersionCompareHorizon]
+    computed_at: str | None
+
+
 class SimilarExampleResponse(BaseModel):
     """One recent historical signal from the same similarity bucket."""
 

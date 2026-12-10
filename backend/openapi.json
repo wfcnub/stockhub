@@ -5799,6 +5799,114 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VersionCompareHorizon": {
+        "description": "One grading horizon of GET /signals/compare: stats for both versions side by side.",
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/AuditStatsResponse"
+          },
+          "b": {
+            "$ref": "#/components/schemas/AuditStatsResponse"
+          },
+          "baseline_excess_diff_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Excess Diff Pct"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "win_rate_diff": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Diff"
+          }
+        },
+        "required": [
+          "horizon",
+          "a",
+          "b",
+          "baseline_excess_diff_pct",
+          "win_rate_diff"
+        ],
+        "title": "VersionCompareHorizon",
+        "type": "object"
+      },
+      "VersionCompareResponse": {
+        "description": "Response envelope for GET /api/v1/signals/compare (#188).",
+        "properties": {
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "default_version": {
+            "title": "Default Version",
+            "type": "string"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "horizons": {
+            "items": {
+              "$ref": "#/components/schemas/VersionCompareHorizon"
+            },
+            "title": "Horizons",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "version_a": {
+            "title": "Version A",
+            "type": "string"
+          },
+          "version_b": {
+            "title": "Version B",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detector_id",
+          "scope",
+          "version_a",
+          "version_b",
+          "default_version",
+          "versions",
+          "horizons",
+          "computed_at"
+        ],
+        "title": "VersionCompareResponse",
+        "type": "object"
+      },
       "WatchlistActiveSignal": {
         "properties": {
           "detector_id": {
@@ -9321,6 +9429,137 @@
         "tags": [
           "triangles",
           "triangles"
+        ]
+      }
+    },
+    "/api/v1/signals/compare": {
+      "get": {
+        "description": "Per-horizon AuditStats of two detector versions over all their buckets (#188).",
+        "operationId": "compare_detector_versions_api_v1_signals_compare_get",
+        "parameters": [
+          {
+            "description": "Registered detector ID (e.g. divergence)",
+            "in": "query",
+            "name": "detector_id",
+            "required": true,
+            "schema": {
+              "description": "Registered detector ID (e.g. divergence)",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[^\\x00]*$",
+              "title": "Detector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Baseline version; defaults to the detector's default version",
+            "in": "query",
+            "name": "version_a",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Baseline version; defaults to the detector's default version",
+              "title": "Version A"
+            }
+          },
+          {
+            "description": "Candidate version; defaults to the newest version other than version_a",
+            "in": "query",
+            "name": "version_b",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Candidate version; defaults to the newest version other than version_a",
+              "title": "Version B"
+            }
+          },
+          {
+            "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional index scope (e.g. JCI); omit for ALL markets",
+              "title": "Index Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionCompareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Detector Versions",
+        "tags": [
+          "signals",
+          "signals"
         ]
       }
     },
