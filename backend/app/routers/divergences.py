@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.routers.market_filters import MarketFilter, asset_class_query, exchange_query
 from app.schemas.common import NoNulStr, errors
 from app.schemas.signals import DivergenceScreenerResponse, TickerDivergencesResponse
 from app.services.divergence_detector import (
@@ -186,8 +187,11 @@ def get_divergence_screener(
         le=1e18,
         description="Minimum 20-day median daily traded value (close * volume)",
     ),
+    exchange: Optional[str] = exchange_query(),
+    asset_class: Optional[str] = asset_class_query(),
     db: Session = Depends(get_db),
 ):
+    market = MarketFilter(exchange, asset_class)
     config = _build_divergence_config(
         pivot_left_window,
         confirmed_right_min,
@@ -201,6 +205,7 @@ def get_divergence_screener(
         days=days,
         include_invalidated=include_invalidated,
         min_traded_value=min_traded_value,
+        ticker_filters=market.clauses(),
     )
 
     if limit:

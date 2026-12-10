@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models import Index
+from app.routers.market_filters import MarketFilter, asset_class_query, exchange_query
 from app.schemas.common import NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signals import TickerTrianglesResponse, TriangleScreenerResponse
 from app.services._coerce import as_int
@@ -294,9 +295,12 @@ def get_triangle_screener(
         le=1e18,
         description="Minimum 20-day median daily traded value (close * volume)",
     ),
+    exchange: Optional[str] = exchange_query(),
+    asset_class: Optional[str] = asset_class_query(),
     db: Session = Depends(get_db),
 ):
     allowed_triangle_types = _parse_triangle_types_csv(triangle_types)
+    market = MarketFilter(exchange, asset_class)
     normalized_direction = _validate_direction(direction)
     normalized_state = _validate_state(state)
     config = _build_triangle_config(
@@ -321,6 +325,7 @@ def get_triangle_screener(
         days=days,
         index_id=scoped_index_id,
         min_traded_value=min_traded_value,
+        ticker_filters=market.clauses(),
     )
 
     filtered_results = [

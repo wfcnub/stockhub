@@ -1246,6 +1246,11 @@ export interface components {
         DivergenceScreenerEvent: {
             /** Action */
             action: string;
+            /**
+             * Asset Class
+             * @default equity
+             */
+            asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d?: number | null;
             /** Color Hex */
@@ -1255,11 +1260,23 @@ export interface components {
             /** Confirmation Timestamp */
             confirmation_timestamp: number;
             /**
+             * Currency
+             * @description Quote currency of the prices
+             * @default IDR
+             */
+            currency: string;
+            /**
              * Edge Status
              * @default unproven
              * @enum {string}
              */
             edge_status: "edge" | "no_edge" | "unproven";
+            /**
+             * Exchange
+             * @description Listing exchange code
+             * @default IDX
+             */
+            exchange: string;
             /**
              * Grade
              * @enum {string}
@@ -1361,8 +1378,19 @@ export interface components {
              * @description observation_date of the latest key_metrics row
              */
             as_of: string | null;
+            /**
+             * Asset Class
+             * @default equity
+             */
+            asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d: number | null;
+            /**
+             * Currency
+             * @description Quote currency of prices and market_cap
+             * @default IDR
+             */
+            currency: string;
             /**
              * Dividend Yield
              * @description percent
@@ -1370,6 +1398,12 @@ export interface components {
             dividend_yield: number | null;
             /** Eps */
             eps: number | null;
+            /**
+             * Exchange
+             * @description Listing exchange code
+             * @default IDX
+             */
+            exchange: string;
             /** Index Code */
             index_code: string;
             /** Last Close */
@@ -2557,6 +2591,11 @@ export interface components {
             action: string;
             /** Apex Timestamp */
             apex_timestamp: number;
+            /**
+             * Asset Class
+             * @default equity
+             */
+            asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d?: number | null;
             /** Breakout Close Count */
@@ -2573,11 +2612,23 @@ export interface components {
             /** Confidence Score */
             confidence_score: number;
             /**
+             * Currency
+             * @description Quote currency of the prices
+             * @default IDR
+             */
+            currency: string;
+            /**
              * Edge Status
              * @default unproven
              * @enum {string}
              */
             edge_status: "edge" | "no_edge" | "unproven";
+            /**
+             * Exchange
+             * @description Listing exchange code
+             * @default IDX
+             */
+            exchange: string;
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
             /** Invalidation Level */
@@ -3721,6 +3772,10 @@ export interface operations {
                 aggressive_right_max?: number;
                 /** @description Minimum 20-day median daily traded value (close * volume) */
                 min_traded_value?: number | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
             };
             header?: never;
             path?: never;
@@ -3790,6 +3845,10 @@ export interface operations {
                 has_active_signal?: boolean | null;
                 /** @description Count only this detector's signals for has_active_signal and active_signals */
                 signal_detector?: string | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
                 /** @description Drop rows whose metrics are stale */
                 exclude_stale?: boolean;
                 /** @description Sort field; nulls always last */
@@ -3847,6 +3906,10 @@ export interface operations {
             query?: {
                 /** @description Index code, e.g. JCI */
                 index_code?: string | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
             };
             header?: never;
             path?: never;
@@ -3861,6 +3924,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FundamentalsCoverageResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
                 };
             };
             /** @description Not Found */
@@ -3910,6 +3982,10 @@ export interface operations {
                 breakout_relaxed?: boolean;
                 /** @description Minimum 20-day median daily traded value (close * volume) */
                 min_traded_value?: number | null;
+                /** @description Filter by exchange code, comma-separated for several (e.g. IDX,NASDAQ) */
+                exchange?: string | null;
+                /** @description Filter by asset class, comma-separated for several (e.g. equity,etf) */
+                asset_class?: string | null;
             };
             header?: never;
             path?: never;
