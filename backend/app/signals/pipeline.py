@@ -17,8 +17,8 @@ from app.detectors import (
     Direction,
     MarketBar,
     SignalDetector,
-    get_detector,
     list_detectors,
+    resolve_detector_spec,
     stream_ticker_bars,
 )
 from app.models.signal import SignalEvent, SignalOutcome
@@ -52,7 +52,8 @@ class PipelineSummary:
 def _resolve_detectors(detector_ids: Sequence[str] | None) -> list[SignalDetector]:
     if not detector_ids:
         return list_detectors()
-    return [get_detector(did) for did in detector_ids]
+    # "id" resolves the default version; "id@version" a specific one (#187).
+    return [resolve_detector_spec(spec) for spec in detector_ids]
 
 
 def _required_inputs(detectors: Sequence[SignalDetector]) -> frozenset[str]:
