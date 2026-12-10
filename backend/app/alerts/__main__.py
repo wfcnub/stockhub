@@ -100,9 +100,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.group == "subs":
             if args.action == "add":
-                if not SECRET_REF_PATTERN.match(args.secret_ref):
+                if not SECRET_REF_PATTERN.fullmatch(args.secret_ref):
                     print(
-                        "error: --secret-ref must be an env var NAME like HOOK_SECRET",
+                        "error: --secret-ref must match STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}",
                         file=sys.stderr,
                     )
                     return 2
