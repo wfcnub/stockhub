@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { HOME_EXCHANGE } from '@/lib/symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import {
   ITEMS_PER_PAGE_OPTIONS,
-  LIQUIDITY_PRESETS,
+  liquidityPresets,
+  type LiquidityPreset,
   LOOKBACK_DAYS_OPTIONS,
   parseLiquidityInput,
 } from '@/lib/screenerLogic';
@@ -92,7 +94,19 @@ export function SwitchField({
   );
 }
 
-export function SymbolCell({ symbol, name, href }: { symbol: string; name: string | null; href: string }) {
+export function SymbolCell({
+  symbol,
+  name,
+  href,
+  exchange,
+}: {
+  symbol: string;
+  name: string | null;
+  href: string;
+  /** Shown before the name for markets other than IDX (#148), so a mixed list says where each row trades. */
+  exchange?: string | null;
+}) {
+  const market = exchange && exchange.toUpperCase() !== HOME_EXCHANGE ? exchange.toUpperCase() : null;
   return (
     <div className="min-w-0">
       <Link
@@ -101,7 +115,11 @@ export function SymbolCell({ symbol, name, href }: { symbol: string; name: strin
       >
         {symbol}
       </Link>
-      <p className="max-w-[14rem] truncate text-xs text-muted-foreground">{name}</p>
+      <p className="max-w-[14rem] truncate text-xs text-muted-foreground">
+        {market ? <span className="font-medium">{market}</span> : null}
+        {market && name ? ' · ' : null}
+        {name}
+      </p>
     </div>
   );
 }
@@ -145,16 +163,27 @@ export function PageSizeSelect({ value, onChange }: { value: number; onChange: (
 }
 
 const LIQUIDITY_DEBOUNCE_MS = 400;
-const LIQUIDITY_INVALID_HINT = 'Enter a positive IDR value (e.g. 500M, 1B, or 1,000,000,000).';
+function liquidityInvalidHint(currency: string): string {
+  const [a, b] = liquidityPresets(currency);
+  return `Enter a positive ${currency} value (e.g. ${a.label}, ${b.label}, or 1,000,000,000).`;
+}
 const LIQUIDITY_CAPPED_HINT = 'Maximum is 1e18 (capped at limit).';
 
 export function LiquidityField({
   value,
   onChange,
+  currency = 'IDR',
+  mixed = false,
 }: {
   value: number | null;
   onChange: (value: number | null) => void;
+  /** The currency the threshold is typed in (#148): the selected exchange's, else IDR. */
+  currency?: string;
+  /** No single exchange selected: the API applies the number in each listing's own currency. */
+  mixed?: boolean;
 }) {
+  const presets = liquidityPresets(currency);
+  const invalidHint = liquidityInvalidHint(currency);
   const [raw, setRaw] = useState(value === null ? '' : String(value));
   const [lastSyncedValue, setLastSyncedValue] = useState<number | null>(value);
   const [hint, setHint] = useState<string | null>(null);
@@ -191,7 +220,7 @@ export function LiquidityField({
 
       if (result.status === 'partial') {
         if (mode === 'explicit') {
-          setHint(LIQUIDITY_INVALID_HINT);
+          setHint(invalidHint);
         } else {
           setHint(null);
         }
@@ -199,7 +228,7 @@ export function LiquidityField({
       }
 
       if (result.status === 'invalid') {
-        setHint(LIQUIDITY_INVALID_HINT);
+        setHint(invalidHint);
         return;
       }
 
@@ -218,7 +247,7 @@ export function LiquidityField({
         onChange(result.value);
       }
     },
-    [clearTimer, lastSyncedValue, onChange],
+    [clearTimer, invalidHint, lastSyncedValue, onChange],
   );
 
   const handleChange = (nextRaw: string) => {
@@ -238,7 +267,7 @@ export function LiquidityField({
     }, LIQUIDITY_DEBOUNCE_MS);
   };
 
-  const handlePresetClick = (preset: (typeof LIQUIDITY_PRESETS)[number]) => {
+  const handlePresetClick = (preset: LiquidityPreset) => {
     clearTimer();
     setHint(null);
     if (lastSyncedValue === preset.value) {
@@ -260,13 +289,13 @@ export function LiquidityField({
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs font-medium text-muted-foreground"
           >
-            IDR
+            {currency}
           </span>
           <Input
             id="minTradedValue"
             type="text"
             inputMode="text"
-            placeholder="Any (e.g. 500M, 1B)"
+            placeholder={`Any (e.g. ${presets[0].label}, ${presets[1].label})`}
             value={raw}
             aria-invalid={hint !== null ? true : undefined}
             aria-describedby={hint !== null ? 'minTradedValue-hint' : 'minTradedValue-unit'}
@@ -281,7 +310,7 @@ export function LiquidityField({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Min traded value presets">
-          {LIQUIDITY_PRESETS.map((preset) => {
+          {presets.map((preset) => {
             const active = value === preset.value;
             return (
               <Button
@@ -305,7 +334,9 @@ export function LiquidityField({
         </p>
       ) : (
         <p id="minTradedValue-unit" className="text-xs text-muted-foreground">
-          20-day median daily traded value in IDR. Accepts 500M, 1B, or 1,000,000,000.
+          {mixed
+            ? `20-day median daily traded value, applied in each listing's own currency (IDR on IDX). Accepts ${presets[0].label}, ${presets[1].label}, or 1,000,000,000.`
+            : `20-day median daily traded value in ${currency}. Accepts ${presets[0].label}, ${presets[1].label}, or 1,000,000,000.`}
         </p>
       )}
     </FilterField>

@@ -11,6 +11,7 @@ import type {
   DivergenceConfigParams,
   DivergenceScreenerResponse,
   FundamentalsCoverageResponse,
+  FxRatesResponse,
   FundamentalsScreenerParams,
   FundamentalsScreenerResponse,
   Index,
@@ -320,8 +321,14 @@ export function getTickerDivergences(
   params: DivergenceConfigParams = {},
   options: RequestOptions = {},
 ): Promise<TickerDivergencesResponse> {
-  // `limit` and `min_traded_value` only exist on the screener endpoint.
-  const { limit: _limit, min_traded_value: _minTradedValue, ...chartParams } = params;
+  // `limit`, `min_traded_value` and the market filters only exist on the screener endpoint.
+  const {
+    limit: _limit,
+    min_traded_value: _minTradedValue,
+    exchange: _exchange,
+    asset_class: _assetClass,
+    ...chartParams
+  } = params;
   return request(
     client.get<TickerDivergencesResponse>(
       `/charts/${encodeURIComponent(symbol)}/divergences`,
@@ -357,6 +364,8 @@ export async function getTickerTriangles(
     state,
     index_code: _indexCode,
     min_traded_value: _minTradedValue,
+    exchange: _exchange,
+    asset_class: _assetClass,
     limit: _limit,
     triangle_types,
     ...chartParams
@@ -401,17 +410,29 @@ export function getFundamentalsScreener(
   return request(client.get<FundamentalsScreenerResponse>('/screener/fundamentals', withSignal({ params }, options)));
 }
 
+/** Filters `GET /screener/fundamentals/coverage` takes: an index and the market filters (#148). */
+export interface FundamentalsCoverageParams {
+  index_code?: string;
+  exchange?: string;
+  asset_class?: string;
+}
+
 /** `GET /screener/fundamentals/coverage`: how many active tickers have each field. */
 export function getFundamentalsCoverage(
-  indexCode: string | null = null,
+  params: FundamentalsCoverageParams = {},
   options: RequestOptions = {},
 ): Promise<FundamentalsCoverageResponse> {
   return request(
-    client.get<FundamentalsCoverageResponse>(
-      '/screener/fundamentals/coverage',
-      withSignal({ params: indexCode ? { index_code: indexCode } : {} }, options),
-    ),
+    client.get<FundamentalsCoverageResponse>('/screener/fundamentals/coverage', withSignal({ params }, options)),
   );
+}
+
+/** `GET /fx/rates` (#143): the newest daily cross rates; base USD and every other currency by default. */
+export function getFxRates(
+  params: { base?: string; quotes?: string; date?: string } = {},
+  options: RequestOptions = {},
+): Promise<FxRatesResponse> {
+  return request(client.get<FxRatesResponse>('/fx/rates', withSignal({ params }, options)));
 }
 
 // ============ Signal History & Detector Registry ============

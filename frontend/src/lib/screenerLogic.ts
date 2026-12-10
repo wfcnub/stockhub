@@ -1,5 +1,8 @@
 import type { DivergenceConfigParams } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { ANY_MARKET, applyMarketParams, marketQueryParams, parseMarketFilter } from '@/lib/markets';
+import type { MarketFilter } from '@/lib/markets';
+import { tickerHref } from '@/lib/symbols';
 import { parseBooleanParam, parseBoundedInteger } from '@/lib/urlParams';
 import type {
   BreakoutDirection,
@@ -57,12 +60,55 @@ export const DEFAULT_TRIANGLE_MIN_CONFIDENCE = 0;
 /** Matches the backend `le=1e18` limit on `min_traded_value`. */
 export const MAX_MIN_TRADED_VALUE = 1e18;
 
+export interface LiquidityPreset {
+  label: string;
+  value: number;
+}
+
 /** Quick IDR presets for the 20-day minimum traded value filter. */
-export const LIQUIDITY_PRESETS = [
+export const LIQUIDITY_PRESETS: readonly LiquidityPreset[] = [
   { label: '500M', value: 500_000_000 },
   { label: '1B', value: 1_000_000_000 },
   { label: '5B', value: 5_000_000_000 },
-] as const;
+];
+
+/**
+ * Presets in other listing currencies: roughly the same liquidity tiers as the IDR ones, rounded
+ * to amounts people type. Converting with `/fx/rates` comes with the base-currency toggle (#148).
+ */
+const LIQUIDITY_PRESETS_BY_CURRENCY: Readonly<Record<string, readonly LiquidityPreset[]>> = {
+  IDR: LIQUIDITY_PRESETS,
+  USD: [
+    { label: '1M', value: 1_000_000 },
+    { label: '10M', value: 10_000_000 },
+    { label: '50M', value: 50_000_000 },
+  ],
+  SGD: [
+    { label: '1M', value: 1_000_000 },
+    { label: '5M', value: 5_000_000 },
+    { label: '20M', value: 20_000_000 },
+  ],
+  MYR: [
+    { label: '1M', value: 1_000_000 },
+    { label: '5M', value: 5_000_000 },
+    { label: '20M', value: 20_000_000 },
+  ],
+  HKD: [
+    { label: '10M', value: 10_000_000 },
+    { label: '50M', value: 50_000_000 },
+    { label: '200M', value: 200_000_000 },
+  ],
+  JPY: [
+    { label: '100M', value: 100_000_000 },
+    { label: '1B', value: 1_000_000_000 },
+    { label: '5B', value: 5_000_000_000 },
+  ],
+};
+
+/** Presets for the min traded value filter in a currency; IDR's for unknown currencies. */
+export function liquidityPresets(currency: string): readonly LiquidityPreset[] {
+  return LIQUIDITY_PRESETS_BY_CURRENCY[currency.toUpperCase()] ?? LIQUIDITY_PRESETS;
+}
 
 export type LiquidityParseResult =
   | { status: 'empty'; value: null }
@@ -104,7 +150,7 @@ export function parseLiquidityInput(raw: string): LiquidityParseResult {
     return { status: 'empty', value: null };
   }
 
-  const normalized = trimmed.replace(/^(?:idr|rp)\s*/i, '');
+  const normalized = trimmed.replace(/^(?:idr|rp|usd|us\$|sgd|s\$|myr|rm|hkd|hk\$|jpy|¥)\s*/i, '');
   if (normalized === '' || isPartialLiquidityInput(normalized)) {
     return { status: 'partial', value: null };
   }
@@ -527,6 +573,8 @@ export interface ScreenerUrlState {
   minTradedValue: number | null;
   /** Edge gate (#186): show `no_edge` signals. Off by default; shared by both tabs. */
   showExperimental: boolean;
+  /** Exchange and asset-class filters (#148), shared by every tab and sent to the server. */
+  market: MarketFilter;
   divergence: DivergenceSettings;
   triangle: TriangleFilters;
 }
@@ -548,6 +596,7 @@ export function parseScreenerUrlState(get: (key: string) => string | null): Scre
       : DEFAULT_LOOKBACK_DAYS,
     minTradedValue: parseMinTradedValue(get('min_traded_value')),
     showExperimental: parseBooleanParam(get('experimental'), false),
+    market: parseMarketFilter(get),
     divergence: clampDivergenceWindows({
       pivotLeft: parseBoundedInteger(
         get('pivot_left'),
@@ -602,7 +651,8 @@ function appendTriangleParams(params: URLSearchParams, triangle: TriangleFilters
 export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchParams {
   const params = new URLSearchParams();
   // The fundamentals tab owns its own URL parameters (see fundamentalsScreener.ts).
-  if (state.mode === 'fundamentals') return new URLSearchParams({ mode: 'fundamentals' });
+  if (state.mode === 'fundamentals')
+    return applyMarketParams(new URLSearchParams({ mode: 'fundamentals' }), state.market);
 
   if (state.mode === 'triangle') params.set('mode', 'triangle');
   if (state.itemsPerPage !== DEFAULT_ITEMS_PER_PAGE) params.set('page_size', String(state.itemsPerPage));
@@ -612,6 +662,7 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
     params.set('min_traded_value', String(state.minTradedValue));
   }
   if (state.showExperimental) params.set('experimental', '1');
+  applyMarketParams(params, state.market);
 
   if (state.mode === 'divergence') {
     const { divergence } = state;
@@ -634,9 +685,12 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
   return params;
 }
 
+/** A screener row's ticker: a bare symbol, or a row with its exchange so non-IDX rows link by `EXCHANGE:SYMBOL`. */
+export type ScreenerTicker = string | { symbol: string; exchange?: string | null };
+
 /** The ticker page link from a divergence row; opens the chart in divergence mode and preserves audit=1 when on. */
 export function divergenceTickerHref(
-  symbol: string,
+  ticker: ScreenerTicker,
   divergence: Pick<DivergenceSettings, 'includeInvalidated'>,
 ): string {
   const params = new URLSearchParams();
@@ -644,15 +698,15 @@ export function divergenceTickerHref(
   if (divergence.includeInvalidated) {
     params.set('audit', '1');
   }
-  return `/tickers/${symbol}?${params.toString()}`;
+  return tickerHref(ticker, params);
 }
 
 /** The ticker page link from a triangle row; it carries the triangle filters so the chart shows the same patterns. */
-export function triangleTickerHref(symbol: string, triangle: TriangleFilters): string {
+export function triangleTickerHref(ticker: ScreenerTicker, triangle: TriangleFilters): string {
   const params = new URLSearchParams();
   params.set('mode', 'triangle');
   appendTriangleParams(params, triangle);
-  return `/tickers/${symbol}?${params.toString()}`;
+  return tickerHref(ticker, params);
 }
 
 /** The API parameters for the triangle screener. */
@@ -660,6 +714,7 @@ export function buildTriangleQueryParams(
   triangle: TriangleFilters,
   effectiveState: TriangleStateFilter | null,
   minTradedValue?: number | null,
+  market: MarketFilter = ANY_MARKET,
 ): TriangleConfigParams {
   return {
     lookback_bars: triangle.lookbackBars,
@@ -674,6 +729,7 @@ export function buildTriangleQueryParams(
     ...(minTradedValue !== null && minTradedValue !== undefined && minTradedValue > 0
       ? { min_traded_value: minTradedValue }
       : {}),
+    ...marketQueryParams(market),
     limit: 500,
   };
 }
@@ -682,6 +738,7 @@ export function buildTriangleQueryParams(
 export function buildDivergenceQueryParams(
   settings: DivergenceSettings,
   minTradedValue?: number | null,
+  market: MarketFilter = ANY_MARKET,
 ): DivergenceConfigParams {
   const safe = clampDivergenceWindows(settings);
   return {
@@ -694,6 +751,7 @@ export function buildDivergenceQueryParams(
     ...(minTradedValue !== null && minTradedValue !== undefined && minTradedValue > 0
       ? { min_traded_value: minTradedValue }
       : {}),
+    ...marketQueryParams(market),
   };
 }
 

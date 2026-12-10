@@ -58,6 +58,7 @@
 | `/sync/init-index` | POST | Create an index record for sync workflows |
 | `/sync/discover/{index_code}` | POST | Discover/sync index constituents only |
 | `/sync/status/{symbol}` | GET | Get per-ticker sync status |
+| `/health/data` | GET | Data-health checks: stale bars, missing sessions, zero/null OHLC, history rewrites, missed syncs |
 
 Non-prefixed utility endpoints:
 - `GET /health`
@@ -643,6 +644,8 @@ Returns recent divergence signals across market.
 | aggressive_right_min | int | 0 | Aggressive min right bars (0-10) |
 | aggressive_right_max | int | 1 | Aggressive max right bars (0-10) |
 | min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
+| exchange | string | null | Exchange code(s), comma-separated, case-insensitive (e.g. `IDX,NASDAQ`); unknown code -> `400` (v1.13.0) |
+| asset_class | string | null | Asset class(es), comma-separated, case-insensitive (e.g. `equity,etf`); unknown value -> `400` (v1.13.0) |
 
 **Response:**
 ```json
@@ -684,6 +687,8 @@ Returns recent divergence signals across market.
   ]
 }
 ```
+
+`exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; `symbol` alone can repeat across exchanges, and prices are in `currency`.
 
 `edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, `scope="ALL"` (see section 12). Rows are never filtered by the backend.
 
@@ -771,6 +776,8 @@ Returns recent triangle signals across market.
 | pivot_right_window | int | 1 | Pivot-right bars (0-10) |
 | breakout_relaxed | bool | false | If true, uses lower breakout buffer for higher breakout sensitivity |
 | min_traded_value | float | null | Optional minimum 20-day median daily traded value (`close * volume`, >= 0) |
+| exchange | string | null | Exchange code(s), comma-separated, case-insensitive (e.g. `IDX,NASDAQ`); unknown code -> `400` (v1.13.0) |
+| asset_class | string | null | Asset class(es), comma-separated, case-insensitive (e.g. `equity,etf`); unknown value -> `400` (v1.13.0) |
 
 **Response:**
 ```json
@@ -826,6 +833,7 @@ Detection notes:
   - 2+ closes: confirmed breakout (high baseline).
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
+- `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; prices are in `currency`.
 - `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, `scope="ALL"` (see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
@@ -1249,7 +1257,7 @@ Ranks tickers by the confluence of their **live pending** signals at the 20-bar 
 | `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
 | `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
 | `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
-| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". Missing both scores 0.5. |
+| `fundamentals` | 0.10 | Mean of the within-sector percentiles (index-wide when the sector has fewer than 5 peers) of ROE (higher is better) and P/BV (lower is better) from the latest `key_metrics` row not older than 14 days than the newest. P/BV <= 0 (negative equity) or > 100 (bad data) is missing, never "cheap". A missing sub-metric scores 0.5 (neutral) and is listed in `missing`, so a missing P/BV never lifts the component (#233). |
 
 Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUIDITY`, `_FUNDAMENTALS` (normalised by their sum) and are echoed in `weights`.
 
@@ -1422,6 +1430,7 @@ Query parameters (all optional):
 | `min_traded_value` | Minimum 20-day median `close * volume` (same definition as the other screeners) |
 | `has_active_signal` | `true`: only tickers with a signal still `pending` at the default 20-bar horizon; `false`: only tickers without |
 | `signal_detector` | Count only this detector's signals (`404` if unknown) |
+| `exchange`, `asset_class` | Comma-separated, case-insensitive market filters, as on `GET /tickers`; unknown code -> `400` (v1.13.0) |
 | `exclude_stale` | Drop rows whose metrics are stale (default `false`) |
 | `sort` | `market_cap` (default), `symbol`, `pe_ratio`, `pbv`, `dividend_yield`, `roe`, `eps`, `avg_traded_value_20d`, `as_of`. Missing values always sort last |
 | `order` | `desc` (default) or `asc` |
@@ -1432,6 +1441,7 @@ Query parameters (all optional):
   "total": 1, "newest_as_of": "2026-12-09", "stale_after_days": 14,
   "results": [{
     "symbol": "TLKM", "name": "Telkom Indonesia", "sector": "Communication Services", "index_code": "JCI",
+    "exchange": "IDX", "currency": "IDR", "asset_class": "equity",
     "as_of": "2026-12-09", "stale": false,
     "pe_ratio": 12.0, "pbv": 2.0, "dividend_yield": 6.5, "roe": null, "eps": 230.0, "market_cap": 300000000000000,
     "missing": ["roe"],
@@ -1444,10 +1454,11 @@ Query parameters (all optional):
 - `as_of` is the date of the ticker's latest metrics row; values come only from that row. A field Yahoo dropped that day is `null` and listed in `missing`.
 - `stale` is true when `as_of` is missing or more than `stale_after_days` (14) days older than `newest_as_of`, the newest `as_of` in the result scope.
 - Active tickers of active indexes only.
+- `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market; `market_cap`, `last_close` and `eps` are in `currency`.
 
 ### GET /screener/fundamentals/coverage
 
-Query: `index_code` (optional). How many active tickers have each field in their latest row; the source for the per-index coverage report.
+Query: `index_code`, `exchange`, `asset_class` (all optional; same meaning as above). How many active tickers have each field in their latest row; the source for the per-index coverage report.
 
 ```json
 {
@@ -1592,6 +1603,51 @@ Query: `base` (default `USD`), `quotes` (comma-separated, default every other su
 
 ---
 
+## 18. Data health
+
+### GET /health/data
+
+Post-sync data checks (#193; `sync_missed` from #226). Read-only and computed on request over the active tickers of one index, or of every active index.
+
+Query: `index` (optional, case-insensitive index code; `404` `Index not found` if unknown). Omit it for all active indexes.
+
+```json
+{
+  "generated_at": "2026-12-10T12:30:00Z",
+  "last_run_at": "2026-12-10T11:00:00Z",
+  "index": "JCI",
+  "status": "warn",
+  "checks": [
+    {"id": "stale_bars", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 20},
+     "sample_tickers": ["STAL"], "detail": "1 tickers behind their market's newest bar (IDX 2026-12-10)."},
+    {"id": "missing_sessions", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 10},
+     "sample_tickers": [], "detail": null},
+    {"id": "zero_null_ohlc", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 5},
+     "sample_tickers": [], "detail": null},
+    {"id": "history_rewrites", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 10},
+     "sample_tickers": [], "detail": null},
+    {"id": "sync_missed", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 2},
+     "sample_tickers": ["JCI"], "detail": "Trading days missed: JCI 1 (last 2026-12-09T10:37:00+00:00)."}
+  ]
+}
+```
+
+| Check | Counts | Rule |
+|-------|--------|------|
+| `stale_bars` | tickers | Newest bar older than the newest bar of the same market (exchange + asset class) in scope, or no bar at all |
+| `missing_sessions` | tickers | A session of its market missing between the ticker's first and last bar in the lookback window |
+| `zero_null_ohlc` | tickers | A bar in the window with a null or non-positive open/high/low/close, or high < low |
+| `history_rewrites` | tickers | A stored close changed by more than `DATA_HEALTH_REWRITE_PCT` (default 1%) within the window (from `price_revisions`) |
+| `sync_missed` | trading days | The most trading days one active index missed: days whose bar cutoff plus `DATA_HEALTH_SYNC_GRACE_MINUTES` (default 60) passed with no `completed` sync job finishing after that cutoff. Samples are index codes; an index that never synced is listed with a `warn`. Capped at 10 days |
+
+- `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
+- `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
+- `last_run_at` is the latest finished (`completed`, `failed` or `cancelled`) sync job in scope; `null` before the first.
+- The lookback window is `DATA_HEALTH_LOOKBACK_DAYS` (default 30). A market's sessions are the days on which at least half of its listings in scope have a bar, so exchange holidays are never gaps. `sync_missed` skips weekends (except for `crypto`/`fx`, which trade every day) and the dates in `MARKET_HOLIDAYS`.
+- CLI: `python -m app.health check|latest [--index JCI] [--format json|kv] [--strict]`. `check` first prunes `price_revisions` older than `DATA_HEALTH_RETENTION_DAYS`; `latest` is read-only. `--format kv` prints one log line. With `--strict` the exit code is 1 on `fail` and 2 on `warn`; 3 means the index is unknown.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1644,6 +1700,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.16.0 | 2026-12-10 | Added `GET /signals/compare` (#188): two versions of a detector side by side per horizon, with `b - a` diffs of baseline excess and win rate. Additive only. |
+| 1.15.0 | 2026-12-10 | Confluence `fundamentals` (#233): a missing ROE or P/BV now scores 0.5 instead of being dropped from the mean, so the scores of rows with `missing:["pbv"]` or `["roe"]` move toward the middle. `key_metrics.pbv` is no longer stored when Yahoo's book value is in another currency than the price (USD-reporting IDX names) or when it is above 1000. |
+| 1.14.0 | 2026-12-10 | Data health (#193, #226), additive: `GET /health/data?index=` with the `stale_bars`, `missing_sessions`, `zero_null_ohlc`, `history_rewrites` and `sync_missed` checks (section 18). |
+| 1.13.0 | 2026-12-10 | Screener market filters (#148), additive: `GET /screener/fundamentals`, `GET /screener/fundamentals/coverage`, `GET /screener/divergences` and `GET /screener/triangles` accept `exchange` and `asset_class` (comma-separated, case-insensitive, unknown -> `400`, same as `GET /tickers`). Rows of the three screeners gain `exchange`, `currency`, `asset_class`. |
 | 1.12.0 | 2026-12-10 | Macro series and FX rates (#143), additive: `GET /macro/series`, `GET /macro/series/{code}`, `GET /fx/rates` (USD, IDR, SGD, HKD, MYR, JPY cross rates from daily Yahoo closes, for the currency toggle of #148). |
 | 1.11.0 | 2026-12-10 | `GET /signals/summary` (#189): optional `liquidity_tier` and `mcap_tier` filters (terciles frozen on each event at fire time, point-in-time) and a `tiers` field echoing them. Additive; bucket hashes unchanged. |
 | 1.10.1 | 2026-12-10 | Market time (#141), no shape change: bar finality uses the listing's IANA timezone and market cutoff (DST-safe), `crypto`/`fx` bars are final only after their local day ends, and price rows now return `0` (not `null`) for a stored zero volume or price field. |

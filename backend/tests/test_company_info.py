@@ -99,3 +99,18 @@ def test_unwritable_cache_dir_only_warns(tmp_path, monkeypatch, fresh_cache_stat
     yft.configure_cache()
     assert "not usable" in caplog.text
     assert fresh_cache_state == [str(expected)]
+
+
+def test_pbv_dropped_when_book_value_is_in_another_currency() -> None:
+    # BREN-like: IDR price, USD book value -> Yahoo's ratio is ~16,000x too high (#233).
+    usd_books = {"currency": "IDR", "financialCurrency": "USD", "priceToBook": 475000.0}
+    m = parse_key_metrics({**usd_books, "trailingPE": 140.0})
+    assert m["pbv"] is None and m["pe_ratio"] == 140.0
+    same = {"currency": "IDR", "financialCurrency": "idr", "priceToBook": 2.6}
+    assert parse_key_metrics(same)["pbv"] == 2.6
+    assert parse_key_metrics({"priceToBook": 2.6})["pbv"] == 2.6  # currencies unknown: keep
+
+
+@pytest.mark.parametrize(("raw", "kept"), [(999.0, 999.0), (1000.0, 1000.0), (1000.1, None)])
+def test_pbv_above_sanity_bound_is_dropped(raw, kept) -> None:
+    assert parse_key_metrics({"priceToBook": raw, "trailingEps": 1.0})["pbv"] == kept

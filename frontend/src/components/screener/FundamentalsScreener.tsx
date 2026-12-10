@@ -17,7 +17,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { DetectorRegistryEntry } from '@/lib/chartPageState';
-import { formatCompact, formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
+import { liquidityCurrency, marketQueryParams, type MarketFilter } from '@/lib/markets';
+import { tickerHref } from '@/lib/symbols';
+import { Amount } from '@/components/screener/AmountCurrency';
+import { formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
 import {
   DEFAULT_FUNDAMENTALS_FILTERS,
   FIELD_LABELS,
@@ -72,7 +75,12 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
   const [state, setState] = useFundamentalsUrlState();
   const params = useMemo(() => toFundamentalsQueryParams(state), [state]);
   const screener = useQuery(fundamentalsScreenerQuery(params));
-  const coverage = useQuery(fundamentalsCoverageQuery(state.filters.indexCode || null));
+  const coverage = useQuery(
+    fundamentalsCoverageQuery({
+      ...(state.filters.indexCode ? { index_code: state.filters.indexCode } : {}),
+      ...marketQueryParams(state.market),
+    }),
+  );
 
   const data = screener.data;
   const total = data?.total ?? 0;
@@ -97,6 +105,7 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
       <FundamentalsFilterForm
         key={formKey}
         filters={state.filters}
+        market={state.market}
         pageSize={state.pageSize}
         detectors={detectors}
         isUpdating={isUpdating}
@@ -138,6 +147,7 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
 
 function FundamentalsFilterForm({
   filters,
+  market,
   pageSize,
   detectors,
   isUpdating,
@@ -146,6 +156,7 @@ function FundamentalsFilterForm({
   onReset,
 }: {
   filters: FundamentalsFilters;
+  market: MarketFilter;
   pageSize: number;
   detectors: readonly DetectorRegistryEntry[];
   isUpdating: boolean;
@@ -327,7 +338,7 @@ function FundamentalsFilterForm({
           </div>
         </fieldset>
 
-        <LiquidityField value={minTradedValue} onChange={setMinTradedValue} />
+        <LiquidityField value={minTradedValue} onChange={setMinTradedValue} {...liquidityCurrency(market)} />
 
         <Separator />
 
@@ -406,7 +417,7 @@ const COLUMNS: Column[] = [
     sort: 'symbol',
     render: (row) => (
       <div className="min-w-0 [&_p]:max-w-[9rem]">
-        <SymbolCell symbol={row.symbol} name={row.name} href={`/tickers/${row.symbol}`} />
+        <SymbolCell symbol={row.symbol} name={row.name} exchange={row.exchange} href={tickerHref(row)} />
         {row.sector ? <p className="max-w-[11rem] truncate text-xs text-muted-foreground">{row.sector}</p> : null}
       </div>
     ),
@@ -418,7 +429,7 @@ const COLUMNS: Column[] = [
     align: 'right',
     render: (row) => (
       <Metric row={row} field="market_cap">
-        {formatCompact(row.market_cap)}
+        <Amount value={row.market_cap} currency={row.currency} />
       </Metric>
     ),
   },
@@ -482,7 +493,7 @@ const COLUMNS: Column[] = [
     label: 'Traded 20d',
     sort: 'avg_traded_value_20d',
     align: 'right',
-    render: (row) => formatCompact(row.avg_traded_value_20d),
+    render: (row) => <Amount value={row.avg_traded_value_20d} currency={row.currency} />,
   },
   {
     key: 'active_signals',

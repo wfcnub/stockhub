@@ -25,7 +25,8 @@ import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
-import { formatCompact, formatDecimal, formatPrice } from '@/lib/format';
+import { Amount } from '@/components/screener/AmountCurrency';
+import { formatDecimal, formatPrice } from '@/lib/format';
 import { resolveEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
@@ -39,6 +40,7 @@ import {
   toStrategyFilter,
   type DivergenceSummary,
   type GradeFilter,
+  type ScreenerTicker,
   type SignalFilter,
   type StrategyFilter,
 } from '@/lib/screenerLogic';
@@ -61,6 +63,8 @@ export interface DivergenceScreenerProps {
   onLookbackDaysChange: (value: number) => void;
   minTradedValue: number | null;
   onMinTradedValueChange: (value: number | null) => void;
+  /** Currency of the min traded value input for the selected market (#148). */
+  liquidity?: { currency: string; mixed: boolean };
   itemsPerPage: number;
   onItemsPerPageChange: (value: number) => void;
   includeInvalidated: boolean;
@@ -77,7 +81,7 @@ export interface DivergenceScreenerProps {
   onAggressiveRightMaxChange: (value: number) => void;
   onReset: () => void;
   onApply: () => void;
-  getTickerHref: (symbol: string) => string;
+  getTickerHref: (ticker: ScreenerTicker) => string;
 }
 
 export function DivergenceScreener({
@@ -97,6 +101,7 @@ export function DivergenceScreener({
   onLookbackDaysChange,
   minTradedValue,
   onMinTradedValueChange,
+  liquidity,
   itemsPerPage,
   onItemsPerPageChange,
   includeInvalidated,
@@ -128,7 +133,12 @@ export function DivergenceScreener({
         id: 'symbol',
         header: 'Symbol',
         cell: ({ row }) => (
-          <SymbolCell symbol={row.original.symbol} name={row.original.name} href={getTickerHref(row.original.symbol)} />
+          <SymbolCell
+            symbol={row.original.symbol}
+            name={row.original.name}
+            exchange={row.original.exchange}
+            href={getTickerHref(row.original)}
+          />
         ),
       },
       {
@@ -183,7 +193,8 @@ export function DivergenceScreener({
         header: 'P1 low / RSI',
         cell: ({ row }) => (
           <span className="text-muted-foreground tabular-nums">
-            {formatPrice(row.original.p1.low)} / {formatDecimal(row.original.p1.rsi_14)}
+            {formatPrice(row.original.p1.low, row.original.currency, row.original.asset_class)} /{' '}
+            {formatDecimal(row.original.p1.rsi_14)}
           </span>
         ),
       },
@@ -192,7 +203,8 @@ export function DivergenceScreener({
         header: 'P2 low / RSI',
         cell: ({ row }) => (
           <span className="text-muted-foreground tabular-nums">
-            {formatPrice(row.original.p2.low)} / {formatDecimal(row.original.p2.rsi_14)}
+            {formatPrice(row.original.p2.low, row.original.currency, row.original.asset_class)} /{' '}
+            {formatDecimal(row.original.p2.rsi_14)}
           </span>
         ),
       },
@@ -200,7 +212,9 @@ export function DivergenceScreener({
         id: 'avg_traded_value_20d',
         header: '20d avg value',
         cell: ({ row }) => (
-          <span className="text-muted-foreground tabular-nums">{formatCompact(row.original.avg_traded_value_20d)}</span>
+          <span className="text-muted-foreground tabular-nums">
+            <Amount value={row.original.avg_traded_value_20d} currency={row.original.currency} />
+          </span>
         ),
       },
       {
@@ -236,7 +250,7 @@ export function DivergenceScreener({
           : item.strategy_type === 'BULLISH_EMERGING'
             ? 'Bullish emerging'
             : 'Bullish confirmed';
-      const baseHref = getTickerHref(item.symbol);
+      const baseHref = getTickerHref(item);
       const sep = baseHref.includes('?') ? '&' : '?';
       return (
         <ScreenerRowAuditPanel
@@ -350,7 +364,12 @@ export function DivergenceScreener({
           <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
         </div>
 
-        <LiquidityField value={minTradedValue} onChange={onMinTradedValueChange} />
+        <LiquidityField
+          value={minTradedValue}
+          onChange={onMinTradedValueChange}
+          currency={liquidity?.currency}
+          mixed={liquidity?.mixed}
+        />
 
         <SwitchField
           id="auditMode"

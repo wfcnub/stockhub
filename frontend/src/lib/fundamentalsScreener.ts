@@ -8,6 +8,8 @@ import {
   parseLiquidityInput,
   parseMinTradedValue,
 } from '@/lib/screenerLogic';
+import { applyMarketParams, marketQueryParams, parseMarketFilter } from '@/lib/markets';
+import type { MarketFilter } from '@/lib/markets';
 import type { FundamentalsRow, FundamentalsScreenerParams, FundamentalsSort } from '@/types';
 
 export type RangeKey = 'pe' | 'pbv' | 'dividend_yield' | 'roe' | 'market_cap';
@@ -109,6 +111,8 @@ export interface FundamentalsFilters {
 
 export interface FundamentalsUrlState {
   filters: FundamentalsFilters;
+  /** Exchange and asset class (#148); set by the market bar above the tabs, kept apart from the form. */
+  market: MarketFilter;
   sort: FundamentalsSort;
   order: SortOrder;
   /** Zero-based; the URL carries it one-based. */
@@ -191,6 +195,7 @@ export function parseFundamentalsUrlState(get: (key: string) => string | null): 
       detector: toDetector(get('signal_detector')),
       excludeStale: get('exclude_stale') === 'true',
     },
+    market: parseMarketFilter(get),
     sort: toSort(get('sort')),
     order: get('order') === 'asc' ? 'asc' : 'desc',
     page: Number.isInteger(pageValue) && pageValue > 0 ? pageValue - 1 : 0,
@@ -223,6 +228,7 @@ function filterParams(filters: FundamentalsFilters): FundamentalsScreenerParams 
 export function toFundamentalsQueryParams(state: FundamentalsUrlState): FundamentalsScreenerParams {
   return {
     ...filterParams(state.filters),
+    ...marketQueryParams(state.market),
     sort: state.sort,
     order: state.order,
     limit: state.pageSize,
@@ -236,6 +242,7 @@ export function buildFundamentalsSearchParams(state: FundamentalsUrlState): URLS
   for (const [key, value] of Object.entries(filterParams(state.filters))) {
     params.set(key, String(value));
   }
+  applyMarketParams(params, state.market);
   if (state.sort !== DEFAULT_SORT) params.set('sort', state.sort);
   if (state.order !== DEFAULT_ORDER) params.set('order', state.order);
   if (state.pageSize !== DEFAULT_FUNDAMENTALS_PAGE_SIZE) params.set('page_size', String(state.pageSize));

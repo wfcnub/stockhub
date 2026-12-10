@@ -4,6 +4,7 @@ import {
   getDetectors,
   getDivergenceScreener,
   getFundamentalsCoverage,
+  getFxRates,
   getFundamentalsScreener,
   getIndexes,
   getJournalSummary,
@@ -24,6 +25,7 @@ import {
   getWatchlist,
   getWatchlists,
 } from '@/lib/api';
+import type { FundamentalsCoverageParams } from '@/lib/api';
 import type {
   ChartQueryParams,
   DivergenceConfigParams,
@@ -64,9 +66,10 @@ export const queryKeys = {
   divergenceScreener: (days: number, params: DivergenceConfigParams) => ['screener-divergences', days, params] as const,
   triangleScreener: (days: number, params: TriangleConfigParams) => ['screener-triangles', days, params] as const,
   fundamentalsScreener: (params: FundamentalsScreenerParams) => ['screener-fundamentals', params] as const,
-  fundamentalsCoverage: (indexCode: string | null) => ['screener-fundamentals-coverage', indexCode] as const,
+  fundamentalsCoverage: (params: FundamentalsCoverageParams) => ['screener-fundamentals-coverage', params] as const,
   syncProgress: (syncId?: string) => ['sync-progress', syncId ?? 'active'] as const,
   dataHealth: (index: string | null) => ['data-health', index ?? 'all'] as const,
+  fxRates: () => ['fx-rates', 'USD'] as const,
   detectors: () => ['detectors'] as const,
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
     ['ticker-signal-history', symbol, params] as const,
@@ -156,10 +159,18 @@ export const fundamentalsScreenerQuery = (params: FundamentalsScreenerParams) =>
     placeholderData: keepPreviousData,
   });
 
-export const fundamentalsCoverageQuery = (indexCode: string | null) =>
+export const fundamentalsCoverageQuery = (params: FundamentalsCoverageParams) =>
   queryOptions({
-    queryKey: queryKeys.fundamentalsCoverage(indexCode),
-    queryFn: ({ signal }) => getFundamentalsCoverage(indexCode, { signal }),
+    queryKey: queryKeys.fundamentalsCoverage(params),
+    queryFn: ({ signal }) => getFundamentalsCoverage(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+/** Daily closes change once a day; the USD-based table converts between any two currencies. */
+export const fxRatesQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.fxRates(),
+    queryFn: ({ signal }) => getFxRates({}, { signal }),
     staleTime: SLOW_STALE_TIME,
   });
 
