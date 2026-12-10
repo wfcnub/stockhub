@@ -245,6 +245,18 @@ export interface SimilarSignalsParams {
   limit?: number;
 }
 
+// ============ Detector version compare (#188) ============
+
+export type VersionCompareHorizon = Schemas['VersionCompareHorizon'];
+export type VersionCompareResponse = Schemas['VersionCompareResponse'];
+
+export interface VersionCompareParams {
+  detector_id: string;
+  version_a?: string;
+  version_b?: string;
+  index_code?: string;
+}
+
 // ============ Watchlists (#190) ============
 
 export type WatchlistSummary = Schemas['WatchlistSummary'];
