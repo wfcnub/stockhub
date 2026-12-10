@@ -199,7 +199,7 @@ export function VersionCompareTable({
   versionB: string;
 }) {
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
+    <div className="grid gap-4 2xl:grid-cols-2">
       {horizons.map((row) => (
         <HorizonCard key={row.horizon} row={row} versionA={versionA} versionB={versionB} />
       ))}

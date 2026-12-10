@@ -198,7 +198,7 @@ function VersionCompareContent() {
           <VersionCompareTable horizons={data.horizons} versionA={data.version_a} versionB={data.version_b} />
         </section>
       ) : detectorId !== null || detectorsResult.isPending ? (
-        <div className="grid gap-4 xl:grid-cols-2" aria-busy="true" aria-label="Loading comparison">
+        <div className="grid gap-4 2xl:grid-cols-2" aria-busy="true" aria-label="Loading comparison">
           {[0, 1].map((i) => (
             <Skeleton key={i} className="h-72 w-full" />
           ))}
