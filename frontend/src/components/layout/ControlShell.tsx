@@ -7,6 +7,7 @@ import {
   ChartCandlestick,
   FlaskConical,
   GitCompareArrows,
+  Trophy,
   Layers,
   LayoutDashboard,
   ListFilter,
@@ -35,7 +36,16 @@ import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { SettingsDialog } from './SettingsDialog';
 
 type SectionKey =
-  'dashboard' | 'tickers' | 'screener' | 'confluence' | 'versions' | 'watchlists' | 'journal' | 'lab' | 'analysis';
+  | 'dashboard'
+  | 'tickers'
+  | 'screener'
+  | 'confluence'
+  | 'versions'
+  | 'live'
+  | 'watchlists'
+  | 'journal'
+  | 'lab'
+  | 'analysis';
 
 interface ControlShellProps {
   activeSection: SectionKey;
@@ -52,6 +62,7 @@ const navItems: Array<{ key: SectionKey; label: string; href: string; icon: Reac
   { key: 'screener', label: 'Screener', href: '/screener', icon: <ListFilter /> },
   { key: 'confluence', label: 'Confluence', href: '/confluence', icon: <Layers /> },
   { key: 'versions', label: 'Versions', href: '/detectors/compare', icon: <GitCompareArrows /> },
+  { key: 'live', label: 'Live', href: '/detectors/live', icon: <Trophy /> },
   { key: 'watchlists', label: 'Watchlists', href: '/watchlists', icon: <Bookmark /> },
   { key: 'journal', label: 'Journal', href: '/journal', icon: <NotebookPen /> },
   { key: 'lab', label: 'Lab', href: '/lab', icon: <FlaskConical /> },

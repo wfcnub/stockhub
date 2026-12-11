@@ -271,6 +271,23 @@ export type LabPortfolio = Schemas['LabPortfolio'];
 export type LabBenchmark = Schemas['LabBenchmark'];
 export type LabTier = NonNullable<LabAuditRequest['liquidity_tiers']>[number];
 
+// ============ Live detector leaderboard (#154) ============
+
+export type ShadowLeaderboardResponse = Schemas['ShadowLeaderboardResponse'];
+export type ShadowDetectorRow = Schemas['ShadowDetectorRow'];
+export type ShadowPaper = Schemas['ShadowPaper'];
+export type ShadowEquityPoint = Schemas['ShadowEquityPoint'];
+export type ShadowStatus = ShadowDetectorRow['status'];
+
+export interface ShadowLeaderboardParams {
+  index_code?: string;
+  window_days?: number;
+  horizon?: number;
+  min_trades?: number;
+  max_positions?: number;
+  as_of?: string;
+}
+
 // ============ Watchlists (#190) ============
 
 export type WatchlistSummary = Schemas['WatchlistSummary'];
