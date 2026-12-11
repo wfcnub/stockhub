@@ -137,6 +137,74 @@ def test_loader_attaches_home_index_close(migrated_url: str) -> None:
         engine.dispose()
 
 
+def test_incremental_update_picks_up_bar_whose_index_close_posted_late(
+    migrated_url: str,
+) -> None:
+    """#268: a bar scanned before its index close exists is found once the close posts."""
+    from sqlalchemy import func, select
+
+    from app.models.signal import SignalEvent
+    from app.signals import run_incremental_signal_update
+
+    engine = create_engine(migrated_url)
+    factory = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+    start = date(2025, 1, 1)
+    breakout = 80  # bar index of the relative-strength breakout
+    try:
+        with factory() as db:
+            idx = Index(code="JCI", name="IDX Composite", yfinance_suffix=".JK", is_active=True)
+            db.add(idx)
+            db.flush()
+            t = Ticker(symbol="BBCA", name="BCA", index_id=idx.id, is_active=True)
+            ms = MacroSeries(
+                code="JKSE", name="JCI", source="yahoo", source_symbol="^JKSE", unit="points"
+            )
+            db.add_all([t, ms])
+            db.flush()
+            for i in range(84):
+                close = 102.0 if i == 30 else (105.0 if i >= breakout else 100.0)
+                d = start + timedelta(days=i)
+                db.add(
+                    DailyPrice(
+                        ticker_id=t.id,
+                        date=d,
+                        open=close,
+                        high=close + 1,
+                        low=close - 1,
+                        close=close,
+                        volume=10,
+                    )
+                )
+                if i < breakout:  # the index closes from the breakout bar on have not posted yet
+                    db.add(MacroObservation(series_id=ms.id, date=d, value=1000.0))
+            db.commit()
+            ms_id = ms.id
+
+        def events() -> int:
+            with factory() as db:
+                return db.execute(select(func.count(SignalEvent.id))).scalar_one()
+
+        # The newest bars exist but their index closes do not: nothing to find yet.
+        run_incremental_signal_update(
+            factory, detector_ids=["rs_breakout"], extra_bars=1, rebuild_stats=False
+        )
+        assert events() == 0
+
+        with factory() as db:
+            for i in range(breakout, 84):
+                db.add(
+                    MacroObservation(series_id=ms_id, date=start + timedelta(days=i), value=1000.0)
+                )
+            db.commit()
+        # extra_bars=1 alone would only look at the last bar; the index-rescan floor finds it.
+        run_incremental_signal_update(
+            factory, detector_ids=["rs_breakout"], extra_bars=1, rebuild_stats=False
+        )
+        assert events() == 1
+    finally:
+        engine.dispose()
+
+
 def test_loader_lq45_home_falls_back_to_exchange_index(migrated_url: str) -> None:
     """#278: an LQ45-home IDX ticker gets the JCI level; an unknown exchange gets none."""
     engine = create_engine(migrated_url)

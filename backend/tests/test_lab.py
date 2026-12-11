@@ -371,3 +371,81 @@ def test_audit_benchmark_absent_without_index_series(
 ) -> None:
     j = client.post("/api/v1/lab/audit", json={"rules": [{"detector_id": "pocket_pivot"}]}).json()
     assert j["benchmark"] is None and j["portfolio"]["excess_total_return_pct"] is None
+
+
+@pytest.fixture()
+def across_split(db_session: Session) -> None:
+    """One pocket-pivot signal on each side of the 2023/2024 split, plus one in 2025."""
+    db = db_session
+    idx = Index(code="JCI", name="Jakarta")
+    db.add(idx)
+    db.flush()
+    t = Ticker(symbol="AAAA", index_id=idx.id)
+    db.add(t)
+    db.flush()
+    days, d = [], date(2023, 12, 18)
+    while len(days) < 400:
+        if d.weekday() < 5:
+            days.append(d)
+        d += timedelta(days=1)
+    for day in days:
+        db.add(DailyPrice(ticker_id=t.id, date=day, open=1, high=1, low=1, close=1, volume=1))
+    pp = get_detector("pocket_pivot")
+    for i, ret in ((3, 4.0), (10, -2.0), (300, 1.0)):  # 2023-12-21, 2024-01-02, 2025-02
+        e = SignalEvent(
+            ticker_id=t.id,
+            detector_id=pp.id,
+            detector_version=pp.version,
+            params_hash="p",
+            dedup_key=f"AAAA-{i}",
+            signal_date=days[i],
+            direction="bullish",
+            sub_type="s",
+            entry_price=1.0,
+            bucket={"volume_tier": "high"},
+            liquidity_tier="high",
+        )
+        db.add(e)
+        db.flush()
+        db.add(
+            SignalOutcome(
+                event_id=e.id,
+                horizon_bars=20,
+                status="hit" if ret > 0 else "miss",
+                exit_return_pct=ret,
+                net_return_pct=ret,
+                exit_bar=2,
+                fee_bps=0.0,
+            )
+        )
+    db.commit()
+
+
+def test_audit_split_returns_both_halves(client: TestClient, across_split: None) -> None:
+    body = {"rules": [{"detector_id": "pocket_pivot"}], "index_code": "JCI"}
+    plain = client.post("/api/v1/lab/audit", json=body).json()
+    assert plain["split"] is None
+
+    j = client.post("/api/v1/lab/audit", json={**body, "split": True}).json()
+    assert j["matched"] == 3  # the top level is the whole window, unchanged
+    sp = j["split"]
+    assert (sp["dev_end"], sp["test_start"]) == ("2023-12-31", "2024-01-01")
+    assert (sp["dev"]["matched"], sp["dev"]["taken"]["n"]) == (1, 1)
+    assert sp["dev"]["trades"][0]["entry_date"] < "2024-01-01"
+    assert (sp["test"]["matched"], sp["test"]["taken"]["n"]) == (2, 2)
+    assert all(t["entry_date"] >= "2024-01-01" for t in sp["test"]["trades"])
+    assert "split" not in sp["dev"] and "split" not in sp["test"]
+
+
+def test_audit_split_respects_start_and_end(client: TestClient, across_split: None) -> None:
+    body = {"rules": [{"detector_id": "pocket_pivot"}], "split": True}
+    only_test = client.post("/api/v1/lab/audit", json={**body, "start": "2024-01-01"}).json()
+    assert only_test["split"]["dev"] is None
+    assert only_test["split"]["test"]["matched"] == 2
+    only_dev = client.post("/api/v1/lab/audit", json={**body, "end": "2023-12-31"}).json()
+    assert only_dev["split"]["test"] is None
+    assert only_dev["split"]["dev"]["matched"] == 1
+    mid = client.post(
+        "/api/v1/lab/audit", json={**body, "start": "2023-12-20", "end": "2024-06-30"}
+    ).json()
+    assert mid["split"]["dev"]["matched"] == 1 and mid["split"]["test"]["matched"] == 1

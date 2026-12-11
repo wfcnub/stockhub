@@ -2283,6 +2283,33 @@ export interface components {
             /** Roe */
             roe: number | null;
         };
+        /** LabAuditCore */
+        LabAuditCore: {
+            all_signals: components["schemas"]["LabTradeStats"];
+            benchmark: components["schemas"]["LabBenchmark"] | null;
+            /** Equity */
+            equity: components["schemas"]["LabEquityPoint"][];
+            /** Exit */
+            exit: string;
+            /** Horizon */
+            horizon: number;
+            /** Matched */
+            matched: number;
+            /** Monthly */
+            monthly: components["schemas"]["LabMonth"][];
+            /** Pending */
+            pending: number;
+            portfolio: components["schemas"]["LabPortfolio"];
+            /** Rules */
+            rules: components["schemas"]["LabRuleStats"][];
+            /** Seed */
+            seed: number;
+            taken: components["schemas"]["LabTradeStats"];
+            /** Trades */
+            trades: components["schemas"]["LabTrade"][];
+            /** Trades Truncated */
+            trades_truncated: boolean;
+        };
         /** LabAuditRequest */
         LabAuditRequest: {
             /** End */
@@ -2322,6 +2349,12 @@ export interface components {
              * @default 0
              */
             seed: number;
+            /**
+             * Split
+             * @description Also return the audit of the dev half (signals up to 2023-12-31) and the test half (2024-01-01 onward) separately, to check a rule set out of sample
+             * @default false
+             */
+            split: boolean;
             /** Start */
             start?: string | null;
         };
@@ -2346,6 +2379,8 @@ export interface components {
             rules: components["schemas"]["LabRuleStats"][];
             /** Seed */
             seed: number;
+            /** @description Only when the request sets split */
+            split?: components["schemas"]["LabSplit"] | null;
             taken: components["schemas"]["LabTradeStats"];
             /** Trades */
             trades: components["schemas"]["LabTrade"][];
@@ -2455,6 +2490,17 @@ export interface components {
             /** Skipped Capacity */
             skipped_capacity: number;
             taken: components["schemas"]["LabTradeStats"];
+        };
+        /** LabSplit */
+        LabSplit: {
+            /** @description null when start is after dev_end (no dev-period signals requested) */
+            dev?: components["schemas"]["LabAuditCore"] | null;
+            /** Dev End */
+            dev_end: string;
+            /** @description null when end is before test_start (no test-period signals requested) */
+            test?: components["schemas"]["LabAuditCore"] | null;
+            /** Test Start */
+            test_start: string;
         };
         /** LabTrade */
         LabTrade: {

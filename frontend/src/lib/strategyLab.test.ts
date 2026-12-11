@@ -62,6 +62,7 @@ describe('toLabRequest', () => {
       max_positions: 10,
       one_per_ticker: true,
       seed: 0,
+      split: false,
     });
     expect(toLabRequest({ ...draft, liquidityTiers: ['high'], start: '2024-01-01' })).toMatchObject({
       liquidity_tiers: ['high'],
