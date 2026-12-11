@@ -1513,6 +1513,52 @@ function versionCompare(q) {
   };
 }
 
+// GET /market/regime (#144, #149): JCI is neutral, then bull for the last 20 bars; SP500 and NDX are not
+// onboarded (404), like production before their index rows exist.
+function marketRegime(q) {
+  const code = (q.get('index_code') || 'JCI').trim().toUpperCase();
+  if (code === 'SP500' || code === 'NDX') return [404, { detail: `index ${code} is not onboarded yet` }];
+  if (code !== 'JCI') return [404, { detail: `unknown index ${code}` }];
+  const history = SERIES.slice(-250).map((bar, k, rows) => {
+    const state = k >= rows.length - 20 ? 'bull' : 'neutral';
+    return {
+      date: bar.date,
+      state,
+      raw_state: state,
+      close: Math.round(bar.price.close * 0.8 * 100) / 100,
+      sma200: Math.round(bar.price.close * 0.78 * 100) / 100,
+      sma50_slope: state === 'bull' ? 12.5 : -1.5,
+      vol_pct: 42,
+      breadth: state === 'bull' ? 0.58 : 0.47,
+    };
+  });
+  return { index_code: code, regime_version: '1.0.0', validated: false, latest: history[history.length - 1], history };
+}
+
+// GET /tickers/{symbol}/actions (#192): every ticker shares SERIES, so the same dates fit all of them. One
+// split predates the stored history; the second dividend has a Saturday ex-date (the marker moves to Monday).
+function tickerActions(raw) {
+  const tk = resolveTicker(raw);
+  if (!tk) return [404, { detail: 'Ticker not found' }];
+  const saturdayAfter = (i) => {
+    const d = new Date(`${at(i).date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || 7));
+    return d.toISOString().slice(0, 10);
+  };
+  const usd = tk.currency === 'USD';
+  return {
+    symbol: tk.symbol,
+    currency: tk.currency,
+    source: 'yahoo',
+    actions: [
+      { ex_date: '2021-10-13', action_type: 'split', value: 5, history: null },
+      { ex_date: at(last - 100).date, action_type: 'split', value: 2, history: 'consistent' },
+      { ex_date: saturdayAfter(last - 60), action_type: 'dividend', value: usd ? 0.25 : 170, history: null },
+      { ex_date: at(last - 30).date, action_type: 'dividend', value: usd ? 0.26 : 20.5, history: null },
+    ],
+  };
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
@@ -1522,6 +1568,7 @@ function handle(url) {
   if (p === '/detectors') return DETECTORS_FIXTURE;
   if (p === '/signals/confluence') return confluence(q);
   if (p === '/signals/compare') return versionCompare(q);
+  if (p === '/market/regime') return marketRegime(q);
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
     const horizon = Number(q.get('horizon') || 20);
@@ -1704,6 +1751,8 @@ function handle(url) {
     const lim = Number(q.get('limit') || 10);
     return { total: list.length, data: list.slice(off, off + lim) };
   }
+  m = p.match(/^\/tickers\/([^/]+)\/actions$/);
+  if (m) return tickerActions(m[1]);
   m = p.match(/^\/tickers\/([^/]+)\/chart$/);
   if (m) {
     const n = RANGE_BARS[q.get('range') || 'ALL'] || 100000;

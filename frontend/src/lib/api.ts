@@ -1,5 +1,8 @@
 import axios, { AxiosError } from 'axios';
 import type {
+  CorporateActionsResponse,
+  MarketRegimeParams,
+  MarketRegimeResponse,
   VersionCompareParams,
   VersionCompareResponse,
   ChartDataResponse,
@@ -433,6 +436,22 @@ export function getFxRates(
   options: RequestOptions = {},
 ): Promise<FxRatesResponse> {
   return request(client.get<FxRatesResponse>('/fx/rates', withSignal({ params }, options)));
+}
+
+export function getTickerActions(symbol: string, options: RequestOptions = {}): Promise<CorporateActionsResponse> {
+  return request(
+    client.get<CorporateActionsResponse>(
+      `/tickers/${encodeURIComponent(symbol)}/actions`,
+      withSignal(undefined, options),
+    ),
+  );
+}
+
+export function getMarketRegime(
+  params: MarketRegimeParams = {},
+  options: RequestOptions = {},
+): Promise<MarketRegimeResponse> {
+  return request(client.get<MarketRegimeResponse>('/market/regime', withSignal({ params }, options)));
 }
 
 // ============ Signal History & Detector Registry ============

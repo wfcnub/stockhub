@@ -132,6 +132,8 @@ export interface ChartPageState {
   showMacd: boolean;
   macdType: MACDMovingAverageType;
   overlays: DetectorId[];
+  /** Dividend and split markers on the candles (#149), `events=1`. */
+  events: boolean;
   hist: DetectorId[];
   horizon: SignalAuditHorizon;
   sig: string | null;
@@ -212,6 +214,7 @@ export function parseChartPageState(
   const rsiRaw = params.get('rsi');
   const showRsi = rsiRaw !== null ? parseBooleanParam(rsiRaw, false) : overlays.includes('divergence');
 
+  const events = parseBooleanParam(params.get('events'), false);
   const hist = parseDetectorList(params.get('hist'), registry);
   const horizon = parseHorizon(params.get('horizon'));
   const sigRaw = params.get('sig')?.trim() ?? '';
@@ -224,6 +227,7 @@ export function parseChartPageState(
     showMacd,
     macdType,
     overlays,
+    events,
     hist,
     horizon,
     sig,
@@ -250,7 +254,7 @@ export function buildChartPageSearchParams(
   const next = new URLSearchParams(typeof existing === 'string' ? existing : existing?.toString());
 
   // Managed keys (also clear legacy `mode` once the user explicitly updates overlays).
-  for (const key of ['range', 'ma', 'rsi', 'macd', 'overlays', 'mode', 'hist', 'horizon', 'sig']) {
+  for (const key of ['range', 'ma', 'rsi', 'macd', 'overlays', 'mode', 'events', 'hist', 'horizon', 'sig']) {
     next.delete(key);
   }
 
@@ -275,6 +279,10 @@ export function buildChartPageSearchParams(
 
   if (state.overlays.length > 0) {
     next.set('overlays', serializeDetectors(state.overlays));
+  }
+
+  if (state.events) {
+    next.set('events', '1');
   }
 
   if (state.hist.length > 0) {

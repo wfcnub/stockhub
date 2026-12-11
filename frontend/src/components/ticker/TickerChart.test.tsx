@@ -126,4 +126,31 @@ describe('TickerChart', () => {
     await user.click(screen.getByRole('switch', { name: 'Triangle patterns' }));
     expect(onOverlaysChange).toHaveBeenCalledWith(['triangle']);
   });
+
+  it('shows the dividends and splits switch and forwards it', async () => {
+    const user = userEvent.setup();
+    const onShowEventsChange = vi.fn();
+    render(<TickerChart {...buildProps({ onShowEventsChange })} />);
+
+    await user.click(screen.getByRole('button', { name: /Overlays/i }));
+    await user.click(screen.getByRole('switch', { name: 'Dividends and splits' }));
+    expect(onShowEventsChange).toHaveBeenCalledWith(true);
+  });
+
+  it('puts dividend and split markers on the candles when events are on', () => {
+    render(
+      <TickerChart
+        {...buildProps({
+          showEvents: true,
+          corporateActions: [
+            { ex_date: '2026-03-02', action_type: 'dividend', value: 20, history: null },
+            { ex_date: '2020-01-01', action_type: 'split', value: 5, history: null },
+          ],
+        })}
+      />,
+    );
+    const lastCall = setMarkersMock.mock.calls.at(-1)?.[0] as { text?: string; time: string }[];
+    expect(lastCall).toEqual([expect.objectContaining({ text: 'D' })]);
+    expect(screen.getByRole('list', { name: 'Chart legend' })).toHaveTextContent('D Ex-dividend');
+  });
 });
