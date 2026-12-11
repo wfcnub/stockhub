@@ -1,0 +1,271 @@
+"""Load stored signals for a lab request and run the simulation (#153)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.detectors import get_detector
+from app.lab.engine import (
+    START_EQUITY,
+    Candidate,
+    cagr_pct,
+    monthly_returns,
+    simulate,
+    trade_stats,
+)
+from app.models import DailyPrice, Index, Ticker
+from app.models.signal import SignalEvent, SignalOutcome
+from app.schemas.lab import LabAuditRequest
+
+MAX_MATCHED = 50_000
+MAX_TRADES_OUT = 2_000
+
+
+class LabError(ValueError):
+    """Bad request (unknown detector, bucket key, horizon, or too many signals)."""
+
+
+class LabNotFoundError(LookupError):
+    """Unknown detector or index."""
+
+
+@dataclass(frozen=True)
+class _Row:
+    event_id: int
+    ticker_id: int
+    symbol: str
+    rule_index: int
+    detector_id: str
+    sub_type: str
+    direction: str
+    signal_date: date
+    status: str
+    return_pct: float | None
+    exit_bar: int | None
+
+
+def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Row]]:
+    rule = req.rules[k]
+    try:
+        det = get_detector(rule.detector_id, rule.version)
+    except KeyError as exc:
+        raise LabNotFoundError(f"Unknown detector: {rule.detector_id}") from exc
+    if req.horizon not in det.grading_config.horizons:
+        allowed = ", ".join(str(h) for h in det.grading_config.horizons)
+        raise LabError(f"horizon {req.horizon} is not graded for {det.id}; use one of {allowed}")
+    unknown = sorted(set(rule.bucket) - set(det.bucket_keys))
+    if unknown:
+        raise LabError(
+            f"Unknown bucket key(s) for detector '{det.id}': {', '.join(unknown)}. "
+            f"Allowed: {', '.join(det.bucket_keys)}"
+        )
+    ret = (
+        SignalOutcome.exit_return_pct
+        if req.exit == "invalidation"
+        else SignalOutcome.net_return_pct
+    )
+    stmt = (
+        select(
+            SignalEvent.id,
+            SignalEvent.ticker_id,
+            Ticker.symbol,
+            SignalEvent.detector_id,
+            SignalEvent.sub_type,
+            SignalEvent.direction,
+            SignalEvent.signal_date,
+            SignalOutcome.status,
+            ret.label("ret"),
+            SignalOutcome.exit_bar,
+        )
+        .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
+        .join(Ticker, Ticker.id == SignalEvent.ticker_id)
+        .where(
+            SignalEvent.detector_id == det.id,
+            SignalEvent.detector_version == det.version,
+            SignalOutcome.horizon_bars == req.horizon,
+        )
+    )
+    if req.index_code:
+        stmt = stmt.join(Index, Index.id == Ticker.index_id).where(
+            Index.code == req.index_code.strip().upper()
+        )
+    if rule.sub_types:
+        stmt = stmt.where(SignalEvent.sub_type.in_(rule.sub_types))
+    if rule.direction:
+        stmt = stmt.where(SignalEvent.direction == rule.direction)
+    for key, values in rule.bucket.items():
+        if values:
+            stmt = stmt.where(or_(*(SignalEvent.bucket.contains({key: v}) for v in values)))
+    if req.liquidity_tiers:
+        stmt = stmt.where(SignalEvent.liquidity_tier.in_(req.liquidity_tiers))
+    if req.mcap_tiers:
+        stmt = stmt.where(SignalEvent.mcap_tier.in_(req.mcap_tiers))
+    if req.start:
+        stmt = stmt.where(SignalEvent.signal_date >= req.start)
+    if req.end:
+        stmt = stmt.where(SignalEvent.signal_date <= req.end)
+    rows = [
+        _Row(
+            event_id=int(r.id),
+            ticker_id=int(r.ticker_id),
+            symbol=str(r.symbol),
+            rule_index=k,
+            detector_id=str(r.detector_id),
+            sub_type=str(r.sub_type),
+            direction=str(r.direction),
+            signal_date=r.signal_date,
+            status=str(r.status),
+            return_pct=None if r.ret is None else float(r.ret),
+            exit_bar=None if r.exit_bar is None else int(r.exit_bar),
+        )
+        for r in db.execute(stmt.limit(MAX_MATCHED + 1)).all()
+    ]
+    return det.version, rows
+
+
+def _exit_dates(db: Session, rows: Sequence[_Row]) -> dict[int, date]:
+    """Trading date ``exit_bar`` bars after each signal, from the ticker's stored bars."""
+    if not rows:
+        return {}
+    tickers = sorted({r.ticker_id for r in rows})
+    first = min(r.signal_date for r in rows)
+    bars = (
+        select(
+            DailyPrice.ticker_id,
+            DailyPrice.date,
+            func.row_number()
+            .over(partition_by=DailyPrice.ticker_id, order_by=DailyPrice.date)
+            .label("rn"),
+        )
+        .where(DailyPrice.ticker_id.in_(tickers), DailyPrice.date >= first)
+        .subquery()
+    )
+    dates: dict[int, list[date]] = {}
+    index: dict[tuple[int, date], int] = {}
+    for tid, d, rn in db.execute(select(bars.c.ticker_id, bars.c.date, bars.c.rn)).all():
+        dates.setdefault(int(tid), []).append(d)
+        index[(int(tid), d)] = int(rn) - 1
+    out: dict[int, date] = {}
+    for r in rows:
+        pos = index.get((r.ticker_id, r.signal_date))
+        series = dates.get(r.ticker_id, [])
+        if pos is None or r.exit_bar is None or pos + r.exit_bar >= len(series):
+            continue
+        out[r.event_id] = series[pos + r.exit_bar]
+    return out
+
+
+def _r(x: float | None, nd: int = 4) -> float | None:
+    return None if x is None else round(x, nd)
+
+
+def _stats(c: Sequence[Candidate]) -> dict[str, Any]:
+    s = trade_stats([x.return_pct for x in c], [x.exit_bar for x in c])
+    return {k: (_r(v) if isinstance(v, float) else v) for k, v in s.items()}
+
+
+def run_audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
+    if req.start and req.end and req.start > req.end:
+        raise LabError("start must be on or before end")
+    if req.index_code:
+        code = req.index_code.strip().upper()
+        if db.execute(select(Index.id).where(Index.code == code)).first() is None:
+            raise LabNotFoundError(f"Index '{req.index_code}' not found")
+    seen: dict[int, _Row] = {}
+    versions: list[str] = []
+    matched_per_rule: list[int] = []
+    for k in range(len(req.rules)):
+        version, rows = _rule_rows(db, req, k)
+        versions.append(version)
+        matched_per_rule.append(len(rows))
+        for r in rows:
+            seen.setdefault(r.event_id, r)  # an event matched by two rules counts once
+        if len(seen) > MAX_MATCHED:
+            raise LabError(f"more than {MAX_MATCHED} signals match; narrow the rules or dates")
+    rows = list(seen.values())
+    resolved = [r for r in rows if r.status != "pending" and r.return_pct is not None]
+    exits = _exit_dates(db, resolved)
+    cands = [
+        Candidate(
+            event_id=r.event_id,
+            symbol=r.symbol,
+            rule_index=r.rule_index,
+            detector_id=r.detector_id,
+            sub_type=r.sub_type,
+            direction=r.direction,
+            entry_date=r.signal_date,
+            exit_date=exits[r.event_id],
+            exit_bar=int(r.exit_bar or 0),
+            return_pct=float(r.return_pct or 0.0),
+        )
+        for r in resolved
+        if r.event_id in exits
+    ]
+    sim = simulate(cands, max_positions=req.max_positions, one_per_ticker=req.one_per_ticker)
+    taken = sorted(sim.taken, key=lambda c: (c.entry_date, c.symbol, c.event_id))
+    first_entry = taken[0].entry_date if taken else None
+    last_exit = sim.equity[-1][0] if sim.equity else None
+    trades_out = taken[-MAX_TRADES_OUT:]
+    return {
+        "horizon": req.horizon,
+        "exit": req.exit,
+        "matched": len(rows),
+        "pending": len(rows) - len(cands),
+        "all_signals": _stats(cands),
+        "taken": _stats(taken),
+        "portfolio": {
+            "start_equity": START_EQUITY,
+            "final_equity": round(sim.final_equity, 4),
+            "total_return_pct": round((sim.final_equity / START_EQUITY - 1.0) * 100.0, 4),
+            "cagr_pct": _r(
+                cagr_pct(sim.final_equity, first_entry, last_exit)
+                if first_entry and last_exit
+                else None
+            ),
+            "max_drawdown_pct": round(sim.max_drawdown_pct, 4),
+            "first_entry": first_entry.isoformat() if first_entry else None,
+            "last_exit": last_exit.isoformat() if last_exit else None,
+            "skipped_capacity": sim.skipped_capacity,
+            "skipped_same_ticker": sim.skipped_same_ticker,
+        },
+        "rules": [
+            {
+                "rule_index": k,
+                "detector_id": req.rules[k].detector_id,
+                "detector_version": versions[k],
+                "matched": matched_per_rule[k],
+                "taken": _stats([c for c in taken if c.rule_index == k]),
+            }
+            for k in range(len(req.rules))
+        ],
+        "equity": [
+            {"date": d.isoformat(), "equity": round(eq, 4), "drawdown_pct": round(dd, 4)}
+            for d, eq, dd in sim.equity
+        ],
+        "monthly": [
+            {**m, "return_pct": round(float(m["return_pct"]), 4)}
+            for m in monthly_returns(sim.equity, [c.exit_date for c in taken], first_entry)
+        ],
+        "trades": [
+            {
+                "event_id": c.event_id,
+                "symbol": c.symbol,
+                "rule_index": c.rule_index,
+                "detector_id": c.detector_id,
+                "sub_type": c.sub_type,
+                "direction": c.direction,
+                "entry_date": c.entry_date.isoformat(),
+                "exit_date": c.exit_date.isoformat(),
+                "exit_bar": c.exit_bar,
+                "return_pct": round(c.return_pct, 4),
+            }
+            for c in trades_out
+        ],
+        "trades_truncated": len(taken) > MAX_TRADES_OUT,
+    }

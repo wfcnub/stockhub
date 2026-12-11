@@ -336,6 +336,26 @@ export interface paths {
         patch: operations["update_trade_api_v1_journal_trades__trade_id__patch"];
         trace?: never;
     };
+    "/api/v1/lab/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lab Audit
+         * @description Historical audit of stored signals matching any of the rules, as one portfolio.
+         */
+        post: operations["lab_audit_api_v1_lab_audit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/macro/series": {
         parameters: {
             query?: never;
@@ -2170,6 +2190,178 @@ export interface components {
             pe_ratio: number | null;
             /** Roe */
             roe: number | null;
+        };
+        /** LabAuditRequest */
+        LabAuditRequest: {
+            /** End */
+            end?: string | null;
+            /**
+             * Exit
+             * @default invalidation
+             * @enum {string}
+             */
+            exit: "invalidation" | "horizon";
+            /**
+             * Horizon
+             * @default 20
+             */
+            horizon: number;
+            /** Index Code */
+            index_code?: string | null;
+            /** Liquidity Tiers */
+            liquidity_tiers?: ("low" | "mid" | "high" | "unknown")[] | null;
+            /**
+             * Max Positions
+             * @default 10
+             */
+            max_positions: number;
+            /** Mcap Tiers */
+            mcap_tiers?: ("low" | "mid" | "high" | "unknown")[] | null;
+            /**
+             * One Per Ticker
+             * @default true
+             */
+            one_per_ticker: boolean;
+            /** Rules */
+            rules: components["schemas"]["LabRule"][];
+            /** Start */
+            start?: string | null;
+        };
+        /** LabAuditResponse */
+        LabAuditResponse: {
+            all_signals: components["schemas"]["LabTradeStats"];
+            /** Equity */
+            equity: components["schemas"]["LabEquityPoint"][];
+            /** Exit */
+            exit: string;
+            /** Horizon */
+            horizon: number;
+            /** Matched */
+            matched: number;
+            /** Monthly */
+            monthly: components["schemas"]["LabMonth"][];
+            /** Pending */
+            pending: number;
+            portfolio: components["schemas"]["LabPortfolio"];
+            /** Rules */
+            rules: components["schemas"]["LabRuleStats"][];
+            taken: components["schemas"]["LabTradeStats"];
+            /** Trades */
+            trades: components["schemas"]["LabTrade"][];
+            /** Trades Truncated */
+            trades_truncated: boolean;
+        };
+        /** LabEquityPoint */
+        LabEquityPoint: {
+            /** Date */
+            date: string;
+            /** Drawdown Pct */
+            drawdown_pct: number;
+            /** Equity */
+            equity: number;
+        };
+        /** LabMonth */
+        LabMonth: {
+            /** Month */
+            month: number;
+            /** Return Pct */
+            return_pct: number;
+            /** Trades */
+            trades: number;
+            /** Year */
+            year: number;
+        };
+        /** LabPortfolio */
+        LabPortfolio: {
+            /** Cagr Pct */
+            cagr_pct: number | null;
+            /** Final Equity */
+            final_equity: number;
+            /** First Entry */
+            first_entry: string | null;
+            /** Last Exit */
+            last_exit: string | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: number;
+            /** Skipped Capacity */
+            skipped_capacity: number;
+            /** Skipped Same Ticker */
+            skipped_same_ticker: number;
+            /** Start Equity */
+            start_equity: number;
+            /** Total Return Pct */
+            total_return_pct: number;
+        };
+        /** LabRule */
+        LabRule: {
+            /**
+             * Bucket
+             * @description Bucket key -> allowed values (any of); keys must be the detector's
+             */
+            bucket?: {
+                [key: string]: string[];
+            };
+            /** Detector Id */
+            detector_id: string;
+            /** Direction */
+            direction?: ("bullish" | "bearish") | null;
+            /** Sub Types */
+            sub_types?: string[] | null;
+            /**
+             * Version
+             * @description Detector version; default the registry default
+             */
+            version?: string | null;
+        };
+        /** LabRuleStats */
+        LabRuleStats: {
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Matched */
+            matched: number;
+            /** Rule Index */
+            rule_index: number;
+            taken: components["schemas"]["LabTradeStats"];
+        };
+        /** LabTrade */
+        LabTrade: {
+            /** Detector Id */
+            detector_id: string;
+            /** Direction */
+            direction: string;
+            /** Entry Date */
+            entry_date: string;
+            /** Event Id */
+            event_id: number;
+            /** Exit Bar */
+            exit_bar: number;
+            /** Exit Date */
+            exit_date: string;
+            /** Return Pct */
+            return_pct: number;
+            /** Rule Index */
+            rule_index: number;
+            /** Sub Type */
+            sub_type: string;
+            /** Symbol */
+            symbol: string;
+        };
+        /** LabTradeStats */
+        LabTradeStats: {
+            /** Avg Hold Bars */
+            avg_hold_bars: number | null;
+            /** Avg Return Pct */
+            avg_return_pct: number | null;
+            /** Median Return Pct */
+            median_return_pct: number | null;
+            /** N */
+            n: number;
+            /** Profit Factor */
+            profit_factor: number | null;
+            /** Win Rate */
+            win_rate: number | null;
         };
         /** LatestIndicatorRow */
         LatestIndicatorRow: {
@@ -4087,6 +4279,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JournalTradeRow"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lab_audit_api_v1_lab_audit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabAuditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabAuditResponse"];
                 };
             };
             /** @description Bad Request */

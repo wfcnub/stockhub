@@ -17,6 +17,7 @@ from app.routers import (
     indexes,
     indicators,
     journal,
+    lab,
     macro,
     prices,
     regime,
@@ -78,6 +79,7 @@ app.include_router(macro.router, prefix="/api/v1", tags=["macro"])
 app.include_router(fx.router, prefix="/api/v1", tags=["fx"])
 app.include_router(data_health.router, prefix="/api/v1", tags=["health"])
 app.include_router(regime.router, prefix="/api/v1", tags=["market"])
+app.include_router(lab.router, prefix="/api/v1", tags=["lab"])
 
 
 @app.get("/", response_model=RootResponse)
