@@ -245,6 +245,62 @@ describe('StrategyLabPage', () => {
     expect(screen.getByTestId('lab-excess')).toHaveTextContent('Excess vs long index');
   });
 
+  it('sends split and shows the dev and test halves side by side', async () => {
+    const base = response();
+    const half = (total: number, index: number, n: number) => ({
+      ...base,
+      matched: n * 2,
+      taken: { ...base.taken, n, win_rate: 0.5 },
+      portfolio: { ...base.portfolio, total_return_pct: total, excess_total_return_pct: total - index },
+      benchmark: base.benchmark ? { ...base.benchmark, total_return_pct: index } : null,
+    });
+    api.runLabAudit.mockResolvedValue(
+      response({
+        split: { dev_end: '2023-12-31', test_start: '2024-01-01', dev: half(18.4, 9.2, 41), test: half(1.2, 4.1, 19) },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.click(screen.getByRole('switch', { name: 'Dev/test split' }));
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    expect(api.runLabAudit).toHaveBeenCalledWith(expect.objectContaining({ split: true }));
+
+    const dev = await screen.findByTestId('lab-split-dev');
+    expect(within(dev).getByRole('heading', { name: 'dev (in-sample)' })).toBeInTheDocument();
+    expect(dev).toHaveTextContent('Signals to 31 Dec 2023');
+    expect(dev).toHaveTextContent('Total return+18.40%');
+    expect(dev).toHaveTextContent('JCI buy and hold+9.20%');
+    expect(dev).toHaveTextContent('Excess vs index+9.20%');
+    expect(dev).toHaveTextContent('Win rate (taken)50.0%');
+    expect(dev).toHaveTextContent('Trades taken41 of 82 matched');
+    const test = screen.getByTestId('lab-split-test');
+    expect(within(test).getByRole('heading', { name: 'test (held out)' })).toBeInTheDocument();
+    expect(test).toHaveTextContent('Total return+1.20%');
+    expect(test).toHaveTextContent('Excess vs index-2.90%');
+  });
+
+  it('explains a missing half and hides the split when it was not asked for', async () => {
+    const base = response();
+    api.runLabAudit.mockResolvedValueOnce(response({ split: null }));
+    api.runLabAudit.mockResolvedValueOnce(
+      response({ split: { dev_end: '2023-12-31', test_start: '2024-01-01', dev: null, test: base } }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    await screen.findByTestId('lab-results');
+    expect(api.runLabAudit).toHaveBeenLastCalledWith(expect.objectContaining({ split: false }));
+    expect(screen.queryByTestId('lab-split')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('switch', { name: 'Dev/test split' }));
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    const dev = await screen.findByTestId('lab-split-dev');
+    expect(dev).toHaveTextContent('No dev half: the start date is after 31 Dec 2023.');
+    expect(screen.getByTestId('lab-split-test')).toHaveTextContent('Total return+12.40%');
+  });
+
   it('sends the tie-break seed', async () => {
     const user = userEvent.setup();
     renderPage();

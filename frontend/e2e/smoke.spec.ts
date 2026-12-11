@@ -754,6 +754,23 @@ test.describe('strategy lab (#153)', () => {
     await expect(results.getByTestId('lab-no-edge-note')).toBeVisible();
     await expect(results.getByTestId('lab-capacity-note')).toBeVisible();
     await expect(results.getByRole('region', { name: 'Latest taken trades' })).toContainText('BBCA');
+    await expect(results.getByTestId('lab-split')).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
+  test('shows the dev and test halves side by side with the split on (#289)', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/lab');
+    await page.getByRole('switch', { name: 'Dev/test split' }).click();
+    await page.getByRole('button', { name: 'Run audit' }).click();
+    const split = page.getByTestId('lab-split');
+    await expect(split.getByTestId('lab-split-dev')).toContainText('dev (in-sample)');
+    await expect(split.getByTestId('lab-split-dev')).toContainText('+18.40%');
+    await expect(split.getByTestId('lab-split-test')).toContainText('test (held out)');
+    await expect(split.getByTestId('lab-split-test')).toContainText('+1.20%');
+    const dev = await split.getByTestId('lab-split-dev').boundingBox();
+    const test = await split.getByTestId('lab-split-test').boundingBox();
+    expect(dev && test && Math.abs(dev.y - test.y) < 2 && test.x > dev.x).toBe(true);
     expect(problems).toEqual([]);
   });
 });

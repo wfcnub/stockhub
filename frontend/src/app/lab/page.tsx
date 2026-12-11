@@ -241,6 +241,18 @@ export default function StrategyLabPage() {
                 <Label htmlFor="lab-one-per-ticker">One position per ticker</Label>
               </div>
               <div className="flex items-center gap-2">
+                <Switch
+                  id="lab-split"
+                  checked={draft.split}
+                  onCheckedChange={(checked) => update({ split: checked })}
+                  aria-describedby="lab-split-hint"
+                />
+                <Label htmlFor="lab-split">Dev/test split</Label>
+                <span id="lab-split-hint" className="text-xs text-muted-foreground">
+                  Also run signals to 2023 and from 2024 separately
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
                 <span id="lab-tiers-label" className="text-sm font-medium">
                   Liquidity
                 </span>

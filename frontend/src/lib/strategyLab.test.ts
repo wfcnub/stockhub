@@ -68,6 +68,7 @@ describe('toLabRequest', () => {
       liquidity_tiers: ['high'],
       start: '2024-01-01',
     });
+    expect(toLabRequest({ ...draft, split: true })).toMatchObject({ split: true });
   });
 });
 

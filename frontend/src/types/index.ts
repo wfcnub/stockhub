@@ -269,6 +269,8 @@ export type LabMonth = Schemas['LabMonth'];
 export type LabEquityPoint = Schemas['LabEquityPoint'];
 export type LabPortfolio = Schemas['LabPortfolio'];
 export type LabBenchmark = Schemas['LabBenchmark'];
+export type LabSplit = Schemas['LabSplit'];
+export type LabAuditCore = Schemas['LabAuditCore'];
 export type LabTier = NonNullable<LabAuditRequest['liquidity_tiers']>[number];
 
 // ============ Live detector leaderboard (#154) ============
