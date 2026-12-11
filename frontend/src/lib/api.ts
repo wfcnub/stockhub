@@ -3,6 +3,8 @@ import type {
   CorporateActionsResponse,
   MarketRegimeParams,
   MarketRegimeResponse,
+  LabAuditRequest,
+  LabAuditResponse,
   VersionCompareParams,
   VersionCompareResponse,
   ChartDataResponse,
@@ -492,6 +494,14 @@ export function getVersionCompare(
   options: RequestOptions = {},
 ): Promise<VersionCompareResponse> {
   return request(client.get<VersionCompareResponse>('/signals/compare', withSignal({ params }, options)));
+}
+
+/**
+ * `POST /lab/audit`: historical audit of a strategy built from stored, graded signals (#153). Read-only on
+ * the backend; POST only because the strategy is a JSON body. The same-origin proxy forwards it.
+ */
+export function runLabAudit(body: LabAuditRequest, options: RequestOptions = {}): Promise<LabAuditResponse> {
+  return request(client.post<LabAuditResponse>('/lab/audit', body, withSignal(undefined, options)));
 }
 
 export function getSimilarSignals(

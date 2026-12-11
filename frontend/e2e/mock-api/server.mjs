@@ -1076,6 +1076,117 @@ function fundamentalsCoverage(q) {
   };
 }
 
+/** POST /lab/audit (API_CONTRACT §20): a fixed, deterministic portfolio with the backend's 400/404 checks. */
+function labAudit(body) {
+  const rules = Array.isArray(body?.rules) ? body.rules : [];
+  if (rules.length < 1 || rules.length > 8) return [422, { detail: 'rules must have 1 to 8 items' }];
+  for (const rule of rules) {
+    if (!['divergence', 'triangle'].includes(rule.detector_id)) {
+      return [404, { detail: `Unknown detector: ${rule.detector_id}` }];
+    }
+  }
+  if (body.index_code && !['JCI', 'LQ45', 'IDX30'].includes(body.index_code)) {
+    return [404, { detail: `Unknown index: ${body.index_code}` }];
+  }
+  if (body.start && body.end && body.start > body.end) return [400, { detail: 'start is after end' }];
+  const horizon = body.horizon ?? 20;
+  const maxPositions = body.max_positions ?? 10;
+  const symbols = ['BBCA', 'BBRI', 'TLKM', 'ASII', 'BMRI', 'UNVR', 'ICBP', 'ADRO'];
+  const trades = [];
+  const equity = [];
+  const monthly = new Map();
+  let value = 100;
+  let peak = 100;
+  let maxDd = 0;
+  const start = Date.UTC(2024, 0, 2);
+  for (let i = 0; i < 60; i++) {
+    const ruleIndex = i % rules.length;
+    const rule = rules[ruleIndex];
+    const entry = new Date(start + i * 9 * 86400000);
+    const exitBar = 3 + (i % 5) * 4;
+    const exit = new Date(entry.getTime() + exitBar * 1.4 * 86400000);
+    const ret = Math.round((Math.sin(i * 1.7) * 6 + 0.6) * 100) / 100;
+    const iso = (d) => d.toISOString().slice(0, 10);
+    trades.push({
+      event_id: 9000 + i,
+      rule_index: ruleIndex,
+      detector_id: rule.detector_id,
+      symbol: symbols[i % symbols.length],
+      sub_type: rule.sub_types?.[0] ?? (rule.detector_id === 'divergence' ? 'regular' : 'ascending'),
+      direction: rule.direction ?? 'bullish',
+      entry_date: iso(entry),
+      exit_date: iso(exit),
+      exit_bar: exitBar,
+      return_pct: ret,
+    });
+    value *= 1 + ret / 100 / maxPositions;
+    peak = Math.max(peak, value);
+    const dd = (value / peak - 1) * 100;
+    maxDd = Math.min(maxDd, dd);
+    equity.push({ date: iso(exit), equity: Math.round(value * 100) / 100, drawdown_pct: Math.round(dd * 100) / 100 });
+    const key = `${exit.getUTCFullYear()}-${exit.getUTCMonth() + 1}`;
+    const m = monthly.get(key) ?? { year: exit.getUTCFullYear(), month: exit.getUTCMonth() + 1, factor: 1, trades: 0 };
+    m.factor *= 1 + ret / 100 / maxPositions;
+    m.trades += 1;
+    monthly.set(key, m);
+  }
+  const stats = (rows) => {
+    const n = rows.length;
+    const wins = rows.filter((t) => t.return_pct > 0);
+    const gain = wins.reduce((a, t) => a + t.return_pct, 0);
+    const loss = -rows.filter((t) => t.return_pct <= 0).reduce((a, t) => a + t.return_pct, 0);
+    const sorted = rows.map((t) => t.return_pct).sort((a, b) => a - b);
+    return {
+      n,
+      win_rate: n ? wins.length / n : null,
+      avg_return_pct: n ? Math.round((rows.reduce((a, t) => a + t.return_pct, 0) / n) * 100) / 100 : null,
+      median_return_pct: n ? sorted[Math.floor(n / 2)] : null,
+      profit_factor: loss > 0 ? Math.round((gain / loss) * 100) / 100 : null,
+      avg_hold_bars: n ? rows.reduce((a, t) => a + t.exit_bar, 0) / n : null,
+    };
+  };
+  const total = (value / 100 - 1) * 100;
+  return {
+    horizon,
+    exit: body.exit ?? 'invalidation',
+    matched: 140,
+    pending: 4,
+    // Resolved = matched - pending; most of them were skipped for full slots or a held ticker.
+    all_signals: { ...stats(trades), n: 136 },
+    taken: stats(trades),
+    portfolio: {
+      start_equity: 100,
+      final_equity: Math.round(value * 100) / 100,
+      total_return_pct: Math.round(total * 100) / 100,
+      cagr_pct: Math.round((Math.pow(value / 100, 1 / 1.5) - 1) * 10000) / 100,
+      max_drawdown_pct: Math.round(maxDd * 100) / 100,
+      first_entry: trades[0].entry_date,
+      last_exit: trades.at(-1).exit_date,
+      skipped_capacity: 52,
+      skipped_same_ticker: 24,
+    },
+    rules: rules.map((rule, i) => {
+      const own = trades.filter((t) => t.rule_index === i);
+      return {
+        rule_index: i,
+        detector_id: rule.detector_id,
+        detector_version: '1.0.0',
+        matched: Math.round(140 / rules.length),
+        taken: stats(own),
+      };
+    }),
+    equity,
+    monthly: [...monthly.values()].map((m) => ({
+      year: m.year,
+      month: m.month,
+      return_pct: Math.round((m.factor - 1) * 10000) / 100,
+      trades: m.trades,
+    })),
+    trades,
+    trades_truncated: false,
+  };
+}
+
 function writeJournal(method, p, body) {
   if (p === '/journal/trades' && method === 'POST') {
     const draft = { symbol: '', entry_date: null, entry_price: null, quantity: null };
@@ -1580,8 +1691,8 @@ function handle(url) {
       bucket: isDiv ? { sub_type: q.get('sub_type') || 'regular' } : { direction: q.get('direction') || 'bullish' },
       computed_at: '2026-12-09T10:00:00+00:00',
       stats: isDiv
-        ? buildAuditStats(horizon, 71, 53, 18, 4, 0.15, -0.05, -0.92, 0.82)
-        : buildAuditStats(horizon, 51, 35, 10, 2, 0.65, 0.25, -0.8, 1.3),
+        ? { ...buildAuditStats(horizon, 71, 53, 18, 4, 0.15, -0.05, -0.92, 0.82), edge_status: 'no_edge' }
+        : { ...buildAuditStats(horizon, 51, 35, 10, 2, 0.65, 0.25, -0.8, 1.3), edge_status: 'unproven' },
     };
   }
   let m = p.match(/^\/signals\/(\d+)\/similar$/);
@@ -1855,7 +1966,9 @@ http
         ? writeWatchlists(req.method, p, body)
         : p.startsWith('/journal')
           ? writeJournal(req.method, p, body)
-          : [405, { detail: 'Method not allowed' }];
+          : p === '/lab/audit' && req.method === 'POST'
+            ? labAudit(body)
+            : [405, { detail: 'Method not allowed' }];
       let status = 200;
       if (Array.isArray(out)) [status, out] = out;
       send(res, status, out);

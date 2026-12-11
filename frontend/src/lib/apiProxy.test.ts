@@ -104,6 +104,9 @@ describe('write allow-list (#190, #191)', () => {
     expect(isWriteAllowed('POST', ['v1', 'journal', 'trades'])).toBe(true);
     expect(isWriteAllowed('PATCH', ['v1', 'journal', 'trades', '3'])).toBe(true);
     expect(isWriteAllowed('DELETE', ['v1', 'journal', 'trades', '3'])).toBe(true);
+    expect(isWriteAllowed('POST', ['v1', 'lab', 'audit'])).toBe(true);
+    expect(isWriteAllowed('GET', ['v1', 'lab', 'audit'])).toBe(false);
+    expect(isWriteAllowed('POST', ['v1', 'lab', 'shadow'])).toBe(false);
 
     expect(isWriteAllowed('DELETE', ['v1', 'watchlists'])).toBe(false);
     expect(isWriteAllowed('POST', ['v1', 'sync', 'start'])).toBe(false);
@@ -118,6 +121,7 @@ describe('write allow-list (#190, #191)', () => {
     ['POST', ['v1', 'watchlists', '7', 'items'], '{"symbol":"BBCA"}', 201],
     ['POST', ['v1', 'journal', 'trades'], '{"symbol":"BBCA"}', 201],
     ['PATCH', ['v1', 'journal', 'trades', '3'], '{"note":"x"}', 200],
+    ['POST', ['v1', 'lab', 'audit'], '{"rules":[]}', 200],
   ] as const)('forwards %s %j with its JSON body', async (method, path, body, status) => {
     fetchMock.mockResolvedValue(
       upstreamResponse('{"id":7}', { status, headers: { 'content-type': 'application/json' } }),

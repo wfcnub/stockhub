@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import {
   Bookmark,
   ChartCandlestick,
+  FlaskConical,
   GitCompareArrows,
   Layers,
   LayoutDashboard,
@@ -34,7 +35,7 @@ import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { SettingsDialog } from './SettingsDialog';
 
 type SectionKey =
-  'dashboard' | 'tickers' | 'screener' | 'confluence' | 'versions' | 'watchlists' | 'journal' | 'analysis';
+  'dashboard' | 'tickers' | 'screener' | 'confluence' | 'versions' | 'watchlists' | 'journal' | 'lab' | 'analysis';
 
 interface ControlShellProps {
   activeSection: SectionKey;
@@ -53,6 +54,7 @@ const navItems: Array<{ key: SectionKey; label: string; href: string; icon: Reac
   { key: 'versions', label: 'Versions', href: '/detectors/compare', icon: <GitCompareArrows /> },
   { key: 'watchlists', label: 'Watchlists', href: '/watchlists', icon: <Bookmark /> },
   { key: 'journal', label: 'Journal', href: '/journal', icon: <NotebookPen /> },
+  { key: 'lab', label: 'Lab', href: '/lab', icon: <FlaskConical /> },
 ];
 
 /** The StockHub mark: three rising bars in a rounded square. */

@@ -175,6 +175,13 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - "Log trade" on a pinned signal in a ticker's signal history opens the form prefilled and linked to that signal
 - `NEXT_PUBLIC_JOURNAL_WRITES=disabled` (build time) hides the write actions and keeps the journal read-only
 
+### Strategy lab (`/lab`)
+
+- Combine up to 8 detector rules (detector, sub-types, direction) and replay their past signals as a capped portfolio (`POST /lab/audit`, read-only)
+- Universe (JCI by default), dates, horizon, exit (invalidation or horizon), max positions, one per ticker and liquidity tiers
+- Results: total return, CAGR, realised drawdown (understates intra-trade), realised equity curve, per-rule stats with each rule's edge status from the signal stats, monthly returns and the latest trades
+- Every result says "Historical, in-sample, not validated" and that entries are at the signal-day close; rules default to bullish only, and a note appears when over 20% of signals were skipped for full slots
+
 ## Technical Indicators
 
 Pre-calculated during sync:

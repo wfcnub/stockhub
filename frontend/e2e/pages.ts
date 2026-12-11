@@ -105,6 +105,15 @@ export const PAGES: AppPage[] = [
       await noSkeletons(page);
     },
   },
+  {
+    name: 'lab',
+    path: '/lab',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Strategy lab' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Rule 1' })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
 ];
 
 /** Opens a page in a theme (next-themes reads the stored choice) and waits for its data. */

@@ -4,7 +4,7 @@
  * In the container image the browser talks to this Next.js server (NEXT_PUBLIC_API_URL=/api/v1) and the
  * server forwards to the FastAPI backend at BACKEND_INTERNAL_URL. GET and HEAD are forwarded for every
  * /v1 path. Writes (POST, PATCH, DELETE) are forwarded only for the user-data routes in WRITE_ROUTES
- * (watchlists #190, trade journal #191); every other write gets a 405 `{ detail }` until the backend has
+ * (watchlists #190, trade journal #191) and the read-only strategy lab audit (#153); every other write gets a 405 `{ detail }` until the backend has
  * an admin token. Forwarded writes must come from the same origin, carry at most WRITE_BODY_LIMIT bytes
  * of JSON, and never carry cookies or Authorization upstream.
  *
@@ -31,6 +31,8 @@ const WRITE_ROUTES: ReadonlyArray<{ pattern: RegExp; methods: readonly WriteMeth
   { pattern: new RegExp(`^/v1/watchlists/${ID}/items/${SYMBOL}$`), methods: ['DELETE'] },
   { pattern: new RegExp('^/v1/journal/trades$'), methods: ['POST'] },
   { pattern: new RegExp(`^/v1/journal/trades/${ID}$`), methods: ['PATCH', 'DELETE'] },
+  // Read-only on the backend; POST only because the strategy lab (#153) sends its rules as a JSON body.
+  { pattern: new RegExp('^/v1/lab/audit$'), methods: ['POST'] },
 ];
 
 /** True when this method may be forwarded for this path (segments as Next decodes them). */

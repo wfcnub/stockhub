@@ -710,3 +710,26 @@ test.describe('watchlists', () => {
     await expect(page.getByRole('list', { name: 'Watchlists' }).getByText(name)).toHaveCount(0);
   });
 });
+
+test.describe('strategy lab (#153)', () => {
+  test('runs an audit and shows the required caveats, realised drawdown and edge status', async ({
+    page,
+    problems,
+  }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/lab');
+    const rule = page.getByRole('group', { name: 'Rule 1' });
+    await expect(rule.getByRole('combobox', { name: 'Direction' })).toHaveText('Bullish only');
+    await expect(page.getByRole('combobox', { name: 'Universe' })).toHaveText('JCI');
+
+    await page.getByRole('button', { name: 'Run audit' }).click();
+    const results = page.getByTestId('lab-results');
+    await expect(results.getByTestId('lab-disclaimer')).toContainText('Historical, in-sample, not validated.');
+    await expect(results.getByTestId('lab-drawdown')).toContainText('Realised drawdown (understates intra-trade)');
+    await expect(results.getByTestId('lab-rule-row')).toHaveAttribute('data-edge', 'no_edge');
+    await expect(results.getByTestId('lab-no-edge-note')).toBeVisible();
+    await expect(results.getByTestId('lab-capacity-note')).toBeVisible();
+    await expect(results.getByRole('region', { name: 'Latest taken trades' })).toContainText('BBCA');
+    expect(problems).toEqual([]);
+  });
+});
