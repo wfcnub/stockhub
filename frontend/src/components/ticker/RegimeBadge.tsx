@@ -58,15 +58,15 @@ export function RegimeBadge({ indexCode }: RegimeBadgeProps) {
           <button
             type="button"
             className="inline-flex items-center gap-2 rounded-full text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`${summary.indexCode} · ${label} ${since}. Market regime.${summary.validated ? '' : ' Display only, not validated.'}`}
             data-testid="regime-badge"
             data-regime={summary.state}
           >
             <Badge variant="outline" className={cn('gap-1 text-[11px] font-semibold', STATE_CLASSES[summary.state])}>
               <Activity className="size-3 shrink-0" aria-hidden="true" />
               {summary.indexCode} · {label}
-            </Badge>
-            <span className="hidden text-muted-foreground sm:inline">{since}</span>
+            </Badge>{' '}
+            <span className="sr-only sm:not-sr-only sm:text-muted-foreground">{since}</span>
+            <span className="sr-only"> market regime.{summary.validated ? '' : ' Display only, not validated.'}</span>
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-xs space-y-1.5 text-xs leading-relaxed">
