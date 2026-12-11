@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.19.2)
+# StockHub API Contract (v1.21.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -61,6 +61,8 @@
 | `/sync/status/{symbol}` | GET | Get per-ticker sync status |
 | `/health/data` | GET | Data-health checks: stale bars, missing sessions, zero/null OHLC, history rewrites, missed syncs |
 | `/market/regime` | GET | Daily market regime of an index (crisis, bear, bull_volatile, bull, neutral) |
+| `/lab/audit` | POST | Strategy lab: audit stored signals of several detector rules as one portfolio (#153) |
+| `/lab/shadow` | GET | Live detector leaderboard: rolling live expectancy and shadow paper portfolios (#154) |
 
 Non-prefixed utility endpoints:
 - `GET /health`
@@ -1697,6 +1699,89 @@ Query: `index_code` (default `JCI`, case-insensitive; `404` if unknown or withou
 - `validated` is `false` until the quant sign-off of the version (#144); until then the regime is a display badge only and not a signal bucket key.
 - CLI: `python -m app.regime compute [--index JCI] [--version 1.0.0]` and `python -m app.regime validate [--index JCI] [--since 2015-01-01]`. The report (JSON) splits tagged days into `with_breadth` and `without_breadth` (state distribution and flips per year each; before breadth exists `bull` means trend and slope only, so the gates 5-60% per state and under 12 flips a year apply to `with_breadth` only), prints `series_max_gap_days`, and under `outcomes` lists per detector strategy and regime the 20-bar baseline excess in two halves (up to 2023-12-31, and from 2024-01-01) with episode-bootstrap intervals (whole confirmed-regime episodes are resampled, because signals on one date share the state), the episode count per cell, and the pre-registered verdict (interval excludes 0 with the same sign in both halves, at least 30 signals and 3 episodes per half, Bonferroni-corrected over the cells; otherwise `badge_only`). Exit 1 when a distribution or flip gate fails.
 
+## 20. Strategy lab
+
+### POST /lab/audit
+
+Historical audit of a strategy made of stored, graded signals (#153). Read-only: `POST` only because the strategy is a JSON body; nothing is stored. Signals that match **any** rule form one candidate list (an event matched by two rules counts once, for the first rule).
+
+```json
+{
+  "rules": [
+    {"detector_id": "pocket_pivot", "bucket": {"volume_tier": ["high"]}},
+    {"detector_id": "mean_reversion", "version": null, "sub_types": ["oversold"], "direction": "bullish",
+     "bucket": {"trend": ["with_trend"]}}
+  ],
+  "index_code": "JCI",
+  "liquidity_tiers": ["mid", "high"],
+  "mcap_tiers": null,
+  "start": "2021-01-01",
+  "end": null,
+  "horizon": 20,
+  "exit": "invalidation",
+  "max_positions": 10,
+  "one_per_ticker": true
+}
+```
+
+- `rules`: 1-8. `version` defaults to the registry default; `bucket` maps a detector bucket key to the allowed values (any of). `400` for a bucket key the detector does not have or a horizon it does not grade; `404` for an unknown detector or index. `start`/`end` filter the signal date (inclusive, `400` if `start > end`). `400` when more than 50,000 signals match.
+- `exit`: `invalidation` uses `exit_return_pct` (closes at the invalidation bar when hit, else bar H); `horizon` uses `net_return_pct` at bar H. Both are net of the grading fee. Pending signals (and ones without a stored exit bar date) are counted in `pending` and left out.
+- Portfolio: entry at the signal-bar close, exit on the stored trading date `exit_bar` bars later. Capital (start 100) is split into `max_positions` equal slots: each trade takes `equity / max_positions` (open trades at cost) and pays back `slot * (1 + return / 100)`, never below 0. Trades are taken in date order (ties by symbol, then event id); exits on a date free their slot before that date's entries. A trade is skipped when every slot is busy (`skipped_capacity`) or when `one_per_ticker` and that ticker is already held (`skipped_same_ticker`).
+- Equity is **realised**: it moves only on exit dates, so `max_drawdown_pct` is a floor of the mark-to-market drawdown. Bearish signals are simulated as shorts (most IDX names cannot be shorted by retail accounts; filter them out with `direction`).
+- `all_signals` is the per-trade summary of every resolved matched signal; `taken` of the trades the portfolio took. `cagr_pct` is `null` for spans under 90 days.
+
+```json
+{
+  "horizon": 20, "exit": "invalidation", "matched": 412, "pending": 9,
+  "all_signals": {"n": 403, "win_rate": 0.52, "avg_return_pct": 0.61, "median_return_pct": 0.3,
+                  "profit_factor": 1.21, "avg_hold_bars": 15.2},
+  "taken": {"n": 288, "...": "..."},
+  "portfolio": {"start_equity": 100.0, "final_equity": 131.2, "total_return_pct": 31.2, "cagr_pct": 5.6,
+                "max_drawdown_pct": -11.4, "first_entry": "2021-01-12", "last_exit": "2026-11-30",
+                "skipped_capacity": 101, "skipped_same_ticker": 14},
+  "rules": [{"rule_index": 0, "detector_id": "pocket_pivot", "detector_version": "1.0.0", "matched": 250,
+             "taken": {"n": 170, "...": "..."}}],
+  "equity": [{"date": "2021-02-09", "equity": 100.4, "drawdown_pct": 0.0}],
+  "monthly": [{"year": 2021, "month": 1, "return_pct": 0.0, "trades": 0}],
+  "trades": [{"event_id": 1, "symbol": "BBCA", "rule_index": 0, "detector_id": "pocket_pivot",
+              "sub_type": "pocket_pivot", "direction": "bullish", "entry_date": "2021-01-12",
+              "exit_date": "2021-02-09", "exit_bar": 20, "return_pct": 0.4}],
+  "trades_truncated": false
+}
+```
+
+- `monthly` lists every month from the first entry to the last exit (`return_pct` from month-end realised equity; `trades` = exits in the month). `trades` holds the last 2,000 taken trades (`trades_truncated` when more).
+- Example numbers above are illustrative only.
+
+### GET /lab/shadow
+
+Live detector leaderboard with a shadow paper portfolio per detector (#154). Read-only, computed on request from stored signals, outcomes and prices.
+
+Query: `horizon` (default each detector's default horizon; a detector that does not grade it shows no live signals), `index_code` (`404` if unknown), `window_days` (default 90, 7-730), `min_trades` (default 10), `max_positions` (default 10, slots of the paper portfolio as in `POST /lab/audit`), `as_of` (ISO date `YYYY-MM-DD`, end of the rolling window, default today; `400` if it is not a real date).
+
+- **Live** signal: stored within 5 calendar days (`live_lag_days`) of its signal date, i.e. found by the daily scan; signals a later backfill stored are left out. Default detector versions only.
+- Each live signal is re-priced from when it was **seen**: entry at the close of the first stored bar after the local date (ticker timezone) of `created_at`, exit at the graded exit (invalidation close or bar H), less the grading fee. A signal resolved before that entry bar gives no trade. `avg_lag_bars` is the mean number of bars from the signal bar to that entry.
+- `window_expectancy_pct`: mean re-priced return of live trades whose exit date is in `(as_of - window_days, as_of]`; `window_graded_expectancy_pct` is the same trades at the graded (signal-close) entry, for comparison.
+- `status`: `negative` when `window_expectancy_pct < 0` with at least `min_trades` trades (the detector loses money live), `positive` when it is 0 or more, `low_sample` under `min_trades`, `no_live_data` without trades in the window.
+- `paper`: all live trades since the first one (not windowed), realised equity as in `POST /lab/audit`.
+- Rows are sorted by `window_expectancy_pct`, highest first, then detectors without one.
+
+```json
+{
+  "as_of": "2026-12-11", "window_days": 90, "min_trades": 10, "live_lag_days": 5, "index_code": null,
+  "detectors": [
+    {"detector_id": "pocket_pivot", "detector_version": "1.0.0", "live_signals": 42, "pending": 9,
+     "window_trades": 31, "window_expectancy_pct": 0.84, "window_graded_expectancy_pct": 1.02,
+     "window_win_rate": 0.55, "avg_lag_bars": 1.0, "status": "positive",
+     "paper": {"trades": 28, "final_equity": 102.3, "total_return_pct": 2.3, "max_drawdown_pct": -1.9,
+               "first_entry": "2026-12-12",
+               "equity": [{"date": "2026-12-20", "equity": 100.1, "drawdown_pct": 0.0}]}}
+  ]
+}
+```
+
+Example numbers are illustrative only.
+
 ---
 
 ## Implementation Notes for Backend
@@ -1750,6 +1835,8 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.21.0 | 2026-12-11 | New `GET /lab/shadow` (#154): live detector leaderboard. Rolling live expectancy per detector from signals the daily scan stored (re-priced from the first bar after they were seen), `negative` flag below 0, and a shadow paper portfolio per detector. Read-only. |
+| 1.20.0 | 2026-12-11 | New `POST /lab/audit` (#153): strategy lab. Combines detector rules (bucket, sub-type, direction filters) plus index, tier and date filters over stored graded signals and returns per-trade stats, a slot-based realised equity curve with drawdown, a monthly return table and the taken trades. Read-only. |
 | 1.19.2 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
 | 1.19.1 | 2026-12-11 | Corporate actions `history` and `python -m app.actions check` (#249): zero-volume bars are skipped when comparing closes around a split ex-date. A flat placeholder bar on the ex-date (TMAS 2023-05-23) no longer reads as `unadjusted`. Same fields. |
 | 1.19.0 | 2026-12-11 | `GET /market/regime` (#255): without `start` the history is now the last 365 calendar days (up to `end` or the latest stored day) instead of the full history since 2015 (about 411 KB); pass `start` for more. `SP500`/`NDX` before onboarding answer `404` with "not onboarded yet" instead of "unknown index". Same fields. |

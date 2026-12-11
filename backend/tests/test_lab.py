@@ -1,0 +1,247 @@
+"""Strategy lab (#153): pure simulation and the audit endpoint."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.detectors import get_detector
+from app.lab.engine import Candidate, cagr_pct, monthly_returns, simulate, trade_stats
+from app.main import app
+from app.models import DailyPrice, Index, Ticker
+from app.models.signal import SignalEvent, SignalOutcome
+
+D0 = date(2025, 1, 6)
+
+
+def cand(
+    eid: int, sym: str, entry: int, exit_: int, ret: float, rule: int = 0, base: date = D0
+) -> Candidate:
+    return Candidate(
+        event_id=eid,
+        symbol=sym,
+        rule_index=rule,
+        detector_id="d",
+        sub_type="s",
+        direction="bullish",
+        entry_date=base + timedelta(days=entry),
+        exit_date=base + timedelta(days=exit_),
+        exit_bar=exit_ - entry,
+        return_pct=ret,
+    )
+
+
+# ----------------------------------------------------------------------------- engine
+
+
+def test_slots_compound_and_drawdown() -> None:
+    # Two slots: A +10% on half the book, then B -20% on half of 105.
+    res = simulate([cand(1, "A", 0, 5, 10.0), cand(2, "B", 6, 9, -20.0)], max_positions=2)
+    assert [c.event_id for c in res.taken] == [1, 2]
+    assert res.equity[0][1] == pytest.approx(105.0)
+    assert res.final_equity == pytest.approx(105.0 - 52.5 * 0.2)
+    assert res.max_drawdown_pct == pytest.approx((94.5 / 105.0 - 1) * 100)
+
+
+def test_capacity_and_same_ticker_skips() -> None:
+    cands = [
+        cand(1, "A", 0, 10, 1.0),
+        cand(2, "A", 1, 5, 1.0),  # A still held
+        cand(3, "B", 2, 6, 1.0),
+        cand(4, "C", 3, 7, 1.0),  # both slots busy
+        cand(5, "C", 10, 12, 1.0),  # A exits on day 10 first, so a slot is free
+    ]
+    res = simulate(cands, max_positions=2)
+    assert [c.event_id for c in res.taken] == [1, 3, 5]
+    assert (res.skipped_same_ticker, res.skipped_capacity) == (1, 1)
+    res2 = simulate(cands, max_positions=5, one_per_ticker=False)
+    assert len(res2.taken) == 5
+
+
+def test_loss_is_capped_at_the_slot() -> None:
+    res = simulate([cand(1, "A", 0, 3, -150.0)], max_positions=1)  # a short that tripled
+    assert res.final_equity == 0.0
+
+
+def test_stats_monthly_and_cagr() -> None:
+    s = trade_stats([2.0, -1.0, 3.0], [5, 5, 10])
+    assert s["n"] == 3 and s["win_rate"] == pytest.approx(2 / 3)
+    assert s["profit_factor"] == pytest.approx(5.0)
+    assert trade_stats([], [])["win_rate"] is None
+    eq = [(date(2025, 1, 20), 110.0, 0.0), (date(2025, 3, 5), 99.0, -10.0)]
+    months = monthly_returns(eq, [date(2025, 1, 20), date(2025, 3, 5)], date(2025, 1, 6))
+    assert [(m["month"], round(float(m["return_pct"]), 6), m["trades"]) for m in months] == [
+        (1, 10.0, 1),
+        (2, 0.0, 0),
+        (3, -10.0, 1),
+    ]
+    assert cagr_pct(110.0, date(2025, 1, 1), date(2025, 2, 1)) is None
+    assert cagr_pct(121.0, date(2024, 1, 1), date(2026, 1, 1)) == pytest.approx(10.0, abs=0.01)
+
+
+# ----------------------------------------------------------------------------- API
+
+
+@pytest.fixture()
+def db_session(migrated_url: str) -> Iterator[Session]:
+    engine = create_engine(migrated_url)
+    try:
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def client(db_session: Session) -> Iterator[TestClient]:
+    def _override():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _weekdays(n: int) -> list[date]:
+    out, d = [], date(2025, 1, 6)
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+@pytest.fixture()
+def stored(db_session: Session) -> list[date]:
+    db = db_session
+    idx = Index(code="JCI", name="Jakarta")
+    db.add(idx)
+    db.flush()
+    days = _weekdays(80)
+    pp = get_detector("pocket_pivot")
+    mr = get_detector("mean_reversion")
+    tickers = {}
+    for sym in ("AAAA", "BBBB"):
+        t = Ticker(symbol=sym, index_id=idx.id)
+        db.add(t)
+        db.flush()
+        tickers[sym] = t
+        for d in days:
+            db.add(DailyPrice(ticker_id=t.id, date=d, open=1, high=1, low=1, close=1, volume=1))
+
+    def ev(sym, det, day, bucket, status, ret, exit_bar, sub="s", tier="high"):
+        e = SignalEvent(
+            ticker_id=tickers[sym].id,
+            detector_id=det.id,
+            detector_version=det.version,
+            params_hash="p",
+            dedup_key=f"{sym}-{det.id}-{day}",
+            signal_date=days[day],
+            direction="bullish",
+            sub_type=sub,
+            entry_price=1.0,
+            bucket=bucket,
+            liquidity_tier=tier,
+        )
+        db.add(e)
+        db.flush()
+        db.add(
+            SignalOutcome(
+                event_id=e.id,
+                horizon_bars=20,
+                status=status,
+                exit_return_pct=ret,
+                net_return_pct=None if ret is None else ret + 1.0,
+                exit_bar=exit_bar,
+                fee_bps=0.0,
+            )
+        )
+
+    ev("AAAA", pp, 0, {"volume_tier": "high", "extension_tier": "tight"}, "hit", 4.0, 20)
+    ev("BBBB", pp, 5, {"volume_tier": "normal", "extension_tier": "tight"}, "miss", -2.0, 20)
+    ev("AAAA", mr, 30, {"direction": "bullish", "trend": "with_trend"}, "invalidated", -3.0, 4)
+    ev("BBBB", mr, 70, {"direction": "bullish", "trend": "with_trend"}, "pending", None, None)
+    ev("BBBB", pp, 40, {"volume_tier": "high"}, "hit", 1.0, 20, tier="low")
+    db.commit()
+    return days
+
+
+def test_audit_combines_rules(client: TestClient, stored: list[date]) -> None:
+    body = {
+        "rules": [{"detector_id": "pocket_pivot"}, {"detector_id": "mean_reversion"}],
+        "index_code": "jci",
+        "max_positions": 2,
+    }
+    r = client.post("/api/v1/lab/audit", json=body)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert (j["matched"], j["pending"]) == (5, 1)
+    assert j["taken"]["n"] == 4
+    assert [t["exit_date"] for t in j["trades"]] == [
+        stored[20].isoformat(),
+        stored[25].isoformat(),
+        stored[34].isoformat(),
+        stored[60].isoformat(),
+    ]
+    assert [(x["detector_id"], x["matched"], x["taken"]["n"]) for x in j["rules"]] == [
+        ("pocket_pivot", 3, 3),
+        ("mean_reversion", 2, 1),
+    ]
+    assert j["equity"][0]["date"] == stored[20].isoformat()
+    assert j["portfolio"]["first_entry"] == stored[0].isoformat()
+    assert sum(m["trades"] for m in j["monthly"]) == 4
+    assert j["portfolio"]["max_drawdown_pct"] < 0
+
+
+def test_audit_filters(client: TestClient, stored: list[date]) -> None:
+    def run(**kw):
+        r = client.post(
+            "/api/v1/lab/audit", json={"rules": [{"detector_id": "pocket_pivot"}], **kw}
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    rule = {"detector_id": "pocket_pivot", "bucket": {"volume_tier": ["high"]}}
+    j = client.post("/api/v1/lab/audit", json={"rules": [rule]}).json()
+    assert j["matched"] == 2
+    assert run(liquidity_tiers=["low"])["matched"] == 1
+    assert run(start=stored[3].isoformat(), end=stored[10].isoformat())["matched"] == 1
+    assert run(exit="horizon")["all_signals"]["avg_return_pct"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(
+    ("body", "code", "needle"),
+    [
+        ({"rules": [{"detector_id": "nope"}]}, 404, "Unknown detector"),
+        ({"rules": [{"detector_id": "pocket_pivot"}], "index_code": "XX"}, 404, "not found"),
+        ({"rules": [{"detector_id": "pocket_pivot", "bucket": {"zzz": ["a"]}}]}, 400, "zzz"),
+        ({"rules": [{"detector_id": "pocket_pivot"}], "horizon": 7}, 400, "horizon 7"),
+        (
+            {
+                "rules": [{"detector_id": "pocket_pivot"}],
+                "start": "2025-02-01",
+                "end": "2025-01-01",
+            },
+            400,
+            "start",
+        ),
+    ],
+)
+def test_audit_errors(client: TestClient, stored: list[date], body, code, needle) -> None:
+    r = client.post("/api/v1/lab/audit", json=body)
+    assert r.status_code == code
+    assert needle in r.json()["detail"]
+
+
+def test_audit_empty(client: TestClient, stored: list[date]) -> None:
+    j = client.post("/api/v1/lab/audit", json={"rules": [{"detector_id": "triangle"}]}).json()
+    assert j["matched"] == 0 and j["equity"] == [] and j["monthly"] == []
+    assert j["portfolio"]["total_return_pct"] == 0.0 and j["portfolio"]["cagr_pct"] is None

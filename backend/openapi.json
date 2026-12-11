@@ -3345,6 +3345,562 @@
         "title": "KeyMetrics",
         "type": "object"
       },
+      "LabAuditRequest": {
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "exit": {
+            "default": "invalidation",
+            "enum": [
+              "invalidation",
+              "horizon"
+            ],
+            "title": "Exit",
+            "type": "string"
+          },
+          "horizon": {
+            "default": 20,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "index_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Code"
+          },
+          "liquidity_tiers": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "low",
+                    "mid",
+                    "high",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Tiers"
+          },
+          "max_positions": {
+            "default": 10,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Max Positions",
+            "type": "integer"
+          },
+          "mcap_tiers": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "low",
+                    "mid",
+                    "high",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcap Tiers"
+          },
+          "one_per_ticker": {
+            "default": true,
+            "title": "One Per Ticker",
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/LabRule"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Rules",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "LabAuditRequest",
+        "type": "object"
+      },
+      "LabAuditResponse": {
+        "properties": {
+          "all_signals": {
+            "$ref": "#/components/schemas/LabTradeStats"
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/LabEquityPoint"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "exit": {
+            "title": "Exit",
+            "type": "string"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/LabMonth"
+            },
+            "title": "Monthly",
+            "type": "array"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/LabPortfolio"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/LabRuleStats"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "taken": {
+            "$ref": "#/components/schemas/LabTradeStats"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/LabTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          },
+          "trades_truncated": {
+            "title": "Trades Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "horizon",
+          "exit",
+          "matched",
+          "pending",
+          "all_signals",
+          "taken",
+          "portfolio",
+          "rules",
+          "equity",
+          "monthly",
+          "trades",
+          "trades_truncated"
+        ],
+        "title": "LabAuditResponse",
+        "type": "object"
+      },
+      "LabEquityPoint": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "drawdown_pct": {
+            "title": "Drawdown Pct",
+            "type": "number"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "equity",
+          "drawdown_pct"
+        ],
+        "title": "LabEquityPoint",
+        "type": "object"
+      },
+      "LabMonth": {
+        "properties": {
+          "month": {
+            "title": "Month",
+            "type": "integer"
+          },
+          "return_pct": {
+            "title": "Return Pct",
+            "type": "number"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "return_pct",
+          "trades"
+        ],
+        "title": "LabMonth",
+        "type": "object"
+      },
+      "LabPortfolio": {
+        "properties": {
+          "cagr_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cagr Pct"
+          },
+          "final_equity": {
+            "title": "Final Equity",
+            "type": "number"
+          },
+          "first_entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Entry"
+          },
+          "last_exit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Exit"
+          },
+          "max_drawdown_pct": {
+            "title": "Max Drawdown Pct",
+            "type": "number"
+          },
+          "skipped_capacity": {
+            "title": "Skipped Capacity",
+            "type": "integer"
+          },
+          "skipped_same_ticker": {
+            "title": "Skipped Same Ticker",
+            "type": "integer"
+          },
+          "start_equity": {
+            "title": "Start Equity",
+            "type": "number"
+          },
+          "total_return_pct": {
+            "title": "Total Return Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_equity",
+          "final_equity",
+          "total_return_pct",
+          "cagr_pct",
+          "max_drawdown_pct",
+          "first_entry",
+          "last_exit",
+          "skipped_capacity",
+          "skipped_same_ticker"
+        ],
+        "title": "LabPortfolio",
+        "type": "object"
+      },
+      "LabRule": {
+        "properties": {
+          "bucket": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Bucket key -> allowed values (any of); keys must be the detector's",
+            "title": "Bucket",
+            "type": "object"
+          },
+          "detector_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bullish",
+                  "bearish"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "sub_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Types"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Detector version; default the registry default",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "detector_id"
+        ],
+        "title": "LabRule",
+        "type": "object"
+      },
+      "LabRuleStats": {
+        "properties": {
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "rule_index": {
+            "title": "Rule Index",
+            "type": "integer"
+          },
+          "taken": {
+            "$ref": "#/components/schemas/LabTradeStats"
+          }
+        },
+        "required": [
+          "rule_index",
+          "detector_id",
+          "detector_version",
+          "matched",
+          "taken"
+        ],
+        "title": "LabRuleStats",
+        "type": "object"
+      },
+      "LabTrade": {
+        "properties": {
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "entry_date": {
+            "title": "Entry Date",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "exit_bar": {
+            "title": "Exit Bar",
+            "type": "integer"
+          },
+          "exit_date": {
+            "title": "Exit Date",
+            "type": "string"
+          },
+          "return_pct": {
+            "title": "Return Pct",
+            "type": "number"
+          },
+          "rule_index": {
+            "title": "Rule Index",
+            "type": "integer"
+          },
+          "sub_type": {
+            "title": "Sub Type",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "symbol",
+          "rule_index",
+          "detector_id",
+          "sub_type",
+          "direction",
+          "entry_date",
+          "exit_date",
+          "exit_bar",
+          "return_pct"
+        ],
+        "title": "LabTrade",
+        "type": "object"
+      },
+      "LabTradeStats": {
+        "properties": {
+          "avg_hold_bars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Hold Bars"
+          },
+          "avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Return Pct"
+          },
+          "median_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Return Pct"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          }
+        },
+        "required": [
+          "n",
+          "win_rate",
+          "avg_return_pct",
+          "median_return_pct",
+          "profit_factor",
+          "avg_hold_bars"
+        ],
+        "title": "LabTradeStats",
+        "type": "object"
+      },
       "LatestIndicatorRow": {
         "properties": {
           "extra_data": {
@@ -4205,6 +4761,221 @@
           "latest_volume"
         ],
         "title": "ScreenerRow",
+        "type": "object"
+      },
+      "ShadowDetectorRow": {
+        "properties": {
+          "avg_lag_bars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Lag Bars"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "live_signals": {
+            "title": "Live Signals",
+            "type": "integer"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/ShadowPaper"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "positive",
+              "negative",
+              "low_sample",
+              "no_live_data"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "window_expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Expectancy Pct"
+          },
+          "window_graded_expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Graded Expectancy Pct"
+          },
+          "window_trades": {
+            "title": "Window Trades",
+            "type": "integer"
+          },
+          "window_win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Win Rate"
+          }
+        },
+        "required": [
+          "detector_id",
+          "detector_version",
+          "live_signals",
+          "pending",
+          "window_trades",
+          "window_expectancy_pct",
+          "window_graded_expectancy_pct",
+          "window_win_rate",
+          "avg_lag_bars",
+          "status",
+          "paper"
+        ],
+        "title": "ShadowDetectorRow",
+        "type": "object"
+      },
+      "ShadowEquityPoint": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "drawdown_pct": {
+            "title": "Drawdown Pct",
+            "type": "number"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "equity",
+          "drawdown_pct"
+        ],
+        "title": "ShadowEquityPoint",
+        "type": "object"
+      },
+      "ShadowLeaderboardResponse": {
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowDetectorRow"
+            },
+            "title": "Detectors",
+            "type": "array"
+          },
+          "index_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Code"
+          },
+          "live_lag_days": {
+            "title": "Live Lag Days",
+            "type": "integer"
+          },
+          "min_trades": {
+            "title": "Min Trades",
+            "type": "integer"
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "window_days",
+          "min_trades",
+          "live_lag_days",
+          "index_code",
+          "detectors"
+        ],
+        "title": "ShadowLeaderboardResponse",
+        "type": "object"
+      },
+      "ShadowPaper": {
+        "properties": {
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowEquityPoint"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "final_equity": {
+            "title": "Final Equity",
+            "type": "number"
+          },
+          "first_entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Entry"
+          },
+          "max_drawdown_pct": {
+            "title": "Max Drawdown Pct",
+            "type": "number"
+          },
+          "total_return_pct": {
+            "title": "Total Return Pct",
+            "type": "number"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trades",
+          "final_equity",
+          "total_return_pct",
+          "max_drawdown_pct",
+          "first_entry",
+          "equity"
+        ],
+        "title": "ShadowPaper",
         "type": "object"
       },
       "SignalAlert": {
@@ -8129,6 +8900,215 @@
         "tags": [
           "journal",
           "journal"
+        ]
+      }
+    },
+    "/api/v1/lab/audit": {
+      "post": {
+        "description": "Historical audit of stored signals matching any of the rules, as one portfolio.",
+        "operationId": "lab_audit_api_v1_lab_audit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabAuditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabAuditResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lab Audit",
+        "tags": [
+          "lab",
+          "lab"
+        ]
+      }
+    },
+    "/api/v1/lab/shadow": {
+      "get": {
+        "description": "Live detector leaderboard with shadow paper portfolios (#154). Read-only.",
+        "operationId": "lab_shadow_api_v1_lab_shadow_get",
+        "parameters": [
+          {
+            "description": "Grading horizon; default each detector's default",
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 365,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Grading horizon; default each detector's default",
+              "title": "Horizon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Index Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 730,
+              "minimum": 7,
+              "title": "Window Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_trades",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Min Trades",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_positions",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Max Positions",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "End of the rolling window, ISO date (YYYY-MM-DD); default today",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the rolling window, ISO date (YYYY-MM-DD); default today",
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowLeaderboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lab Shadow",
+        "tags": [
+          "lab",
+          "lab"
         ]
       }
     },
