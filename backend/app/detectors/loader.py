@@ -7,15 +7,34 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import and_, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.orm import Session
 
 from app.detectors.base import MarketBar
 from app.evaluation.loader import _normalize_requested_symbols
+from app.macro.series import INDEX_LEVEL_SERIES
 from app.models import DailyPrice, Index, TechnicalIndicator, Ticker, in_index
+from app.models.macro import MacroObservation, MacroSeries
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
 
 DEFAULT_REQUIRED_INPUTS: frozenset[str] = frozenset({"ohlcv", "rsi_14"})
+
+
+def _index_levels(
+    db: Session, index_code: str | None, cache: dict[str, dict[Any, float]]
+) -> dict[Any, float]:
+    """Daily close of the ticker's home index by date (macro series, #150); empty if none."""
+    series = INDEX_LEVEL_SERIES.get(index_code or "")
+    if series is None:
+        return {}
+    if series not in cache:
+        rows = db.execute(
+            select(MacroObservation.date, MacroObservation.value)
+            .join(MacroSeries, MacroSeries.id == MacroObservation.series_id)
+            .where(MacroSeries.code == series)
+        ).all()
+        cache[series] = {d: float(v) for d, v in rows if v is not None and v > 0}
+    return cache[series]
 
 
 @dataclass(frozen=True)
@@ -49,6 +68,8 @@ def stream_ticker_bars(
     """
     inputs = required_inputs if required_inputs is not None else DEFAULT_REQUIRED_INPUTS
     need_rsi = "rsi_14" in inputs
+    need_index = "index_close" in inputs
+    index_cache: dict[str, dict[Any, float]] = {}
 
     if read_only:
         bind = db.get_bind()
@@ -116,6 +137,7 @@ def stream_ticker_bars(
         else:
             rows = base_q.order_by(DailyPrice.date.asc()).all()
 
+        levels = _index_levels(db, idx_code, index_cache) if need_index else {}
         bars: list[MarketBar] = []
         for row in rows:
             if row.high is None or row.low is None or row.close is None:
@@ -123,6 +145,8 @@ def stream_ticker_bars(
             indicators: dict[str, float] = {}
             if need_rsi and row.rsi_14 is not None:
                 indicators["rsi_14"] = float(row.rsi_14)
+            if row.date in levels:
+                indicators["index_close"] = levels[row.date]
             bars.append(
                 MarketBar(
                     date=row.date,
