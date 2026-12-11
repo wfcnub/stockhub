@@ -118,6 +118,9 @@ FX_SERIES: dict[str, str] = {
 }
 FX_CURRENCIES: tuple[str, ...] = ("USD", *FX_SERIES)
 
+# Index code -> macro series code of its level (#144 regime, #150 relative strength).
+INDEX_LEVEL_SERIES: dict[str, str] = {"JCI": "JKSE", "SP500": "SPX", "NDX": "NDX100"}
+
 
 def get_series(code: str) -> MacroSeriesDef:
     try:

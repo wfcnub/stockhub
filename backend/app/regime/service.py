@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.detectors.base import DEFAULT_HORIZON
+from app.macro.series import INDEX_LEVEL_SERIES
 from app.models.index import Index
 from app.models.macro import MacroObservation, MacroSeries
 from app.models.regime import REGIME_STATES, MarketRegime
@@ -38,7 +39,7 @@ from app.signals.stats import (
 )
 
 # Index code -> macro series code of its level.
-INDEX_SERIES: dict[str, str] = {"JCI": "JKSE", "SP500": "SPX", "NDX": "NDX100"}
+INDEX_SERIES: dict[str, str] = INDEX_LEVEL_SERIES
 
 # Fewer members with a 50-day mean than this on a day -> breadth is unknown that day.
 BREADTH_MIN_MEMBERS = 20
