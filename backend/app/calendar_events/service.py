@@ -95,7 +95,26 @@ class SyncResult:
     superseded: int = 0
     synced: int = 0  # kinds or tickers fetched
     skipped: int = 0
+    no_data: int = 0  # tickers Yahoo has no earnings dates for (#297): empty, not a failure
     failed: list[str] = field(default_factory=list)
+
+
+_NO_EARNINGS_MARKERS = ("no earnings dates", "delisted")
+
+
+def is_no_earnings_data(exc: BaseException) -> bool:
+    """True when yfinance says the symbol has no earnings dates (#297), not a network/parse error.
+
+    yfinance logs "No earnings dates found, symbol may be delisted" and returns None, which the
+    fetcher turns into an empty list; some code paths raise it instead as ``YFEarningsDateMissing``
+    or a ``KeyError`` carrying that text. Any other error stays a failure.
+    """
+    if type(exc).__name__ == "YFEarningsDateMissing":
+        return True
+    if isinstance(exc, KeyError) or type(exc).__name__ == "YFTickerMissingError":
+        text = str(exc).lower()
+        return any(m in text for m in _NO_EARNINGS_MARKERS)
+    return False
 
 
 def _http_get(url: str) -> str:
@@ -183,6 +202,17 @@ def sync_earnings(
         symbol, suffix = target.fetch_target(ticker)
         try:
             rows = fetch(symbol, suffix, ticker.timezone or "UTC")
+        except Exception as exc:  # one bad symbol must not stop the run
+            db.rollback()
+            if is_no_earnings_data(exc):
+                result.no_data += 1
+            else:
+                result.failed.append(f"{ticker.symbol}: {type(exc).__name__}: {str(exc)[:160]}")
+            continue
+        if not rows:
+            result.no_data += 1
+            continue
+        try:
             added, sup = store_events(
                 db,
                 kind="earnings",
@@ -196,9 +226,9 @@ def sync_earnings(
             result.added += added
             result.superseded += sup
             result.synced += 1
-        except Exception as exc:  # one bad symbol must not stop the run
+        except Exception as exc:  # a store error on one symbol must not stop the run
             db.rollback()
-            result.failed.append(f"{ticker.symbol}: {type(exc).__name__}")
+            result.failed.append(f"{ticker.symbol}: {type(exc).__name__}: {str(exc)[:160]}")
     return result
 
 

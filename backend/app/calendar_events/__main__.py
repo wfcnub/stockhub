@@ -4,7 +4,8 @@
         [--index JCI] [--symbols BBCA,BBRI] [--max-age-days 7]
 
 ``sync`` stores central-bank meeting dates (Fed and BoJ pages, BI's published list) and Yahoo
-earnings dates. Exit codes: 0 ok; 1 everything failed; 2 some failed.
+earnings dates. Exit codes: 0 ok; 1 everything failed; 2 some failed. A ticker Yahoo has
+no earnings dates for counts as no_data, not as a failure (#297).
 """
 
 from __future__ import annotations
@@ -67,10 +68,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             earn: SyncResult = sync_earnings(db, tickers, max_age_days=args.max_age_days)
             print(
                 f"earnings: tickers={len(tickers)} synced={earn.synced} skipped={earn.skipped} "
-                f"added={earn.added} superseded={earn.superseded} failed={len(earn.failed)}"
+                f"no_data={earn.no_data} added={earn.added} superseded={earn.superseded} "
+                f"failed={len(earn.failed)}"
             )
             attempted += len(tickers) - earn.skipped
-            succeeded += earn.synced
+            succeeded += earn.synced + earn.no_data
             failed += earn.failed
     for line in failed:
         print(f"failed {line}")

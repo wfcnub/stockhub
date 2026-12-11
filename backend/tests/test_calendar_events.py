@@ -10,10 +10,18 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
+from yfinance.exceptions import YFEarningsDateMissing
 
+from app.calendar_events import __main__ as cli
 from app.calendar_events import sources
 from app.calendar_events.__main__ import build_parser
-from app.calendar_events.service import store_events, sync_central_banks, sync_earnings
+from app.calendar_events.service import (
+    SyncResult,
+    is_no_earnings_data,
+    store_events,
+    sync_central_banks,
+    sync_earnings,
+)
 from app.db.database import get_db
 from app.main import app
 from app.models import CalendarEvent, Index, Ticker
@@ -244,3 +252,73 @@ def test_earnings_sync_skips_fresh_tickers_and_isolates_failures(db: Session) ->
     assert again.skipped == 1 and calls == ["BBCA", "BBRI", "BBRI"]
     refresh = sync_earnings(db, [good], fetch=fetch, now=NOW + timedelta(days=9))
     assert refresh.synced == 1 and refresh.added == 0
+
+
+def test_no_earnings_data_is_told_apart_from_real_errors() -> None:
+    """#297: only yfinance's "no earnings dates / delisted" counts as no data."""
+    assert is_no_earnings_data(KeyError("No earnings dates found, symbol may be delisted"))
+    assert is_no_earnings_data(YFEarningsDateMissing("XXXX.JK"))
+    assert not is_no_earnings_data(KeyError("Earnings Date"))  # a parse error stays a failure
+    assert not is_no_earnings_data(ConnectionError("No earnings dates found"))  # wrong type
+    assert not is_no_earnings_data(RuntimeError("timeout"))
+
+
+def test_earnings_sync_counts_no_data_apart_from_failures(db: Session) -> None:
+    """#297: an empty result or a "no earnings dates" error is no_data; stored rows unchanged."""
+    good = _ticker(db, "BBCA")
+    extra = [
+        Ticker(symbol=s, index_id=good.index_id, timezone="Asia/Jakarta")
+        for s in ("EMPT", "DLST", "NETW")
+    ]
+    db.add_all(extra)
+    db.flush()
+
+    def fetch(symbol: str, suffix: str, tz: str) -> list[tuple[date, str]]:
+        if symbol == "EMPT":
+            return []
+        if symbol == "DLST":
+            raise KeyError("No earnings dates found, symbol may be delisted")
+        if symbol == "NETW":
+            raise ConnectionError("connection reset")
+        return [(date(2027, 1, 26), "scheduled")]
+
+    res = sync_earnings(db, [good, *extra], fetch=fetch, now=NOW)
+    assert (res.synced, res.no_data, res.added) == (1, 2, 1)
+    assert res.failed == ["NETW: ConnectionError: connection reset"]
+    rows = db.execute(select(CalendarEvent.kind, CalendarEvent.ticker_id)).all()
+    assert rows == [("earnings", good.id)]
+
+
+@pytest.mark.parametrize(
+    ("synced", "no_data", "failed", "rc"),
+    [
+        (1, 150, [], 0),  # the prod case: no-data tickers do not warn
+        (0, 3, [], 0),  # only no-data tickers is still ok
+        (1, 2, ["X: ConnectionError: reset"], 2),  # a real error still warns
+        (0, 0, ["X: ConnectionError: reset"], 1),  # everything failed
+    ],
+)
+def test_cli_exit_code_ignores_no_data(
+    monkeypatch: pytest.MonkeyPatch, synced: int, no_data: int, failed: list[str], rc: int
+) -> None:
+    n = synced + no_data + len(failed)
+
+    class _Session:
+        def __enter__(self) -> object:
+            return object()
+
+        def __exit__(self, *a: object) -> None:
+            return None
+
+    import app.actions.service as actions
+    import app.calendar_events.service as service
+    import app.db.database as database
+
+    monkeypatch.setattr(database, "SessionLocal", _Session)
+    monkeypatch.setattr(actions, "select_tickers", lambda db, idx, syms: list(range(n)))
+    monkeypatch.setattr(
+        service,
+        "sync_earnings",
+        lambda db, t, **kw: SyncResult(synced=synced, no_data=no_data, failed=list(failed)),
+    )
+    assert cli.main(["sync", "--kinds", "earnings"]) == rc
