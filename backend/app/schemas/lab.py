@@ -106,3 +106,41 @@ class LabAuditResponse(BaseModel):
     monthly: list[LabMonth]
     trades: list[LabTrade]
     trades_truncated: bool
+
+
+class ShadowEquityPoint(BaseModel):
+    date: str
+    equity: float
+    drawdown_pct: float
+
+
+class ShadowPaper(BaseModel):
+    trades: int
+    final_equity: float
+    total_return_pct: float
+    max_drawdown_pct: float
+    first_entry: Optional[str]
+    equity: list[ShadowEquityPoint]
+
+
+class ShadowDetectorRow(BaseModel):
+    detector_id: str
+    detector_version: str
+    live_signals: int
+    pending: int
+    window_trades: int
+    window_expectancy_pct: Optional[float]
+    window_graded_expectancy_pct: Optional[float]
+    window_win_rate: Optional[float]
+    avg_lag_bars: Optional[float]
+    status: Literal["positive", "negative", "low_sample", "no_live_data"]
+    paper: ShadowPaper
+
+
+class ShadowLeaderboardResponse(BaseModel):
+    as_of: str
+    window_days: int
+    min_trades: int
+    live_lag_days: int
+    index_code: Optional[str]
+    detectors: list[ShadowDetectorRow]

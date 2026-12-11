@@ -1,0 +1,171 @@
+"""Shadow paper portfolios and the live leaderboard (#154)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date, datetime, time, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.detectors import get_detector
+from app.lab.shadow import live_return_pct, local_date
+from app.main import app
+from app.models import DailyPrice, Index, Ticker
+from app.models.signal import SignalEvent, SignalOutcome
+
+
+def test_live_return_reprices_from_the_seen_close() -> None:
+    # graded: 100 -> 110 less a 0.2% fee; seen at 105
+    assert live_return_pct("bullish", 100.0, 9.8, 20.0, 105.0) == pytest.approx(
+        (110 / 105 - 1) * 100 - 0.2
+    )
+    # short: 100 -> 90 graded +9.8; seen at 95
+    assert live_return_pct("bearish", 100.0, 9.8, 20.0, 95.0) == pytest.approx(
+        (1 - 90 / 95) * 100 - 0.2
+    )
+
+
+def test_local_date_uses_exchange_zone() -> None:
+    ts = datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc)
+    assert local_date(ts, "Asia/Jakarta") == date(2026, 12, 11)
+    assert local_date(ts, "America/New_York") == date(2026, 12, 10)
+    assert local_date(ts, "Not/AZone") == date(2026, 12, 10)
+
+
+@pytest.fixture()
+def db_session(migrated_url: str) -> Iterator[Session]:
+    engine = create_engine(migrated_url)
+    try:
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture()
+def client(db_session: Session) -> Iterator[TestClient]:
+    def _override():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _weekdays(n: int) -> list[date]:
+    out, d = [], date(2026, 9, 7)
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def _at(d: date, hour: int = 11) -> datetime:  # 11:00 UTC = 18:00 WIB, after the IDX close
+    return datetime.combine(d, time(hour), tzinfo=timezone.utc)
+
+
+@pytest.fixture()
+def days(db_session: Session) -> list[date]:
+    db = db_session
+    idx = Index(code="JCI", name="Jakarta")
+    db.add(idx)
+    db.flush()
+    ds = _weekdays(60)
+    up = Ticker(symbol="AAAA", index_id=idx.id, timezone="Asia/Jakarta")
+    down = Ticker(symbol="BBBB", index_id=idx.id, timezone="Asia/Jakarta")
+    db.add_all([up, down])
+    db.flush()
+    for k, d in enumerate(ds):
+        for t, c in ((up, 100.0 + k), (down, 200.0 - k)):
+            db.add(DailyPrice(ticker_id=t.id, date=d, open=c, high=c, low=c, close=c, volume=1))
+    pp, mr = get_detector("pocket_pivot"), get_detector("mean_reversion")
+
+    def ev(t, det, k, created, status, exit_bar, close_at_exit):
+        entry = (100.0 + k) if t is up else (200.0 - k)
+        ret = None if exit_bar is None else (close_at_exit / entry - 1) * 100 - 0.2
+        e = SignalEvent(
+            ticker_id=t.id,
+            detector_id=det.id,
+            detector_version=det.version,
+            params_hash="p",
+            dedup_key=f"{t.symbol}-{k}",
+            signal_date=ds[k],
+            direction="bullish",
+            sub_type="s",
+            entry_price=entry,
+            created_at=created,
+        )
+        db.add(e)
+        db.flush()
+        h = det.grading_config.default_horizon
+        db.add(
+            SignalOutcome(
+                event_id=e.id,
+                horizon_bars=h,
+                status=status,
+                exit_return_pct=ret,
+                exit_bar=exit_bar,
+                fee_bps=20.0,
+            )
+        )
+
+    ev(up, pp, 10, _at(ds[10]), "hit", 20, 130.0)  # live: entry at bar 11 close 111
+    ev(up, pp, 12, _at(ds[50]), "hit", 20, 132.0)  # backfilled 38 bars later: not live
+    ev(up, pp, 14, _at(ds[17]), "hit", 2, 116.0)  # resolved before it was seen
+    ev(up, pp, 55, _at(ds[55]), "pending", None, 0.0)
+    ev(down, mr, 20, _at(ds[20]), "invalidated", 5, 175.0)  # live loser: entry 179 -> 175
+    db.commit()
+    return ds
+
+
+def test_shadow_leaderboard(client: TestClient, days: list[date]) -> None:
+    r = client.get("/api/v1/lab/shadow", params={"as_of": days[-1].isoformat(), "min_trades": 1})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["window_days"] == 90 and j["live_lag_days"] == 5
+    rows = {x["detector_id"]: x for x in j["detectors"]}
+    pp = rows["pocket_pivot"]
+    assert (pp["live_signals"], pp["pending"], pp["window_trades"]) == (3, 1, 1)
+    assert pp["window_expectancy_pct"] == pytest.approx((130 / 111 - 1) * 100 - 0.2, abs=1e-4)
+    assert pp["window_graded_expectancy_pct"] == pytest.approx(
+        (130 / 110 - 1) * 100 - 0.2, abs=1e-4
+    )
+    assert pp["avg_lag_bars"] == 1.0
+    assert pp["status"] == "positive"
+    assert pp["paper"]["trades"] == 1 and pp["paper"]["total_return_pct"] > 0
+    mr = rows["mean_reversion"]
+    assert mr["status"] == "negative"
+    assert mr["window_expectancy_pct"] == pytest.approx((175 / 179 - 1) * 100 - 0.2, abs=1e-4)
+    assert rows["triangle"]["status"] == "no_live_data"
+    order = [x["detector_id"] for x in j["detectors"]]
+    assert order.index("pocket_pivot") < order.index("mean_reversion") < order.index("triangle")
+
+
+def test_shadow_window_and_sample_flags(client: TestClient, days: list[date]) -> None:
+    j = client.get("/api/v1/lab/shadow", params={"as_of": days[-1].isoformat()}).json()
+    rows = {x["detector_id"]: x for x in j["detectors"]}
+    assert rows["pocket_pivot"]["status"] == "low_sample"  # 1 trade < 10
+    later = (days[-1] + timedelta(days=200)).isoformat()
+    j = client.get("/api/v1/lab/shadow", params={"as_of": later, "min_trades": 1}).json()
+    rows = {x["detector_id"]: x for x in j["detectors"]}
+    assert rows["pocket_pivot"]["status"] == "no_live_data"
+    assert rows["pocket_pivot"]["paper"]["trades"] == 1  # paper history is not windowed
+    assert client.get("/api/v1/lab/shadow", params={"index_code": "XX"}).status_code == 404
+    assert (
+        client.get("/api/v1/lab/shadow", params={"horizon": 7}).json()["detectors"][0][
+            "live_signals"
+        ]
+        == 0
+    )
+
+
+def test_shadow_rejects_bad_as_of(client: TestClient, days: list[date]) -> None:
+    assert client.get("/api/v1/lab/shadow", params={"as_of": "2026-02-30"}).status_code == 400
+    assert client.get("/api/v1/lab/shadow", params={"as_of": "1700000000"}).status_code == 422

@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.20.0)
+# StockHub API Contract (v1.21.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -62,6 +62,7 @@
 | `/health/data` | GET | Data-health checks: stale bars, missing sessions, zero/null OHLC, history rewrites, missed syncs |
 | `/market/regime` | GET | Daily market regime of an index (crisis, bear, bull_volatile, bull, neutral) |
 | `/lab/audit` | POST | Strategy lab: audit stored signals of several detector rules as one portfolio (#153) |
+| `/lab/shadow` | GET | Live detector leaderboard: rolling live expectancy and shadow paper portfolios (#154) |
 
 Non-prefixed utility endpoints:
 - `GET /health`
@@ -1752,6 +1753,35 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
 - `monthly` lists every month from the first entry to the last exit (`return_pct` from month-end realised equity; `trades` = exits in the month). `trades` holds the last 2,000 taken trades (`trades_truncated` when more).
 - Example numbers above are illustrative only.
 
+### GET /lab/shadow
+
+Live detector leaderboard with a shadow paper portfolio per detector (#154). Read-only, computed on request from stored signals, outcomes and prices.
+
+Query: `horizon` (default each detector's default horizon; a detector that does not grade it shows no live signals), `index_code` (`404` if unknown), `window_days` (default 90, 7-730), `min_trades` (default 10), `max_positions` (default 10, slots of the paper portfolio as in `POST /lab/audit`), `as_of` (ISO date `YYYY-MM-DD`, end of the rolling window, default today; `400` if it is not a real date).
+
+- **Live** signal: stored within 5 calendar days (`live_lag_days`) of its signal date, i.e. found by the daily scan; signals a later backfill stored are left out. Default detector versions only.
+- Each live signal is re-priced from when it was **seen**: entry at the close of the first stored bar after the local date (ticker timezone) of `created_at`, exit at the graded exit (invalidation close or bar H), less the grading fee. A signal resolved before that entry bar gives no trade. `avg_lag_bars` is the mean number of bars from the signal bar to that entry.
+- `window_expectancy_pct`: mean re-priced return of live trades whose exit date is in `(as_of - window_days, as_of]`; `window_graded_expectancy_pct` is the same trades at the graded (signal-close) entry, for comparison.
+- `status`: `negative` when `window_expectancy_pct < 0` with at least `min_trades` trades (the detector loses money live), `positive` when it is 0 or more, `low_sample` under `min_trades`, `no_live_data` without trades in the window.
+- `paper`: all live trades since the first one (not windowed), realised equity as in `POST /lab/audit`.
+- Rows are sorted by `window_expectancy_pct`, highest first, then detectors without one.
+
+```json
+{
+  "as_of": "2026-12-11", "window_days": 90, "min_trades": 10, "live_lag_days": 5, "index_code": null,
+  "detectors": [
+    {"detector_id": "pocket_pivot", "detector_version": "1.0.0", "live_signals": 42, "pending": 9,
+     "window_trades": 31, "window_expectancy_pct": 0.84, "window_graded_expectancy_pct": 1.02,
+     "window_win_rate": 0.55, "avg_lag_bars": 1.0, "status": "positive",
+     "paper": {"trades": 28, "final_equity": 102.3, "total_return_pct": 2.3, "max_drawdown_pct": -1.9,
+               "first_entry": "2026-12-12",
+               "equity": [{"date": "2026-12-20", "equity": 100.1, "drawdown_pct": 0.0}]}}
+  ]
+}
+```
+
+Example numbers are illustrative only.
+
 ---
 
 ## Implementation Notes for Backend
@@ -1805,6 +1835,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.21.0 | 2026-12-11 | New `GET /lab/shadow` (#154): live detector leaderboard. Rolling live expectancy per detector from signals the daily scan stored (re-priced from the first bar after they were seen), `negative` flag below 0, and a shadow paper portfolio per detector. Read-only. |
 | 1.20.0 | 2026-12-11 | New `POST /lab/audit` (#153): strategy lab. Combines detector rules (bucket, sub-type, direction filters) plus index, tier and date filters over stored graded signals and returns per-trade stats, a slot-based realised equity curve with drawdown, a monthly return table and the taken trades. Read-only. |
 | 1.19.2 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
 | 1.19.1 | 2026-12-11 | Corporate actions `history` and `python -m app.actions check` (#249): zero-volume bars are skipped when comparing closes around a split ex-date. A flat placeholder bar on the ex-date (TMAS 2023-05-23) no longer reads as `unadjusted`. Same fields. |
