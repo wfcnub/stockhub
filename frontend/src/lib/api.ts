@@ -3,6 +3,8 @@ import type {
   ShadowLeaderboardParams,
   ShadowLeaderboardResponse,
   CorporateActionsResponse,
+  CalendarEventsParams,
+  CalendarEventsResponse,
   MarketRegimeParams,
   MarketRegimeResponse,
   LabAuditRequest,
@@ -449,6 +451,14 @@ export function getTickerActions(symbol: string, options: RequestOptions = {}): 
       withSignal(undefined, options),
     ),
   );
+}
+
+/** `GET /calendar/events` (#282): earnings dates of a ticker and FOMC, BoJ and BI meeting dates. */
+export function getCalendarEvents(
+  params: CalendarEventsParams = {},
+  options: RequestOptions = {},
+): Promise<CalendarEventsResponse> {
+  return request(client.get<CalendarEventsResponse>('/calendar/events', withSignal({ params }, options)));
 }
 
 export function getMarketRegime(

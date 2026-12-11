@@ -10,6 +10,7 @@ import {
   detectorsQuery,
   similarSignalsQuery,
   tickerActionsQuery,
+  calendarEventsQuery,
   tickerDivergencesQuery,
   tickerQuery,
   tickerSignalHistoryQuery,
@@ -140,6 +141,12 @@ export default function TickerDetailPage() {
   const rawChartData = chartResult.data?.data ?? EMPTY_CHART_DATA;
   const viewStartDate = rawChartData[0]?.date;
   const viewEndDate = rawChartData[rawChartData.length - 1]?.date;
+  // Earnings of this ticker and central-bank meetings from the first bar on; no upper bound, so the next
+  // dates after the last bar can be listed under the chart (#283).
+  const calendarResult = useQuery({
+    ...calendarEventsQuery({ symbol, from: viewStartDate, limit: 2000 }),
+    enabled: pageState.cal && Boolean(viewStartDate),
+  });
 
   const signalHistoryResult = useQuery({
     ...tickerSignalHistoryQuery(symbol, {
@@ -288,6 +295,9 @@ export default function TickerDetailPage() {
         showEvents={pageState.events}
         corporateActions={actionsResult.data?.actions}
         onShowEventsChange={(events) => updateState({ events })}
+        showCalendar={pageState.cal}
+        calendarEvents={calendarResult.data?.data}
+        onShowCalendarChange={(cal) => updateState({ cal })}
         onRangeChange={(range) => updateState({ range })}
         onMAChange={(ma) => updateState({ ma })}
         onShowRsiChange={(showRsi) => updateState({ showRsi })}

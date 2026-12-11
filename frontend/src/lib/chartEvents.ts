@@ -1,7 +1,14 @@
 import type { SeriesMarker, Time } from 'lightweight-charts';
 import type { ChartThemeColors } from '@/lib/chartTheme';
 import { currencyPrefix, formatDate, formatNumber, formatPrice } from '@/lib/format';
-import type { CorporateActionItem, MarketRegimeResponse, RegimeDay, RegimeState } from '@/types';
+import type {
+  CalendarEventItem,
+  CalendarEventKind,
+  CorporateActionItem,
+  MarketRegimeResponse,
+  RegimeDay,
+  RegimeState,
+} from '@/types';
 
 // ============ Chart events: dividends and splits (#149) ============
 
@@ -78,6 +85,89 @@ export function buildEventMarkers(
       text: isDividend ? 'D' : 'S',
     };
   });
+}
+
+// ============ Calendar events: earnings and central-bank meetings (#283) ============
+
+/** A calendar date placed on the bar it applies to. */
+export interface CalendarChartEvent {
+  /** The event date, or the first bar after it when that day had no trading. */
+  barDate: string;
+  event: CalendarEventItem;
+}
+
+export const CALENDAR_KIND_LABELS: Record<CalendarEventKind, string> = {
+  earnings: 'Earnings',
+  fomc: 'FOMC decision',
+  boj: 'BoJ policy decision',
+  bi_rdg: 'BI board decision',
+};
+
+/** One letter per kind, drawn on the marker and repeated in the legend. */
+export const CALENDAR_KIND_LETTERS: Record<CalendarEventKind, string> = {
+  earnings: 'E',
+  fomc: 'F',
+  boj: 'J',
+  bi_rdg: 'B',
+};
+
+/** Same placement rule as dividends: a date on a non-trading day moves to the next bar; outside the bars it is left out. */
+export function placeCalendarEvents(
+  events: readonly CalendarEventItem[],
+  barDates: readonly string[],
+): CalendarChartEvent[] {
+  if (barDates.length === 0) return [];
+  const first = barDates[0];
+  const last = barDates[barDates.length - 1];
+  const placed: CalendarChartEvent[] = [];
+  for (const event of events) {
+    if (event.event_date < first || event.event_date > last) continue;
+    const barDate = barDates[lowerBound(barDates, event.event_date)];
+    if (barDate) placed.push({ barDate, event });
+  }
+  return placed.sort((a, b) => a.barDate.localeCompare(b.barDate) || a.event.kind.localeCompare(b.event.kind));
+}
+
+/** One-line description, for the readout. */
+export function describeCalendarEvent(event: CalendarEventItem): string {
+  if (event.kind === 'earnings') return event.status === 'reported' ? 'Earnings (reported)' : 'Earnings (scheduled)';
+  const label = CALENDAR_KIND_LABELS[event.kind];
+  return event.starts_on && event.starts_on !== event.event_date
+    ? `${label} (meeting ${formatDate(event.starts_on)} to ${formatDate(event.event_date)})`
+    : label;
+}
+
+/** Markers below the bar (dividends and splits sit above): a circle for earnings, a square for meetings. */
+export function buildCalendarMarkers(
+  events: readonly CalendarChartEvent[],
+  themeColors: Pick<ChartThemeColors, 'macdSignal' | 'muted'>,
+): SeriesMarker<Time>[] {
+  return events.map(({ barDate, event }, index) => {
+    const isEarnings = event.kind === 'earnings';
+    return {
+      id: `${EVENT_MARKER_PREFIX}cal-${index}`,
+      time: barDate as Time,
+      position: 'belowBar',
+      shape: isEarnings ? 'circle' : 'square',
+      color: isEarnings ? themeColors.macdSignal : themeColors.muted,
+      size: 1,
+      text: CALENDAR_KIND_LETTERS[event.kind],
+    };
+  });
+}
+
+/** The next earnings date and the next meeting after `afterDate` (the last bar), for a line under the chart. */
+export function upcomingCalendarEvents(
+  events: readonly CalendarEventItem[],
+  afterDate: string | undefined,
+): CalendarEventItem[] {
+  if (!afterDate) return [];
+  const later = events
+    .filter((event) => event.event_date > afterDate)
+    .sort((a, b) => a.event_date.localeCompare(b.event_date));
+  const earnings = later.find((event) => event.kind === 'earnings');
+  const meeting = later.find((event) => event.kind !== 'earnings');
+  return [earnings, meeting].filter((event): event is CalendarEventItem => Boolean(event));
 }
 
 /** Lightweight Charts needs markers in time order; signal and event markers share one plugin. */

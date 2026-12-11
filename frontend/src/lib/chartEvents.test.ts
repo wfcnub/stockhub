@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { CorporateActionItem, MarketRegimeResponse, RegimeDay } from '@/types';
+import type { CalendarEventItem, CorporateActionItem, MarketRegimeResponse, RegimeDay } from '@/types';
 import {
+  buildCalendarMarkers,
   buildEventMarkers,
+  describeCalendarEvent,
+  placeCalendarEvents,
+  upcomingCalendarEvents,
   describeChartEvent,
   formatRegimeSince,
   formatSplitRatio,
@@ -117,5 +121,75 @@ describe('regimeIndexFor', () => {
     expect(regimeIndexFor({ index: null, exchange: 'NASDAQ' })).toBe('SP500');
     expect(regimeIndexFor({ index: null, exchange: 'HKEX' })).toBeNull();
     expect(regimeIndexFor(null)).toBeNull();
+  });
+});
+
+function calendar(overrides: Partial<CalendarEventItem>): CalendarEventItem {
+  return {
+    kind: 'earnings',
+    symbol: 'BBCA',
+    event_date: '2026-06-16',
+    starts_on: null,
+    status: 'scheduled',
+    source: 'yahoo',
+    source_url: null,
+    first_seen_at: '2026-12-11T03:00:00+00:00',
+    superseded_at: null,
+    ...overrides,
+  };
+}
+
+describe('calendar events (#283)', () => {
+  it('moves a date without trading to the next bar and leaves out dates outside the bars', () => {
+    const placed = placeCalendarEvents(
+      [
+        calendar({ kind: 'fomc', symbol: null, event_date: '2026-06-17', source: 'fed' }),
+        calendar({ event_date: '2026-06-16' }),
+        calendar({ event_date: '2026-06-01' }),
+        calendar({ event_date: '2026-06-20' }),
+      ],
+      BARS,
+    );
+    expect(placed.map((p) => [p.barDate, p.event.kind])).toEqual([
+      ['2026-06-16', 'earnings'],
+      ['2026-06-18', 'fomc'],
+    ]);
+  });
+
+  it('describes earnings by status and meetings with their days', () => {
+    expect(describeCalendarEvent(calendar({ status: 'reported' }))).toBe('Earnings (reported)');
+    expect(describeCalendarEvent(calendar({}))).toBe('Earnings (scheduled)');
+    expect(
+      describeCalendarEvent(
+        calendar({ kind: 'boj', symbol: null, event_date: '2026-06-16', starts_on: '2026-06-15', source: 'boj' }),
+      ),
+    ).toBe('BoJ policy decision (meeting 15 Jun 2026 to 16 Jun 2026)');
+    expect(describeCalendarEvent(calendar({ kind: 'bi_rdg', symbol: null, source: 'bi' }))).toBe('BI board decision');
+  });
+
+  it('draws earnings as circles and meetings as squares below the bar, with event ids', () => {
+    const markers = buildCalendarMarkers(
+      placeCalendarEvents([calendar({}), calendar({ kind: 'bi_rdg', symbol: null, source: 'bi' })], BARS),
+      { macdSignal: 'orange', muted: 'grey' },
+    );
+    expect(markers).toEqual([
+      expect.objectContaining({ id: 'ev-cal-0', text: 'B', shape: 'square', color: 'grey', position: 'belowBar' }),
+      expect.objectContaining({ id: 'ev-cal-1', text: 'E', shape: 'circle', color: 'orange', position: 'belowBar' }),
+    ]);
+  });
+
+  it('lists the next earnings date and the next meeting after the last bar', () => {
+    const events = [
+      calendar({ event_date: '2026-06-16', status: 'reported' }),
+      calendar({ kind: 'fomc', symbol: null, event_date: '2026-07-29', source: 'fed' }),
+      calendar({ event_date: '2026-07-28' }),
+      calendar({ kind: 'bi_rdg', symbol: null, event_date: '2026-07-22', source: 'bi' }),
+      calendar({ event_date: '2026-10-27' }),
+    ];
+    expect(upcomingCalendarEvents(events, '2026-06-19').map((e) => [e.kind, e.event_date])).toEqual([
+      ['earnings', '2026-07-28'],
+      ['bi_rdg', '2026-07-22'],
+    ]);
+    expect(upcomingCalendarEvents(events, undefined)).toEqual([]);
   });
 });

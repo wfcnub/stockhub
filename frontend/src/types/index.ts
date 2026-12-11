@@ -356,6 +356,19 @@ export type FxRatesResponse = Schemas['FxRatesResponse'];
 
 export type CorporateActionItem = Schemas['CorporateActionItem'];
 export type CorporateActionsResponse = Schemas['CorporateActionsResponse'];
+export type CalendarEventItem = Schemas['CalendarEventItem'];
+export type CalendarEventKind = CalendarEventItem['kind'];
+export type CalendarEventsResponse = Schemas['CalendarEventsResponse'];
+/** Query of `GET /calendar/events` (#282). */
+export interface CalendarEventsParams {
+  symbol?: string;
+  from?: string;
+  to?: string;
+  /** Comma-separated kinds; all when left out. */
+  kinds?: string;
+  as_of?: string;
+  limit?: number;
+}
 export type MarketRegimeResponse = Schemas['MarketRegimeResponse'];
 export type RegimeDay = Schemas['RegimeDayOut'];
 export type RegimeState = NonNullable<RegimeDay['state']>;
