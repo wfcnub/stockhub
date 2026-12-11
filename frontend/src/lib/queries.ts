@@ -5,6 +5,8 @@ import {
   getDivergenceScreener,
   getFundamentalsCoverage,
   getFxRates,
+  getMarketRegime,
+  getTickerActions,
   getFundamentalsScreener,
   getIndexes,
   getJournalSummary,
@@ -28,6 +30,7 @@ import {
 import type { FundamentalsCoverageParams } from '@/lib/api';
 import type {
   ChartQueryParams,
+  MarketRegimeParams,
   DivergenceConfigParams,
   FundamentalsScreenerParams,
   JournalTradesParams,
@@ -70,6 +73,8 @@ export const queryKeys = {
   syncProgress: (syncId?: string) => ['sync-progress', syncId ?? 'active'] as const,
   dataHealth: (index: string | null) => ['data-health', index ?? 'all'] as const,
   fxRates: () => ['fx-rates', 'USD'] as const,
+  tickerActions: (symbol: string) => ['ticker-actions', symbol] as const,
+  marketRegime: (params: MarketRegimeParams) => ['market-regime', params] as const,
   detectors: () => ['detectors'] as const,
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
     ['ticker-signal-history', symbol, params] as const,
@@ -172,6 +177,23 @@ export const fxRatesQuery = () =>
     queryKey: queryKeys.fxRates(),
     queryFn: ({ signal }) => getFxRates({}, { signal }),
     staleTime: SLOW_STALE_TIME,
+  });
+
+/** Dividends and splits change a few times a year. */
+export const tickerActionsQuery = (symbol: string) =>
+  queryOptions({
+    queryKey: queryKeys.tickerActions(symbol),
+    queryFn: ({ signal }) => getTickerActions(symbol, { signal }),
+    staleTime: SLOW_STALE_TIME,
+  });
+
+/** One row per trading day; a 404 (index not onboarded) is final, so no retry. */
+export const marketRegimeQuery = (params: MarketRegimeParams) =>
+  queryOptions({
+    queryKey: queryKeys.marketRegime(params),
+    queryFn: ({ signal }) => getMarketRegime(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+    retry: false,
   });
 
 /** Progress is live data: never treat it as fresh. */

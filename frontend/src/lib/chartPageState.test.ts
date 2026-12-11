@@ -18,6 +18,7 @@ describe('parseChartPageState', () => {
       showMacd: true,
       macdType: 'sma',
       overlays: [],
+      events: false,
       hist: [],
       horizon: DEFAULT_SIGNAL_AUDIT_HORIZON,
       sig: null,
@@ -37,7 +38,7 @@ describe('parseChartPageState', () => {
   it('prefers explicit ?overlays= over ?mode= and parses all managed keys', () => {
     const state = parseChartPageState(
       new URLSearchParams(
-        'mode=triangle&overlays=divergence,triangle&range=1Y&ma=20,50&macd=ema&rsi=0&hist=triangle&horizon=60&sig=ev_42',
+        'mode=triangle&overlays=divergence,triangle&range=1Y&ma=20,50&macd=ema&rsi=0&events=1&hist=triangle&horizon=60&sig=ev_42',
       ),
     );
     expect(state).toEqual({
@@ -47,6 +48,7 @@ describe('parseChartPageState', () => {
       showMacd: true,
       macdType: 'ema',
       overlays: ['divergence', 'triangle'],
+      events: true,
       hist: ['triangle'],
       horizon: 60,
       sig: 'ev_42',
@@ -78,13 +80,14 @@ describe('buildChartPageSearchParams', () => {
       showMacd: true,
       macdType: 'ema' as const,
       overlays: ['triangle' as const],
+      events: true,
       hist: ['divergence' as const, 'triangle' as const],
       horizon: 10 as const,
       sig: 'sig-9',
     };
     const serialized = buildChartPageSearchParams(state);
     expect(serialized.toString()).toBe(
-      'range=6M&ma=20%2C200&rsi=1&macd=ema&overlays=triangle&hist=divergence%2Ctriangle&horizon=10&sig=sig-9',
+      'range=6M&ma=20%2C200&rsi=1&macd=ema&overlays=triangle&events=1&hist=divergence%2Ctriangle&horizon=10&sig=sig-9',
     );
     expect(parseChartPageState(serialized)).toEqual(state);
   });

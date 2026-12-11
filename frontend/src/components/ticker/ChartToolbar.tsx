@@ -33,6 +33,8 @@ export interface ChartToolbarProps {
   showMacd: boolean;
   macdType: MACDMovingAverageType;
   overlays: DetectorId[];
+  /** Dividend and split markers (#149); the switch shows only with `onShowEventsChange`. */
+  showEvents?: boolean;
   histLayers: DetectorId[];
   auditOpen: boolean;
   divergenceOptions: DivergenceOverlayOptions;
@@ -42,6 +44,7 @@ export interface ChartToolbarProps {
   onShowMacdChange: (checked: boolean) => void;
   onMacdTypeChange: (mode: MACDMovingAverageType) => void;
   onOverlaysChange: (next: DetectorId[]) => void;
+  onShowEventsChange?: (checked: boolean) => void;
   onDivergenceOptionsChange: (next: DivergenceOverlayOptions) => void;
   onAuditOpenChange: (open: boolean) => void;
 }
@@ -54,6 +57,7 @@ export function ChartToolbar({
   showMacd,
   macdType,
   overlays,
+  showEvents = false,
   histLayers,
   auditOpen,
   divergenceOptions,
@@ -63,11 +67,13 @@ export function ChartToolbar({
   onShowMacdChange,
   onMacdTypeChange,
   onOverlaysChange,
+  onShowEventsChange,
   onDivergenceOptionsChange,
   onAuditOpenChange,
 }: ChartToolbarProps) {
   const activeIndicatorCount = selectedMA.length + (showRsi ? 1 : 0) + (showMacd ? 1 : 0);
   const hasDivergenceOverlay = overlays.includes('divergence');
+  const activeOverlayCount = overlays.length + (showEvents ? 1 : 0);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -196,10 +202,10 @@ export function ChartToolbar({
               <Layers className="size-3.5" aria-hidden="true" />
               Overlays
               <Badge
-                variant={overlays.length > 0 ? 'secondary' : 'outline'}
+                variant={activeOverlayCount > 0 ? 'secondary' : 'outline'}
                 className="h-4.5 min-w-5 justify-center px-1 text-[10px] tabular-nums"
               >
-                {overlays.length}
+                {activeOverlayCount}
               </Badge>
             </Button>
           </PopoverTrigger>
@@ -227,6 +233,29 @@ export function ChartToolbar({
                 );
               })}
             </div>
+
+            {onShowEventsChange ? (
+              <>
+                <Separator />
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                    Chart events
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <Label htmlFor="overlay-events" className="text-xs font-medium">
+                        Dividends and splits
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground leading-snug">
+                        D marks an ex-dividend date, S a stock split. Earnings and central bank dates are not available
+                        yet.
+                      </p>
+                    </div>
+                    <Switch id="overlay-events" checked={showEvents} onCheckedChange={onShowEventsChange} />
+                  </div>
+                </div>
+              </>
+            ) : null}
 
             {hasDivergenceOverlay ? (
               <>

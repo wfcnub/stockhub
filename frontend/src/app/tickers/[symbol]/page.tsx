@@ -9,12 +9,13 @@ import {
   chartQuery,
   detectorsQuery,
   similarSignalsQuery,
+  tickerActionsQuery,
   tickerDivergencesQuery,
   tickerQuery,
   tickerSignalHistoryQuery,
   tickerTrianglesQuery,
 } from '@/lib/queries';
-import { KeyMetrics, TickerChart, MACDChart, TradeTicket } from '@/components/ticker';
+import { KeyMetrics, RegimeBadge, TickerChart, MACDChart, TradeTicket } from '@/components/ticker';
 import { ChevronLeft } from 'lucide-react';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
@@ -29,6 +30,7 @@ import {
   type ChartPageState,
 } from '@/lib/chartPageState';
 import { parseMarkerId } from '@/lib/signalAudit';
+import { regimeIndexFor } from '@/lib/chartEvents';
 import { parseTickerParam } from '@/lib/symbols';
 
 // Stable empty references so memoised values do not change identity on every render.
@@ -132,6 +134,8 @@ export default function TickerDetailPage() {
   // Divergence and triangle overlays are optional: a failed request never blocks the main chart.
   const divergencesResult = useQuery(tickerDivergencesQuery(symbol, { include_invalidated: true }));
   const trianglesResult = useQuery(tickerTrianglesQuery(symbol, triangleQueryParams));
+  // Chart events load only when the layer is on; a failure just leaves the markers out.
+  const actionsResult = useQuery({ ...tickerActionsQuery(symbol), enabled: pageState.events });
 
   const rawChartData = chartResult.data?.data ?? EMPTY_CHART_DATA;
   const viewStartDate = rawChartData[0]?.date;
@@ -228,14 +232,15 @@ export default function TickerDetailPage() {
       actionLabel="All tickers"
       actionHref="/tickers"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground">
           <Link href="/tickers">
             <ChevronLeft data-icon="inline-start" />
             Back to tickers
           </Link>
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <RegimeBadge indexCode={regimeIndexFor(ticker)} />
           <AddToWatchlist symbol={symbol} />
           <TradeTicket symbol={symbol} data={rawChartData} pinnedSignal={pinnedLongSignal} />
         </div>
@@ -280,6 +285,9 @@ export default function TickerDetailPage() {
         histLayers={pageState.hist}
         horizon={pageState.horizon}
         selectedSignalId={pageState.sig}
+        showEvents={pageState.events}
+        corporateActions={actionsResult.data?.actions}
+        onShowEventsChange={(events) => updateState({ events })}
         onRangeChange={(range) => updateState({ range })}
         onMAChange={(ma) => updateState({ ma })}
         onShowRsiChange={(showRsi) => updateState({ showRsi })}
