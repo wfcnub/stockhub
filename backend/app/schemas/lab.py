@@ -154,12 +154,16 @@ class ShadowDetectorRow(BaseModel):
     detector_version: str
     live_signals: int
     pending: int
+    resolved_before_entry: int
     window_trades: int
     window_expectancy_pct: Optional[float]
     window_graded_expectancy_pct: Optional[float]
+    window_index_return_pct: Optional[float]
+    window_excess_pct: Optional[float]
+    window_index_trades: int
     window_win_rate: Optional[float]
     avg_lag_bars: Optional[float]
-    status: Literal["positive", "negative", "low_sample", "no_live_data"]
+    status: Literal["above_zero", "below_zero", "low_sample", "no_live_data"]
     paper: ShadowPaper
 
 

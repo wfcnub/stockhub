@@ -4912,15 +4912,30 @@
             "title": "Pending",
             "type": "integer"
           },
+          "resolved_before_entry": {
+            "title": "Resolved Before Entry",
+            "type": "integer"
+          },
           "status": {
             "enum": [
-              "positive",
-              "negative",
+              "above_zero",
+              "below_zero",
               "low_sample",
               "no_live_data"
             ],
             "title": "Status",
             "type": "string"
+          },
+          "window_excess_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Excess Pct"
           },
           "window_expectancy_pct": {
             "anyOf": [
@@ -4944,6 +4959,21 @@
             ],
             "title": "Window Graded Expectancy Pct"
           },
+          "window_index_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Index Return Pct"
+          },
+          "window_index_trades": {
+            "title": "Window Index Trades",
+            "type": "integer"
+          },
           "window_trades": {
             "title": "Window Trades",
             "type": "integer"
@@ -4965,9 +4995,13 @@
           "detector_version",
           "live_signals",
           "pending",
+          "resolved_before_entry",
           "window_trades",
           "window_expectancy_pct",
           "window_graded_expectancy_pct",
+          "window_index_return_pct",
+          "window_excess_pct",
+          "window_index_trades",
           "window_win_rate",
           "avg_lag_bars",
           "status",
@@ -9142,7 +9176,7 @@
             "name": "min_trades",
             "required": false,
             "schema": {
-              "default": 10,
+              "default": 30,
               "maximum": 1000,
               "minimum": 1,
               "title": "Min Trades",
