@@ -88,7 +88,7 @@ PY
 echo "== check Sunday afternoon restore-test calendar"
 restore_cal="$(sed -n 's/^OnCalendar=//p' "$DEPLOY_DIR/stockhub-restore-test.timer")"
 [[ "$restore_cal" == *"Asia/Jakarta"* ]] || fail "restore-test OnCalendar missing Asia/Jakarta: $restore_cal"
-cal_out="$(systemd-analyze calendar --iterations=12 "$restore_cal")"
+cal_out="$(TZ=UTC systemd-analyze calendar --iterations=12 "$restore_cal")"
 python3 - "$cal_out" <<'PY'
 import re
 import sys
