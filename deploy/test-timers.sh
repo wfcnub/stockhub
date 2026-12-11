@@ -320,6 +320,7 @@ case "$1" in
       *"app.regime compute"*) exit "${DJ_RC_REGIME:-0}" ;;
       *"app.actions sync"*) exit "${DJ_RC_SYNC:-0}" ;;
       *"app.actions check"*) exit "${DJ_RC_CHECK:-0}" ;;
+      *"app.calendar_events sync"*) exit "${DJ_RC_CAL:-0}" ;;
     esac
     ;;
 esac
@@ -330,23 +331,27 @@ export DJ_LOG="$DJ/docker.log"
 dj() { : > "$DJ_LOG"; PATH="$DJ/bin:$PATH" STOCKHUB_DIR="$DJ/opt" bash "$DEPLOY_DIR/data-jobs.sh"; }
 
 dj >/dev/null
-[[ "$(grep -c . "$DJ_LOG")" -eq 4 ]] || fail "data-jobs.sh should run 4 steps"
-order="$(sed -n 's/.*python -m app\.\([a-z]*\) \([a-z]*\).*/\1-\2/p' "$DJ_LOG" | paste -sd ' ')"
-[[ "$order" == "macro-sync regime-compute actions-sync actions-check" ]] || fail "unexpected data-jobs order: $order"
+[[ "$(grep -c . "$DJ_LOG")" -eq 5 ]] || fail "data-jobs.sh should run 5 steps"
+order="$(sed -n 's/.*python -m app\.\([a-z_]*\) \([a-z]*\).*/\1-\2/p' "$DJ_LOG" | paste -sd ' ')"
+[[ "$order" == "macro-sync regime-compute actions-sync actions-check calendar_events-sync" ]] || fail "unexpected data-jobs order: $order"
 grep -q -- '--read-only' "$DJ_LOG" || fail "data-jobs container must be read-only"
 set +e
 DJ_RC_MACRO=1 dj >/dev/null 2>&1
 rc_failed=$?
-[[ "$(grep -c . "$DJ_LOG")" -eq 4 ]] || fail "a failed macro step must not skip the later steps"
+[[ "$(grep -c . "$DJ_LOG")" -eq 5 ]] || fail "a failed macro step must not skip the later steps"
 DJ_RC_REGIME=1 dj >/dev/null 2>&1
 rc_regime=$?
-[[ "$(grep -c . "$DJ_LOG")" -eq 4 ]] || fail "a failed regime step must not skip the actions steps"
+[[ "$(grep -c . "$DJ_LOG")" -eq 5 ]] || fail "a failed regime step must not skip the actions steps"
+DJ_RC_CAL=1 dj >/dev/null 2>&1
+rc_cal=$?
+[[ "$(grep -c . "$DJ_LOG")" -eq 5 ]] || fail "a failed calendar step must still run all steps"
 DJ_RC_MACRO=2 dj >/dev/null 2>&1
 rc_partial=$?
 DATA_JOBS_STEPS="rm-everything" dj >/dev/null 2>&1
 rc_bad=$?
 set -e
 [[ "$rc_failed" -eq 1 ]] || fail "data-jobs.sh should exit 1 when a step fails, got $rc_failed"
+[[ "$rc_cal" -eq 1 ]] || fail "data-jobs.sh should exit 1 when calendar sync fails, got $rc_cal"
 [[ "$rc_regime" -eq 1 ]] || fail "data-jobs.sh should exit 1 when regime compute fails, got $rc_regime"
 [[ "$rc_partial" -eq 0 ]] || fail "exit 2 (some series failed) should only warn, got $rc_partial"
 [[ "$rc_bad" -eq 2 ]] || fail "unknown step should exit 2, got $rc_bad"

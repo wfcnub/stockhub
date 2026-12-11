@@ -4,6 +4,7 @@
 #   regime-compute python -m app.regime compute (market regimes from the fresh macro data; exit 1 on failure)
 #   actions-sync  python -m app.actions sync    (Yahoo dividends and splits; same exit codes)
 #   actions-check python -m app.actions check   (read-only: splits whose stored prices look unadjusted)
+#   calendar-sync python -m app.calendar_events sync (#282 earnings, FOMC, BoJ, BI RDG; exit 0 ok, 2 some failed, 1 all failed; needs migration 0014)
 # Steps run one after another in one heavy-job.lock hold, each in a memory-bounded one-shot backend
 # container. A failed step never skips the next one. This script never rewrites stored prices:
 # a price regrade needs Aditya's approval, a backup and a tested restore.
@@ -15,15 +16,15 @@ DIR="${STOCKHUB_DIR:-/opt/stockhub}"
 DATA_JOBS_MEMORY="${DATA_JOBS_MEMORY:-768m}"
 DATA_JOBS_CPU_SHARES="${DATA_JOBS_CPU_SHARES:-256}"
 DATA_JOBS_NICE="${DATA_JOBS_NICE:-19}"
-DATA_JOBS_STEPS="${DATA_JOBS_STEPS:-macro-sync regime-compute actions-sync actions-check}"
+DATA_JOBS_STEPS="${DATA_JOBS_STEPS:-macro-sync regime-compute actions-sync actions-check calendar-sync}"
 LOCK_FILE="${STOCKHUB_LOCK_FILE:-/var/lib/stockhub/heavy-job.lock}"
 LOCK_TIMEOUT="${DATA_JOBS_LOCK_TIMEOUT:-${STOCKHUB_LOCK_TIMEOUT:-7200}}"
 
 for step in $DATA_JOBS_STEPS; do
   case "$step" in
-    macro-sync | regime-compute | actions-sync | actions-check) ;;
+    macro-sync | regime-compute | actions-sync | actions-check | calendar-sync) ;;
     *)
-      echo "ERROR: unsupported step: $step (expected macro-sync, regime-compute, actions-sync, actions-check)" >&2
+      echo "ERROR: unsupported step: $step (expected macro-sync, regime-compute, actions-sync, actions-check, calendar-sync)" >&2
       exit 2
       ;;
   esac
@@ -81,6 +82,7 @@ run_step() {
     regime-compute) cli=(python -m app.regime compute) ;;
     actions-sync) cli=(python -m app.actions sync) ;;
     actions-check) cli=(python -m app.actions check) ;;
+    calendar-sync) cli=(python -m app.calendar_events sync) ;;
   esac
   # 9>&-: the container client must not inherit the heavy-job lock descriptor
   docker run --rm \
