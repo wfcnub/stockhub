@@ -255,7 +255,7 @@ def test_fx_rates_cross_and_dates(client: TestClient, db_session: Session) -> No
 
     usd = client.get("/api/v1/fx/rates", params={"quotes": "IDR,USD"}).json()
     assert usd["base"] == "USD" and usd["rates"] == {"IDR": 16_200.0, "USD": 1.0}
-    assert usd["dates"] == {"IDR": "2026-11-13"}
+    assert usd["dates"] == {"IDR": "2026-11-13", "USD": "2026-11-13"}  # identity dated (#256)
 
     past = client.get(
         "/api/v1/fx/rates", params={"base": "USD", "quotes": "IDR", "date": "2026-11-12"}
@@ -281,4 +281,11 @@ def test_fx_rates_cross_and_dates(client: TestClient, db_session: Session) -> No
     assert set(both["rates"]) == {"USD", "SGD"}
     assert client.get("/api/v1/fx/rates", params={"quote": "XXX"}).status_code == 400
     same = client.get("/api/v1/fx/rates", params={"base": "USD", "quote": "USD"}).json()
-    assert same["rates"] == {"USD": 1.0} and same["date"] is None
+    assert same["rates"] == {"USD": 1.0}
+    # #256: the identity rate takes the newest stored FX observation, not null.
+    assert same["date"] == same["as_of"] == "2026-11-13"
+    assert same["dates"] == {"USD": "2026-11-13"}
+    then = client.get(
+        "/api/v1/fx/rates", params={"base": "USD", "quote": "USD", "date": "2026-11-12"}
+    ).json()
+    assert then["date"] == "2026-11-12" and then["dates"] == {"USD": "2026-11-12"}

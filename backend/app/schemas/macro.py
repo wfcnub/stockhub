@@ -44,7 +44,8 @@ class FxRatesResponse(BaseModel):
         None,
         description=(
             "Date the rates are for (YYYY-MM-DD): the requested date, else the newest observation"
-            " used; null only when no FX leg was needed"
+            " used (for USD to USD alone, the newest stored FX observation); null only without"
+            " any stored FX data"
         ),
     )
     as_of: Optional[str] = Field(
@@ -55,5 +56,8 @@ class FxRatesResponse(BaseModel):
         description="Units of each quote currency for 1 unit of the base currency"
     )
     dates: dict[str, str] = Field(
-        description="Observation date behind each rate (the older of its two USD legs)"
+        description=(
+            "Observation date behind each rate (the older of its two USD legs; the USD to USD"
+            " identity takes the response's reference date)"
+        )
     )
