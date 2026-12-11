@@ -121,6 +121,25 @@ FX_CURRENCIES: tuple[str, ...] = ("USD", *FX_SERIES)
 # Index code -> macro series code of its level (#144 regime, #150 relative strength).
 INDEX_LEVEL_SERIES: dict[str, str] = {"JCI": "JKSE", "SP500": "SPX", "NDX": "NDX100"}
 
+# Exchange -> its broad index, for tickers whose home index has no level series (an LQ45
+# stock falls back to JCI). Mirrors the frontend's ``regimeIndexFor`` (#278).
+EXCHANGE_BROAD_INDEX: dict[str, str] = {
+    "IDX": "JCI",
+    "NASDAQ": "SP500",
+    "NYSE": "SP500",
+    "NYSEARCA": "SP500",
+    "AMEX": "SP500",
+}
+
+
+def index_level_series_for(index_code: str | None, exchange: str | None = None) -> str | None:
+    """Level series of the home index, else of the exchange's broad index; None if neither."""
+    series = INDEX_LEVEL_SERIES.get((index_code or "").strip().upper())
+    if series is not None:
+        return series
+    broad = EXCHANGE_BROAD_INDEX.get((exchange or "").strip().upper())
+    return INDEX_LEVEL_SERIES.get(broad) if broad else None
+
 
 def get_series(code: str) -> MacroSeriesDef:
     try:
