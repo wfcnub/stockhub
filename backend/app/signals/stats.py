@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections import defaultdict
+from array import array
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -108,6 +108,80 @@ def _compute_ticker_baseline_means(
     return means
 
 
+class _GroupAcc:
+    """Compact running totals of one stats group (#277).
+
+    Keeps arrays of floats instead of row objects, so a 60k-event detector fits in a few MB.
+    ``cluster`` is any hashable (symbol, ISO year, ISO week) stand-in; ints are cheapest.
+    """
+
+    __slots__ = (
+        "hits", "misses", "invalidated", "pending", "exit_rets", "hit_flags",
+        "mfe_sum", "mfe_n", "mae_sum", "mae_n", "base_rets", "clusters",
+    )  # fmt: skip
+
+    def __init__(self) -> None:
+        self.hits = self.misses = self.invalidated = self.pending = 0
+        self.exit_rets = array("d")
+        self.hit_flags = array("d")
+        self.mfe_sum = self.mae_sum = 0.0
+        self.mfe_n = self.mae_n = 0
+        self.base_rets = array("d")
+        self.clusters: list[Any] = []
+
+    def add(
+        self,
+        status: str,
+        exit_return_pct: float | None,
+        mfe_pct: float | None,
+        mae_pct: float | None,
+        cluster: Any,
+        base_ret: float | None,
+    ) -> None:
+        """``base_ret`` is the signed, fee-adjusted baseline return, or None when unknown."""
+        if status == "pending":
+            self.pending += 1
+            return
+        if status == "hit":
+            self.hits += 1
+            self.hit_flags.append(1.0)
+        elif status == "miss":
+            self.misses += 1
+            self.hit_flags.append(0.0)
+        elif status == "invalidated":
+            self.invalidated += 1
+            self.hit_flags.append(0.0)
+        else:
+            return
+        self.exit_rets.append(float(exit_return_pct) if exit_return_pct is not None else 0.0)
+        if mfe_pct is not None:
+            self.mfe_sum += float(mfe_pct)
+            self.mfe_n += 1
+        if mae_pct is not None:
+            self.mae_sum += float(mae_pct)
+            self.mae_n += 1
+        self.clusters.append(cluster)
+        if base_ret is not None:
+            self.base_rets.append(base_ret)
+
+    def add_row(self, row: _OutcomeRow, baseline_means: Mapping[tuple[int, int], float]) -> None:
+        iso_year, iso_week, _ = row.signal_date.isocalendar()
+        base_raw = baseline_means.get((row.ticker_id, row.horizon_bars))
+        base_ret: float | None = None
+        if base_raw is not None:
+            base_ret = (base_raw if row.direction == "bullish" else -base_raw) - (
+                row.fee_bps / 100.0
+            )
+        self.add(
+            row.status,
+            row.exit_return_pct,
+            row.mfe_pct,
+            row.mae_pct,
+            (row.symbol, iso_year, iso_week),
+            base_ret,
+        )
+
+
 def _aggregate_group(
     rows: Sequence[_OutcomeRow],
     baseline_means: Mapping[tuple[int, int], float],
@@ -116,51 +190,16 @@ def _aggregate_group(
     rng: np.random.Generator,
 ) -> dict[str, Any]:
     """Compute AuditStats fields for one (detector, version, bucket, horizon, scope) group."""
-    hits = 0
-    misses = 0
-    invalidated = 0
-    pending = 0
-
-    exit_rets: list[float] = []
-    hit_flags: list[float] = []
-    mfe_vals: list[float] = []
-    mae_vals: list[float] = []
-    base_rets: list[float] = []
-    cluster_keys: list[tuple[str, int, int]] = []
-
+    acc = _GroupAcc()
     for row in rows:
-        if row.status == "pending":
-            pending += 1
-            continue
+        acc.add_row(row, baseline_means)
+    return _finalize_group(acc, n_bootstrap=n_bootstrap, rng=rng)
 
-        if row.status == "hit":
-            hits += 1
-            hit_flags.append(1.0)
-        elif row.status == "miss":
-            misses += 1
-            hit_flags.append(0.0)
-        elif row.status == "invalidated":
-            invalidated += 1
-            hit_flags.append(0.0)
-        else:
-            continue
 
-        exit_val = float(row.exit_return_pct) if row.exit_return_pct is not None else 0.0
-        exit_rets.append(exit_val)
-
-        if row.mfe_pct is not None:
-            mfe_vals.append(float(row.mfe_pct))
-        if row.mae_pct is not None:
-            mae_vals.append(float(row.mae_pct))
-
-        iso_year, iso_week, _ = row.signal_date.isocalendar()
-        cluster_keys.append((row.symbol, iso_year, iso_week))
-
-        base_raw = baseline_means.get((row.ticker_id, row.horizon_bars))
-        if base_raw is not None:
-            signed_base = base_raw if row.direction == "bullish" else -base_raw
-            base_rets.append(signed_base - (row.fee_bps / 100.0))
-
+def _finalize_group(
+    acc: _GroupAcc, *, n_bootstrap: int, rng: np.random.Generator
+) -> dict[str, Any]:
+    hits, misses, invalidated, pending = acc.hits, acc.misses, acc.invalidated, acc.pending
     n = hits + misses + invalidated
     if n == 0:
         return {
@@ -184,25 +223,25 @@ def _aggregate_group(
             "low_sample": True,
         }
 
-    ret_arr = np.asarray(exit_rets, dtype=np.float64)
-    hit_arr = np.asarray(hit_flags, dtype=np.float64)
+    ret_arr = np.frombuffer(acc.exit_rets, dtype=np.float64)
+    hit_arr = np.frombuffer(acc.hit_flags, dtype=np.float64)
     win_rate = hits / n
     expectancy_pct = float(np.mean(ret_arr))
     invalidation_rate = invalidated / n
-    avg_mfe_pct = float(np.mean(mfe_vals)) if mfe_vals else None
-    avg_mae_pct = float(np.mean(mae_vals)) if mae_vals else None
+    avg_mfe_pct = acc.mfe_sum / acc.mfe_n if acc.mfe_n else None
+    avg_mae_pct = acc.mae_sum / acc.mae_n if acc.mae_n else None
 
     # The baseline is per-(ticker, horizon), so it is paired row by row with each
     # signal. The excess CI resamples (signal - baseline) over the same
     # (symbol, ISO week) clusters as the expectancy CI (#186 edge gate).
     baseline_excess_pct: float | None = None
     base_arr: np.ndarray | None = None
-    if len(base_rets) == n:
-        base_arr = np.asarray(base_rets, dtype=np.float64)
+    if len(acc.base_rets) == n:
+        base_arr = np.frombuffer(acc.base_rets, dtype=np.float64)
         baseline_excess_pct = expectancy_pct - float(np.mean(base_arr))
 
     _, ret_ci, hit_ci, exc_ci, _ = _cluster_bootstrap(
-        cluster_keys=cluster_keys,
+        cluster_keys=acc.clusters,
         sig_rets=ret_arr,
         sig_hits=hit_arr,
         base_rets=base_arr,
@@ -233,6 +272,9 @@ def _aggregate_group(
     }
 
 
+STREAM_BATCH = 5000
+
+
 def rebuild_bucket_stats(
     db: Session,
     *,
@@ -245,8 +287,13 @@ def rebuild_bucket_stats(
     Computes both per-bucket rows and an overall ``bucket_hash='all'`` rollup per
     ``(detector_id, detector_version, horizon_bars, scope)``, for ``scope='ALL'`` and
     for each ``index_code`` present.
+
+    Memory (#277): one detector at a time, rows streamed in batches of ``STREAM_BATCH`` and
+    folded straight into compact per-group arrays (``_GroupAcc``), so no event or outcome
+    object list is held. Detectors run in sorted order on one RNG, so the result is the same
+    as the old all-in-memory build.
     """
-    stmt = (
+    base = (
         select(
             SignalEvent.ticker_id,
             Ticker.symbol,
@@ -269,10 +316,6 @@ def rebuild_bucket_stats(
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
         .outerjoin(Index, Index.id == Ticker.index_id)
     )
-    if detector_ids:
-        stmt = stmt.where(SignalEvent.detector_id.in_(list(detector_ids)))
-
-    raw_rows = db.execute(stmt).all()
 
     # Clear existing stats for the rebuilt detector(s).
     del_stmt = delete(SignalBucketStats)
@@ -280,85 +323,90 @@ def rebuild_bucket_stats(
         del_stmt = del_stmt.where(SignalBucketStats.detector_id.in_(list(detector_ids)))
     db.execute(del_stmt)
 
-    if not raw_rows:
-        db.commit()
-        return 0
-
-    outcome_rows: list[_OutcomeRow] = []
-    ticker_ids: set[int] = set()
-    horizons: set[int] = set()
-    for r in raw_rows:
-        ticker_ids.add(int(r.ticker_id))
-        horizons.add(int(r.horizon_bars))
-        outcome_rows.append(
-            _OutcomeRow(
-                ticker_id=int(r.ticker_id),
-                symbol=str(r.symbol),
-                index_code=str(r.index_code).upper() if r.index_code else None,
-                detector_id=str(r.detector_id),
-                detector_version=str(r.detector_version),
-                signal_date=r.signal_date,
-                direction=str(r.direction),
-                sub_type=str(r.sub_type),
-                context=dict(r.context) if r.context else {},
-                bucket=dict(r.bucket) if r.bucket else {},
-                horizon_bars=int(r.horizon_bars),
-                status=str(r.status),
-                exit_return_pct=float(r.exit_return_pct) if r.exit_return_pct is not None else None,
-                fee_bps=float(r.fee_bps),
-                mfe_pct=float(r.mfe_pct) if r.mfe_pct is not None else None,
-                mae_pct=float(r.mae_pct) if r.mae_pct is not None else None,
-            )
-        )
-
-    baseline_means = _compute_ticker_baseline_means(db, sorted(ticker_ids), sorted(horizons))
-
-    # Group by (detector_id, detector_version, bucket_hash, horizon_bars, scope)
-    groups: dict[tuple[str, str, str, int, str], list[_OutcomeRow]] = defaultdict(list)
-    bucket_payloads: dict[tuple[str, str, str], dict[str, Any]] = {}
-
-    for row in outcome_rows:
-        b_hash = compute_bucket_hash({k: str(v) for k, v in row.bucket.items()})
-        strategy_id = extract_strategy_id(row.detector_id, row.direction, row.sub_type, row.context)
-        s_hash = compute_strategy_bucket_hash(strategy_id)
-        scopes = [SCOPE_ALL]
-        if row.index_code:
-            scopes.append(row.index_code)
-
-        for scope in scopes:
-            # Specific bucket
-            if b_hash != ALL_BUCKET_HASH:
-                groups[
-                    (row.detector_id, row.detector_version, b_hash, row.horizon_bars, scope)
-                ].append(row)
-                bucket_payloads[(row.detector_id, row.detector_version, b_hash)] = dict(row.bucket)
-            # Strategy-level rollup (for GET /detectors track_record per strategy)
-            groups[(row.detector_id, row.detector_version, s_hash, row.horizon_bars, scope)].append(
-                row
-            )
-            bucket_payloads[(row.detector_id, row.detector_version, s_hash)] = {
-                "strategy": strategy_id
-            }
-            # Overall detector rollup (bucket_hash='all')
-            groups[
-                (row.detector_id, row.detector_version, ALL_BUCKET_HASH, row.horizon_bars, scope)
-            ].append(row)
-            bucket_payloads[(row.detector_id, row.detector_version, ALL_BUCKET_HASH)] = {}
+    det_stmt = select(SignalEvent.detector_id).join(
+        SignalOutcome, SignalOutcome.event_id == SignalEvent.id
+    )
+    if detector_ids:
+        det_stmt = det_stmt.where(SignalEvent.detector_id.in_(list(detector_ids)))
+    detectors = sorted({str(d) for (d,) in db.execute(det_stmt.distinct()).all()})
 
     rng = np.random.default_rng(seed)
     now = datetime.now(timezone.utc)
     inserted = 0
-
-    for key in sorted(groups.keys()):
-        det_id, det_ver, b_hash, horizon, scope = key
-        agg = _aggregate_group(
-            groups[key],
-            baseline_means,
-            n_bootstrap=n_bootstrap,
-            rng=rng,
+    for det in detectors:
+        pairs = db.execute(
+            select(SignalEvent.ticker_id, SignalOutcome.horizon_bars)
+            .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
+            .where(SignalEvent.detector_id == det)
+            .distinct()
+        ).all()
+        baseline_means = _compute_ticker_baseline_means(
+            db, sorted({int(t) for t, _ in pairs}), sorted({int(h) for _, h in pairs})
         )
-        db.add(
-            SignalBucketStats(
+
+        groups: dict[tuple[str, str, str, int, str], _GroupAcc] = {}
+        bucket_payloads: dict[tuple[str, str, str], dict[str, Any]] = {}
+        cluster_ids: dict[tuple[str, int, int], int] = {}
+        hash_cache: dict[str, str] = {}
+
+        def acc_for(key: tuple[str, str, str, int, str]) -> _GroupAcc:
+            acc = groups.get(key)
+            if acc is None:
+                acc = groups[key] = _GroupAcc()
+            return acc
+
+        stream = db.execute(
+            base.where(SignalEvent.detector_id == det)
+            .order_by(SignalEvent.id, SignalOutcome.horizon_bars)  # reproducible bootstrap CIs
+            .execution_options(yield_per=STREAM_BATCH)
+        )
+        for r in stream:
+            det_ver = str(r.detector_version)
+            horizon = int(r.horizon_bars)
+            bucket = dict(r.bucket) if r.bucket else {}
+            bucket_key = repr(sorted(bucket.items()))
+            b_hash = hash_cache.get(bucket_key)
+            if b_hash is None:
+                b_hash = hash_cache[bucket_key] = compute_bucket_hash(
+                    {k: str(v) for k, v in bucket.items()}
+                )
+            direction = str(r.direction)
+            strategy_id = extract_strategy_id(
+                det, direction, str(r.sub_type), dict(r.context) if r.context else {}
+            )
+            s_hash = compute_strategy_bucket_hash(strategy_id)
+            iso_year, iso_week, _ = r.signal_date.isocalendar()
+            cluster = cluster_ids.setdefault((str(r.symbol), iso_year, iso_week), len(cluster_ids))
+            base_raw = baseline_means.get((int(r.ticker_id), horizon))
+            base_ret: float | None = None
+            if base_raw is not None:
+                base_ret = (base_raw if direction == "bullish" else -base_raw) - (
+                    float(r.fee_bps) / 100.0
+                )
+            scopes = [SCOPE_ALL]
+            if r.index_code:
+                scopes.append(str(r.index_code).upper())
+            for scope in scopes:
+                keys = [
+                    (det, det_ver, s_hash, horizon, scope),  # strategy-level rollup
+                    (det, det_ver, ALL_BUCKET_HASH, horizon, scope),  # detector rollup
+                ]
+                if b_hash != ALL_BUCKET_HASH:
+                    keys.append((det, det_ver, b_hash, horizon, scope))
+                for key in keys:
+                    acc_for(key).add(
+                        str(r.status), r.exit_return_pct, r.mfe_pct, r.mae_pct, cluster, base_ret
+                    )
+            if b_hash != ALL_BUCKET_HASH:
+                bucket_payloads[(det, det_ver, b_hash)] = bucket
+            bucket_payloads[(det, det_ver, s_hash)] = {"strategy": strategy_id}
+            bucket_payloads[(det, det_ver, ALL_BUCKET_HASH)] = {}
+
+        added: list[SignalBucketStats] = []
+        for key in sorted(groups.keys()):
+            det_id, det_ver, b_hash, horizon, scope = key
+            agg = _finalize_group(groups.pop(key), n_bootstrap=n_bootstrap, rng=rng)
+            row = SignalBucketStats(
                 detector_id=det_id,
                 detector_version=det_ver,
                 bucket_hash=b_hash,
@@ -368,8 +416,12 @@ def rebuild_bucket_stats(
                 computed_at=now,
                 **agg,
             )
-        )
-        inserted += 1
+            db.add(row)
+            added.append(row)
+            inserted += 1
+        db.flush()
+        for row in added:  # keep the session small; the caller's own objects stay attached
+            db.expunge(row)
 
     db.commit()
     return inserted
