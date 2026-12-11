@@ -8,6 +8,9 @@ from app.detectors import (  # noqa: F401  (registers non-default v1.1.0, #187)
     divergence_v11 as _divergence_v11,
 )
 from app.detectors import (  # noqa: F401  (registers plugin, #150)
+    mean_reversion as _mean_reversion,
+)
+from app.detectors import (  # noqa: F401  (registers plugin, #150)
     mtf_confluence as _mtf_confluence,
 )
 from app.detectors import (  # noqa: F401  (registers plugin, #150)
