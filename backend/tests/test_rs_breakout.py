@@ -203,3 +203,52 @@ def test_incremental_update_picks_up_bar_whose_index_close_posted_late(
         assert events() == 1
     finally:
         engine.dispose()
+
+
+def test_loader_lq45_home_falls_back_to_exchange_index(migrated_url: str) -> None:
+    """#278: an LQ45-home IDX ticker gets the JCI level; an unknown exchange gets none."""
+    engine = create_engine(migrated_url)
+    factory = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+    start = date(2025, 3, 3)
+    try:
+        with factory() as db:
+            lq = Index(code="LQ45", name="LQ45", yfinance_suffix=".JK", is_active=True)
+            db.add(lq)
+            db.flush()
+            ms = MacroSeries(
+                code="JKSE", name="JCI", source="yahoo", source_symbol="^JKSE", unit="points"
+            )
+            idx_t = Ticker(symbol="BBRI", name="BRI", index_id=lq.id, is_active=True)
+            other = Ticker(
+                symbol="ZZZZ", name="Other", index_id=lq.id, is_active=True, exchange="XYZ"
+            )
+            db.add_all([ms, idx_t, other])
+            db.flush()
+            for t in (idx_t, other):
+                for i in range(3):
+                    db.add(
+                        DailyPrice(
+                            ticker_id=t.id,
+                            date=start + timedelta(days=i),
+                            open=1,
+                            high=2,
+                            low=0.5,
+                            close=1.5,
+                            volume=10,
+                        )
+                    )
+            for i in range(3):
+                db.add(
+                    MacroObservation(
+                        series_id=ms.id, date=start + timedelta(days=i), value=7000.0 + i
+                    )
+                )
+            db.commit()
+        with factory() as db:
+            inputs = {"ohlcv", "index_close"}
+            (bbri,) = stream_ticker_bars(db, symbols=["BBRI"], required_inputs=inputs)
+            assert [b.indicators.get("index_close") for b in bbri.bars] == [7000.0, 7001.0, 7002.0]
+            (zzzz,) = stream_ticker_bars(db, symbols=["ZZZZ"], required_inputs=inputs)
+            assert all("index_close" not in b.indicators for b in zzzz.bars)
+    finally:
+        engine.dispose()
