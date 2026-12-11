@@ -21,7 +21,7 @@ from app.lab.engine import (
     simulate,
     trade_stats,
 )
-from app.macro.series import INDEX_LEVEL_SERIES
+from app.macro.series import index_level_series_for
 from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 from app.schemas.lab import LabAuditRequest
@@ -176,8 +176,16 @@ def _exit_dates(db: Session, rows: Sequence[_Row]) -> dict[int, date]:
 def _benchmark(
     db: Session, code: str | None, first: date | None, last: date | None, points: Sequence[date]
 ) -> dict[str, Any] | None:
-    """Buy-and-hold of the index from the first entry to the last exit, rebased to 100."""
-    series = INDEX_LEVEL_SERIES.get(code or "")
+    """Buy-and-hold of the index from the first entry to the last exit, rebased to 100.
+
+    A home index without a level series (LQ45) falls back to its exchange's broad index (#290).
+    """
+    exchange = (
+        db.execute(select(Index.exchange).where(Index.code == code)).scalar_one_or_none()
+        if code
+        else None
+    )
+    series = index_level_series_for(code, exchange)
     if series is None or first is None or last is None:
         return None
     obs = db.execute(
