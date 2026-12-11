@@ -3448,6 +3448,14 @@
             "title": "Rules",
             "type": "array"
           },
+          "seed": {
+            "default": 0,
+            "description": "Seed of the same-day tie-break hash (after liquidity tier)",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
           "start": {
             "anyOf": [
               {
@@ -3471,6 +3479,16 @@
         "properties": {
           "all_signals": {
             "$ref": "#/components/schemas/LabTradeStats"
+          },
+          "benchmark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabBenchmark"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "equity": {
             "items": {
@@ -3512,6 +3530,10 @@
             "title": "Rules",
             "type": "array"
           },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
           "taken": {
             "$ref": "#/components/schemas/LabTradeStats"
           },
@@ -3535,6 +3557,8 @@
           "all_signals",
           "taken",
           "portfolio",
+          "benchmark",
+          "seed",
           "rules",
           "equity",
           "monthly",
@@ -3542,6 +3566,77 @@
           "trades_truncated"
         ],
         "title": "LabAuditResponse",
+        "type": "object"
+      },
+      "LabBenchmark": {
+        "properties": {
+          "cagr_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cagr Pct"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/LabBenchmarkPoint"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "index_code": {
+            "title": "Index Code",
+            "type": "string"
+          },
+          "series": {
+            "title": "Series",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "total_return_pct": {
+            "title": "Total Return Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "index_code",
+          "series",
+          "start",
+          "end",
+          "total_return_pct",
+          "cagr_pct",
+          "equity"
+        ],
+        "title": "LabBenchmark",
+        "type": "object"
+      },
+      "LabBenchmarkPoint": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "equity"
+        ],
+        "title": "LabBenchmarkPoint",
         "type": "object"
       },
       "LabEquityPoint": {
@@ -3608,6 +3703,21 @@
             ],
             "title": "Cagr Pct"
           },
+          "capped_trades": {
+            "title": "Capped Trades",
+            "type": "integer"
+          },
+          "excess_total_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excess Total Return Pct"
+          },
           "final_equity": {
             "title": "Final Equity",
             "type": "number"
@@ -3659,12 +3769,14 @@
           "start_equity",
           "final_equity",
           "total_return_pct",
+          "excess_total_return_pct",
           "cagr_pct",
           "max_drawdown_pct",
           "first_entry",
           "last_exit",
           "skipped_capacity",
-          "skipped_same_ticker"
+          "skipped_same_ticker",
+          "capped_trades"
         ],
         "title": "LabPortfolio",
         "type": "object"
@@ -3756,6 +3868,10 @@
             "title": "Rule Index",
             "type": "integer"
           },
+          "skipped_capacity": {
+            "title": "Skipped Capacity",
+            "type": "integer"
+          },
           "taken": {
             "$ref": "#/components/schemas/LabTradeStats"
           }
@@ -3765,6 +3881,7 @@
           "detector_id",
           "detector_version",
           "matched",
+          "skipped_capacity",
           "taken"
         ],
         "title": "LabRuleStats",

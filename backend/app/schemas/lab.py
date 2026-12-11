@@ -36,6 +36,12 @@ class LabAuditRequest(BaseModel):
     exit: Literal["invalidation", "horizon"] = "invalidation"
     max_positions: int = Field(10, ge=1, le=100)
     one_per_ticker: bool = True
+    seed: int = Field(
+        0,
+        ge=0,
+        le=2_147_483_647,
+        description="Seed of the same-day tie-break hash (after liquidity tier)",
+    )
 
 
 class LabTradeStats(BaseModel):
@@ -52,6 +58,7 @@ class LabRuleStats(BaseModel):
     detector_id: str
     detector_version: str
     matched: int
+    skipped_capacity: int
     taken: LabTradeStats
 
 
@@ -59,12 +66,29 @@ class LabPortfolio(BaseModel):
     start_equity: float
     final_equity: float
     total_return_pct: float
+    excess_total_return_pct: Optional[float]
     cagr_pct: Optional[float]
     max_drawdown_pct: float
     first_entry: Optional[str]
     last_exit: Optional[str]
     skipped_capacity: int
     skipped_same_ticker: int
+    capped_trades: int
+
+
+class LabBenchmarkPoint(BaseModel):
+    date: str
+    equity: float
+
+
+class LabBenchmark(BaseModel):
+    index_code: str
+    series: str
+    start: str
+    end: str
+    total_return_pct: float
+    cagr_pct: Optional[float]
+    equity: list[LabBenchmarkPoint]
 
 
 class LabEquityPoint(BaseModel):
@@ -101,6 +125,8 @@ class LabAuditResponse(BaseModel):
     all_signals: LabTradeStats
     taken: LabTradeStats
     portfolio: LabPortfolio
+    benchmark: Optional[LabBenchmark]
+    seed: int
     rules: list[LabRuleStats]
     equity: list[LabEquityPoint]
     monthly: list[LabMonth]
