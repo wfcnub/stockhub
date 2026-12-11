@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Integer, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.detectors import get_detector
@@ -65,11 +65,15 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
             f"Unknown bucket key(s) for detector '{det.id}': {', '.join(unknown)}. "
             f"Allowed: {', '.join(det.bucket_keys)}"
         )
-    ret = (
-        SignalOutcome.exit_return_pct
-        if req.exit == "invalidation"
-        else SignalOutcome.net_return_pct
-    )
+    # exit=horizon books the bar-H return, so the trade also exits at bar H. The stored
+    # exit_bar of an invalidated outcome is the invalidation bar: using it here would free the
+    # slot early on a return that is only known H bars later (look-ahead, #269).
+    ret: Any  # a mapped column or a literal
+    exit_bar: Any
+    if req.exit == "invalidation":
+        ret, exit_bar = SignalOutcome.exit_return_pct, SignalOutcome.exit_bar
+    else:
+        ret, exit_bar = SignalOutcome.net_return_pct, literal(req.horizon, Integer)
     stmt = (
         select(
             SignalEvent.id,
@@ -81,7 +85,7 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
             SignalEvent.signal_date,
             SignalOutcome.status,
             ret.label("ret"),
-            SignalOutcome.exit_bar,
+            exit_bar.label("exit_bar"),
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
@@ -189,7 +193,13 @@ def run_audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
         if len(seen) > MAX_MATCHED:
             raise LabError(f"more than {MAX_MATCHED} signals match; narrow the rules or dates")
     rows = list(seen.values())
-    resolved = [r for r in rows if r.status != "pending" and r.return_pct is not None]
+    # Pending = not yet resolved for this exit mode: ungraded, an invalidated signal whose bar H
+    # has not printed yet (exit=horizon), or no stored bar on the exit date.
+    resolved = [
+        r
+        for r in rows
+        if r.status != "pending" and r.return_pct is not None and r.exit_bar is not None
+    ]
     exits = _exit_dates(db, resolved)
     cands = [
         Candidate(
