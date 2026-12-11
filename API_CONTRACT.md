@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.21.0)
+# StockHub API Contract (v1.21.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1760,7 +1760,7 @@ Live detector leaderboard with a shadow paper portfolio per detector (#154). Rea
 Query: `horizon` (default each detector's default horizon; a detector that does not grade it shows no live signals), `index_code` (`404` if unknown), `window_days` (default 90, 7-730), `min_trades` (default 10), `max_positions` (default 10, slots of the paper portfolio as in `POST /lab/audit`), `as_of` (ISO date `YYYY-MM-DD`, end of the rolling window, default today; `400` if it is not a real date).
 
 - **Live** signal: stored within 5 calendar days (`live_lag_days`) of its signal date, i.e. found by the daily scan; signals a later backfill stored are left out. Default detector versions only.
-- Each live signal is re-priced from when it was **seen**: entry at the close of the first stored bar after the local date (ticker timezone) of `created_at`, exit at the graded exit (invalidation close or bar H), less the grading fee. A signal resolved before that entry bar gives no trade. `avg_lag_bars` is the mean number of bars from the signal bar to that entry.
+- Each live signal is re-priced from when it was **seen**: entry at the close of the first stored bar after the local date (ticker timezone) of `created_at`, exit at the close of the graded exit bar (invalidation bar or bar H), less the grading fee. Both closes are read from the same stored bar series, so a later split adjustment of the history does not change the return. A signal resolved before that entry bar gives no trade. `avg_lag_bars` is the mean number of bars from the signal bar to that entry.
 - `window_expectancy_pct`: mean re-priced return of live trades whose exit date is in `(as_of - window_days, as_of]`; `window_graded_expectancy_pct` is the same trades at the graded (signal-close) entry, for comparison.
 - `status`: `negative` when `window_expectancy_pct < 0` with at least `min_trades` trades (the detector loses money live), `positive` when it is 0 or more, `low_sample` under `min_trades`, `no_live_data` without trades in the window.
 - `paper`: all live trades since the first one (not windowed), realised equity as in `POST /lab/audit`.
@@ -1835,6 +1835,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.21.2 | 2026-12-11 | `GET /lab/shadow` fix (#270): the live exit price is the stored close of the graded exit bar instead of one rebuilt from the signal's stored `entry_price`, so a split-adjusted price history no longer mixes units. No shape change. |
 | 1.21.0 | 2026-12-11 | New `GET /lab/shadow` (#154): live detector leaderboard. Rolling live expectancy per detector from signals the daily scan stored (re-priced from the first bar after they were seen), `negative` flag below 0, and a shadow paper portfolio per detector. Read-only. |
 | 1.20.0 | 2026-12-11 | New `POST /lab/audit` (#153): strategy lab. Combines detector rules (bucket, sub-type, direction filters) plus index, tier and date filters over stored graded signals and returns per-trade stats, a slot-based realised equity curve with drawdown, a monthly return table and the taken trades. Read-only. |
 | 1.19.2 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
