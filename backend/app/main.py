@@ -11,6 +11,7 @@ from app.config import settings
 from app.db.database import SessionLocal, engine
 from app.routers import (
     alerts,
+    calendar,
     divergences,
     fundamentals,
     fx,
@@ -80,6 +81,7 @@ app.include_router(fx.router, prefix="/api/v1", tags=["fx"])
 app.include_router(data_health.router, prefix="/api/v1", tags=["health"])
 app.include_router(regime.router, prefix="/api/v1", tags=["market"])
 app.include_router(lab.router, prefix="/api/v1", tags=["lab"])
+app.include_router(calendar.router, prefix="/api/v1", tags=["calendar"])
 
 
 @app.get("/", response_model=RootResponse)

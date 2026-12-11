@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -208,3 +208,17 @@ def test_shadow_exit_survives_split_adjustment(
     assert after["pocket_pivot"] == pytest.approx((130 / 110.5 - 1) * 100 - 0.2, abs=1e-4)
     assert after["mean_reversion"] == pytest.approx((175 / 178.5 - 1) * 100 - 0.2, abs=1e-4)
     assert after == pytest.approx(before, abs=1e-4)
+
+
+def test_shadow_index_return_falls_back_to_exchange_index(
+    client: TestClient, db_session: Session, days: list[date]
+) -> None:
+    """#290: LQ45-home tickers get the JCI (JKSE) index return instead of none."""
+    idx = db_session.execute(select(Index).where(Index.code == "JCI")).scalar_one()
+    idx.code = "LQ45"
+    db_session.commit()
+    r = client.get("/api/v1/lab/shadow", params={"as_of": days[-1].isoformat(), "min_trades": 1})
+    assert r.status_code == 200, r.text
+    pp = {x["detector_id"]: x for x in r.json()["detectors"]}["pocket_pivot"]
+    assert pp["window_index_trades"] == 1
+    assert pp["window_index_return_pct"] == pytest.approx((1150 / 1050 - 1) * 100, abs=1e-4)

@@ -408,3 +408,39 @@ def fetch_company_info(symbol: str, suffix: str = "") -> dict[str, Any]:
     with _no_info_lock:
         _no_info_symbols.add(full_symbol)
     return info
+
+
+def fetch_earnings_dates(
+    symbol: str, suffix: str = "", tz: str = "UTC", limit: int = 16
+) -> list[tuple[date, str]]:
+    """Earnings dates Yahoo knows for a symbol (#282): ``(local date, status)``, oldest first.
+
+    ``status`` is ``reported`` when Yahoo has the reported EPS for that date, else ``scheduled``
+    (a company-confirmed date or Yahoo's estimate; the source does not say which). Timestamps
+    are converted to the ticker's exchange time zone before taking the date.
+    """
+    configure_cache()
+    full_symbol = _full_symbol(symbol, suffix)
+    ticker = yf.Ticker(full_symbol, session=get_session())
+    frame = yahoo_call(
+        lambda: ticker.get_earnings_dates(limit=limit), what=f"{full_symbol} earnings dates"
+    )
+    return parse_earnings_dates(frame, tz)
+
+
+def parse_earnings_dates(frame: Optional[pd.DataFrame], tz: str = "UTC") -> list[tuple[date, str]]:
+    """Turn a yfinance ``get_earnings_dates`` frame into ``(date, status)`` rows."""
+    if frame is None or frame.empty:
+        return []
+    rows: dict[date, str] = {}
+    reported = frame["Reported EPS"] if "Reported EPS" in frame.columns else None
+    for pos, stamp in enumerate(frame.index):
+        try:
+            ts = pd.Timestamp(stamp)
+            ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts
+            day = ts.tz_convert(tz).date()
+        except Exception:  # an unparsable stamp is skipped, not fatal
+            continue
+        done = reported is not None and pd.notna(reported.iloc[pos])
+        rows[day] = "reported" if done or rows.get(day) == "reported" else "scheduled"
+    return sorted(rows.items())

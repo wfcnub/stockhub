@@ -49,7 +49,7 @@ from sqlalchemy.orm import Session
 
 from app.detectors import list_detectors
 from app.lab.engine import START_EQUITY, Candidate, simulate, trade_stats
-from app.macro.series import INDEX_LEVEL_SERIES
+from app.macro.series import index_level_series_for
 from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 
@@ -100,10 +100,16 @@ class LiveData:
     resolved_before_entry: dict[str, int] = field(default_factory=dict)
 
 
-def _index_levels(db: Session, codes: set[str], first: date) -> dict[str, list[tuple[date, float]]]:
+def _index_levels(
+    db: Session, codes: dict[str, str | None], first: date
+) -> dict[str, list[tuple[date, float]]]:
+    """Level history per home index code; ``codes`` maps index code to its exchange.
+
+    A home index without a level series (LQ45) falls back to its exchange's broad index (#290).
+    """
     out: dict[str, list[tuple[date, float]]] = {}
-    for code in codes:
-        series = INDEX_LEVEL_SERIES.get(code)
+    for code, exchange in codes.items():
+        series = index_level_series_for(code, exchange)
         if series is None:
             continue
         out[code] = [
@@ -162,6 +168,7 @@ def load_live_trades(db: Session, *, horizon: int | None, index_code: str | None
                 SignalEvent.created_at,
                 SignalEvent.liquidity_tier,
                 Index.code.label("index_code"),
+                Index.exchange.label("index_exchange"),
                 SignalOutcome.status,
                 SignalOutcome.exit_return_pct,
                 SignalOutcome.exit_bar,
@@ -193,7 +200,9 @@ def load_live_trades(db: Session, *, horizon: int | None, index_code: str | None
         return out
     tickers = sorted({int(r.ticker_id) for r in rows_all})
     first = min(r.signal_date for r in rows_all)
-    levels = _index_levels(db, {str(r.index_code) for r in rows_all if r.index_code}, first)
+    levels = _index_levels(
+        db, {str(r.index_code): r.index_exchange for r in rows_all if r.index_code}, first
+    )
     series: dict[int, list[tuple[date, float, float]]] = {}  # date, open, close
     for tid, d, o, c in db.execute(
         select(DailyPrice.ticker_id, DailyPrice.date, DailyPrice.open, DailyPrice.close)

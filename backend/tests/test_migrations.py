@@ -39,6 +39,7 @@ APP_TABLES = {
     "corporate_actions",
     "price_revisions",
     "market_regimes",
+    "calendar_events",
 }
 
 
