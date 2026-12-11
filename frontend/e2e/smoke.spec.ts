@@ -465,6 +465,32 @@ test.describe('ticker chart', () => {
     expect(problems).toEqual([]);
   });
 
+  test('regime badge and dividend/split markers (#149)', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    // BBCA's home index in the mock is LQ45, so the badge falls back to JCI, the IDX broad index.
+    await page.goto('/tickers/BBCA');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    const badge = page.getByTestId('regime-badge');
+    await expect(badge).toHaveAttribute('data-regime', 'bull');
+    await expect(badge).toContainText('JCI · Bull');
+    await expect(badge).toContainText(/since \d{2} \w{3} \d{4}/);
+
+    await page.getByRole('button', { name: /Overlays/i }).click();
+    await page.getByRole('switch', { name: 'Dividends and splits' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/events=1/);
+    await expect(page.getByRole('list', { name: 'Chart legend' })).toContainText('D Ex-dividend');
+    await page.waitForLoadState('networkidle');
+
+    // A US ticker uses SP500, which the mock (like production today) has not onboarded: no badge, no error.
+    await page.goto('/tickers/NASDAQ%3AAAPL?events=1');
+    await expect(page.getByRole('heading', { level: 2, name: 'AAPL' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Chart legend' })).toContainText('S Split');
+    await page.waitForLoadState('networkidle');
+    await expect(badge).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
   test('trade ticket sizes a position from the last close without placing orders', async ({ page, problems }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA');

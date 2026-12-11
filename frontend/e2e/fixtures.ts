@@ -2,10 +2,11 @@ import { test as base, expect } from '@playwright/test';
 
 /**
  * Collects what a user would experience as broken: uncaught errors, console errors and failed requests.
- * The one allowed failure is `GET /sync/progress` answering 404, which the API does when no sync runs and
- * the dashboard treats as "idle".
+ * Allowed failures: `GET /sync/progress` answering 404, which the API does when no sync runs and the
+ * dashboard treats as "idle", and `GET /market/regime` for SP500 or NDX answering 404 until those indexes
+ * are onboarded, which hides the regime badge (#149).
  */
-const EXPECTED_FAILURES = [/\/sync\/progress/];
+const EXPECTED_FAILURES = [/\/sync\/progress/, /\/market\/regime\?index_code=(SP500|NDX)\b/];
 
 export const test = base.extend<{ problems: string[] }>({
   // `provide` is Playwright's fixture callback (usually named `use`, which the react-hooks lint rule mistakes for a hook).

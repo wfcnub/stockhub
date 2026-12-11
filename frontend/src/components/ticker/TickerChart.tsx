@@ -14,6 +14,7 @@ import {
 import type { ISeriesMarkersPluginApi, MouseEventParams, Time } from 'lightweight-charts';
 import { useTheme } from 'next-themes';
 import type {
+  CorporateActionItem,
   ChartDataPoint,
   TimeRangeValue,
   DivergenceEvent,
@@ -56,6 +57,13 @@ import {
   parseMarkerId,
   SignalLevelsPrimitive,
 } from '@/lib/signalAudit';
+import {
+  buildEventMarkers,
+  describeChartEvent,
+  mergeMarkers,
+  placeChartEvents,
+  type ChartEvent,
+} from '@/lib/chartEvents';
 import { ChartToolbar, type DivergenceOverlayOptions } from '@/components/ticker/ChartToolbar';
 import { SignalAuditPanel } from '@/components/ticker/SignalAuditPanel';
 import { Card } from '@/components/ui/card';
@@ -72,6 +80,7 @@ import {
 } from '@/lib/format';
 
 const CHART_HEIGHT = 540;
+const EMPTY_ACTIONS: readonly CorporateActionItem[] = [];
 const XL_MEDIA_QUERY = '(min-width: 1280px)';
 
 function subscribeXlMedia(onStoreChange: () => void): () => void {
@@ -145,6 +154,10 @@ export interface TickerChartProps {
   histLayers: DetectorId[];
   horizon: SignalAuditHorizon;
   selectedSignalId: string | null;
+  /** Dividend and split markers (#149); off unless the page turns them on. */
+  showEvents?: boolean;
+  corporateActions?: readonly CorporateActionItem[];
+  onShowEventsChange?: (checked: boolean) => void;
   onRangeChange: (range: TimeRangeValue) => void;
   onMAChange: (periods: number[]) => void;
   onShowRsiChange: (checked: boolean) => void;
@@ -181,6 +194,9 @@ export function TickerChart({
   histLayers,
   horizon,
   selectedSignalId,
+  showEvents = false,
+  corporateActions = EMPTY_ACTIONS,
+  onShowEventsChange,
   onRangeChange,
   onMAChange,
   onShowRsiChange,
@@ -236,6 +252,23 @@ export function TickerChart({
   );
 
   const dataByDate = useMemo(() => new Map(data.map((point) => [point.date, point])), [data]);
+  const chartEvents = useMemo(
+    () =>
+      showEvents
+        ? placeChartEvents(
+            corporateActions,
+            data.map((point) => point.date),
+          )
+        : [],
+    [showEvents, corporateActions, data],
+  );
+  const chartEventsByDate = useMemo(() => {
+    const byDate = new Map<string, ChartEvent[]>();
+    for (const event of chartEvents) {
+      byDate.set(event.barDate, [...(byDate.get(event.barDate) ?? []), event]);
+    }
+    return byDate;
+  }, [chartEvents]);
   const latestStateRef = useRef({
     data,
     dataByDate,
@@ -832,17 +865,23 @@ export function TickerChart({
     queueOverlayRenderRef.current?.();
   }, [divergences, triangles, hasDivergenceOverlay, hasTriangleOverlay, divergenceOptions, showRsi, hasChartData]);
 
-  // Sync historical signal markers via Lightweight Charts v5 createSeriesMarkers.
+  // Sync historical signal markers and chart events via Lightweight Charts v5 createSeriesMarkers. One
+  // plugin holds both so markers on the same bar stack instead of overlapping.
   useEffect(() => {
     const markersPlugin = seriesRef.current.signalMarkers;
     if (!markersPlugin) return;
-    if (historyEvents.length === 0) {
+    if (historyEvents.length === 0 && chartEvents.length === 0) {
       markersPlugin.setMarkers([]);
       return;
     }
     const themeColors = getChartThemeColors();
-    markersPlugin.setMarkers(buildSignalMarkers(historyEvents, horizon, themeColors, selectedNumericSignalId));
-  }, [historyEvents, horizon, selectedNumericSignalId, themeRefreshKey, hasChartData]);
+    markersPlugin.setMarkers(
+      mergeMarkers(
+        buildSignalMarkers(historyEvents, horizon, themeColors, selectedNumericSignalId),
+        buildEventMarkers(chartEvents, themeColors),
+      ),
+    );
+  }, [historyEvents, chartEvents, horizon, selectedNumericSignalId, themeRefreshKey, hasChartData]);
 
   // Sync pinned signal price levels (entry, invalidation, target) via canvas primitive.
   useEffect(() => {
@@ -914,6 +953,7 @@ export function TickerChart({
           showMacd={showMacd}
           macdType={macdType}
           overlays={overlays}
+          showEvents={showEvents}
           histLayers={histLayers}
           auditOpen={auditOpen}
           divergenceOptions={divergenceOptions}
@@ -923,6 +963,7 @@ export function TickerChart({
           onShowMacdChange={onShowMacdChange}
           onMacdTypeChange={onMacdTypeChange}
           onOverlaysChange={onOverlaysChange}
+          onShowEventsChange={onShowEventsChange}
           onDivergenceOptionsChange={setDivergenceOptions}
           onAuditOpenChange={setAuditOpen}
         />
@@ -954,6 +995,16 @@ export function TickerChart({
               {cursorReadout.maValues.map((maValue) => (
                 <span key={maValue.period} style={{ color: `var(--ma-${maValue.period})` }}>
                   MA{maValue.period} {maValue.value !== null ? formatQuote(maValue.value) : '-'}
+                </span>
+              ))}
+              {(chartEventsByDate.get(cursorReadout.date) ?? []).map((event) => (
+                <span
+                  key={`${event.action.action_type}-${event.action.ex_date}`}
+                  data-testid="hud-event-pill"
+                  className="ml-1 inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                >
+                  {describeChartEvent(event.action, currency)}
+                  {event.action.ex_date !== event.barDate ? ` (ex-date ${formatDateLabel(event.action.ex_date)})` : ''}
                 </span>
               ))}
               {hoveredSignal ? (
@@ -1019,6 +1070,12 @@ export function TickerChart({
               <LegendItem color="var(--negative)" label="Bearish breakout" />
             </>
           ) : null}
+          {showEvents ? (
+            <>
+              <LegendItem color="var(--chart-1)" label="D Ex-dividend" swatch="dot" />
+              <LegendItem color="var(--signal-aggressive)" label="S Split" swatch="block" />
+            </>
+          ) : null}
           {histLayers.length > 0 ? (
             <>
               <LegendItem color="var(--positive)" label="Signal hit" swatch="block" />
@@ -1061,11 +1118,13 @@ function LegendItem({
   color: string;
   label: string;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
-  swatch?: 'line' | 'block';
+  swatch?: 'line' | 'block' | 'dot';
 }) {
   return (
     <li className="flex shrink-0 items-center gap-1.5">
-      {swatch === 'block' ? (
+      {swatch === 'dot' ? (
+        <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: color }} />
+      ) : swatch === 'block' ? (
         <span aria-hidden="true" className="h-3 w-1.5 rounded-[2px]" style={{ backgroundColor: color }} />
       ) : (
         <span aria-hidden="true" className="w-4" style={{ borderTop: `2px ${lineStyle} ${color}` }} />

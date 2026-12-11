@@ -335,6 +335,20 @@ export type FundamentalsCoverageResponse = Schemas['FundamentalsCoverageResponse
 
 /** `GET /fx/rates` (#143): units of each quote currency for one unit of `base`. */
 export type FxRatesResponse = Schemas['FxRatesResponse'];
+
+// ============ Chart events and market regime (#149) ============
+
+export type CorporateActionItem = Schemas['CorporateActionItem'];
+export type CorporateActionsResponse = Schemas['CorporateActionsResponse'];
+export type MarketRegimeResponse = Schemas['MarketRegimeResponse'];
+export type RegimeDay = Schemas['RegimeDayOut'];
+export type RegimeState = NonNullable<RegimeDay['state']>;
+
+export interface MarketRegimeParams {
+  index_code?: string;
+  start?: string;
+  end?: string;
+}
 export type FundamentalsFieldCoverage = Schemas['FundamentalsFieldCoverage'];
 export type FundamentalsScreenerParams = NonNullable<
   operations['fundamentals_screener_api_v1_screener_fundamentals_get']['parameters']['query']
