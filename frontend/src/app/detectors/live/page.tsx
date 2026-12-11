@@ -49,7 +49,7 @@ function ShadowLeaderboardContent() {
   const detectorName = (id: string) => detectors.find((d) => d.id === id)?.name ?? id;
   const data = result.data;
   const summary = data ? summarizeShadow(data.detectors) : null;
-  const belowZero = data?.detectors.filter((r) => r.status === 'negative') ?? [];
+  const belowZero = data?.detectors.filter((r) => r.status === 'below_zero') ?? [];
 
   const error = result.error;
   const errorTitle =
@@ -65,8 +65,9 @@ function ShadowLeaderboardContent() {
         <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <p className="text-muted-foreground">
           Paper, in-sample results, not validated. Only signals the daily scan stored within {data?.live_lag_days ?? 5}{' '}
-          days of their date count as live; backfilled history is left out. Each live trade enters at the close of the
-          first bar after it was seen and exits at its graded exit, after fees. The paper portfolio is simulated, no
+          days of their date count as live; backfilled history is left out. Each live trade enters at the open of the
+          first bar after it was seen (the first fill you could get after the evening scan) and exits at its graded
+          exit, after fees. Signals that resolved before that entry give no trade. The paper portfolio is simulated, no
           orders are placed. Most detectors will show a low sample until live trades build up. This is a research view,
           not a trade recommendation.
         </p>
@@ -139,8 +140,8 @@ function ShadowLeaderboardContent() {
               <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <p>
                 Below zero (live): {belowZero.map((r) => detectorName(r.detector_id)).join(', ')}. Their average paper
-                return is below zero over at least {data.min_trades} live trades in this window. That is not a validated
-                verdict on the detector.
+                return is below zero over at least {data.min_trades} live trades in this window. That is the sign of the
+                mean, not a significance test or a validated verdict on the detector.
               </p>
             </div>
           ) : null}

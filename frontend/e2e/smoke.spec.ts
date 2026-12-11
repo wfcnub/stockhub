@@ -157,10 +157,12 @@ test.describe('live detector leaderboard (#154)', () => {
     problems,
   }) => {
     await page.goto('/detectors/live');
-    await expect(page.getByRole('heading', { name: '4 detectors · 45 live trades in 90 days' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '4 detectors · 68 live trades in 90 days' })).toBeVisible();
     await expect(page.getByTestId('shadow-row')).toHaveCount(4);
     await expect(page.getByTestId('shadow-below-zero-note')).toContainText('Triangle');
-    await expect(page.locator('[data-testid="shadow-row"][data-status="negative"]')).toContainText('Below zero (live)');
+    await expect(page.locator('[data-testid="shadow-row"][data-status="below_zero"]')).toContainText(
+      'Below zero (live)',
+    );
     await expect(page.getByTestId('shadow-sparkline')).toHaveCount(2);
 
     await page.getByRole('combobox', { name: 'Rolling window' }).click();

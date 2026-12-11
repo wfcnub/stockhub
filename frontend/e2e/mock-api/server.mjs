@@ -1559,7 +1559,7 @@ function tickerActions(raw) {
   };
 }
 
-// GET /lab/shadow (#154): divergence earns live, triangle loses live, pocket_pivot has a low sample.
+// GET /lab/shadow (#154, contract 1.23.0): divergence is above zero live, triangle below, pocket_pivot has a low sample.
 function shadowLeaderboard(q) {
   const indexCode = (q.get('index_code') || '').toUpperCase();
   if (indexCode && !indexes.some((x) => x.code === indexCode))
@@ -1595,6 +1595,10 @@ function shadowLeaderboard(q) {
     window_trades: 0,
     window_expectancy_pct: null,
     window_graded_expectancy_pct: null,
+    window_index_return_pct: null,
+    window_excess_pct: null,
+    window_index_trades: 0,
+    resolved_before_entry: 0,
     window_win_rate: null,
     avg_lag_bars: null,
     status: 'no_live_data',
@@ -1604,7 +1608,7 @@ function shadowLeaderboard(q) {
   return {
     as_of: asOf,
     window_days: windowDays,
-    min_trades: Number(q.get('min_trades') || 10),
+    min_trades: Number(q.get('min_trades') || 30),
     live_lag_days: 5,
     index_code: indexCode || null,
     detectors: [
@@ -1613,12 +1617,16 @@ function shadowLeaderboard(q) {
         {
           live_signals: 40,
           pending: 6,
-          window_trades: 28,
+          window_trades: 34,
           window_expectancy_pct: 0.84,
           window_graded_expectancy_pct: 1.02,
+          window_index_return_pct: 0.61,
+          window_excess_pct: 0.23,
+          window_index_trades: 34,
+          resolved_before_entry: 2,
           window_win_rate: 0.55,
           avg_lag_bars: 1,
-          status: 'positive',
+          status: 'above_zero',
         },
         [
           ['2026-10-01', 100.6],
@@ -1633,6 +1641,9 @@ function shadowLeaderboard(q) {
         window_trades: 3,
         window_expectancy_pct: 0.4,
         window_graded_expectancy_pct: 0.5,
+        window_index_return_pct: 0.2,
+        window_excess_pct: 0.2,
+        window_index_trades: 3,
         window_win_rate: 0.67,
         avg_lag_bars: 1,
         status: 'low_sample',
@@ -1642,12 +1653,16 @@ function shadowLeaderboard(q) {
         {
           live_signals: 19,
           pending: 1,
-          window_trades: 14,
+          window_trades: 31,
           window_expectancy_pct: -0.6,
           window_graded_expectancy_pct: -0.2,
+          window_index_return_pct: 0.3,
+          window_excess_pct: -0.9,
+          window_index_trades: 29,
+          resolved_before_entry: 1,
           window_win_rate: 0.43,
           avg_lag_bars: 1.2,
-          status: 'negative',
+          status: 'below_zero',
         },
         [
           ['2026-10-05', 99.5],

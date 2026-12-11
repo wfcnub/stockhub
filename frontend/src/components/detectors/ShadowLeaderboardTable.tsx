@@ -8,8 +8,8 @@ import type { ShadowDetectorRow, ShadowPaper, ShadowStatus } from '@/types';
 
 const STATUS_STYLE: Record<ShadowStatus, string> = {
   // Neutral colours on purpose: a sign over a short paper window is not a verdict on the detector.
-  negative: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
-  positive: 'border-border bg-muted/40 text-foreground',
+  below_zero: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+  above_zero: 'border-border bg-muted/40 text-foreground',
   low_sample: 'border-border bg-muted/40 text-muted-foreground',
   no_live_data: 'border-dashed border-border bg-muted/20 text-muted-foreground',
 };
@@ -83,7 +83,7 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
             </TableHead>
             <TableHead
               className="text-right"
-              title="Average net return of live trades, entered after the scan saw them."
+              title="Average net return of live trades, entered at the next open after the scan saw them."
             >
               Live expectancy
             </TableHead>
@@ -92,6 +92,18 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
             </TableHead>
             <TableHead className="text-right" title="Graded minus live expectancy. What seeing the signal late costs.">
               Lag cost
+            </TableHead>
+            <TableHead
+              className="text-right"
+              title="Average return of the ticker's home index over the same holding periods."
+            >
+              Index
+            </TableHead>
+            <TableHead
+              className="text-right"
+              title="Average of each trade's return minus the index over the same days (signed by direction)."
+            >
+              Excess
             </TableHead>
             <TableHead className="text-right">Win rate</TableHead>
             <TableHead className="text-right" title="Average bars from the signal bar to the live entry.">
@@ -111,7 +123,7 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                 key={row.detector_id}
                 data-testid="shadow-row"
                 data-status={row.status}
-                className={cn(row.status === 'negative' && 'bg-amber-500/5')}
+                className={cn(row.status === 'below_zero' && 'bg-amber-500/5')}
               >
                 <TableCell>
                   <div className="font-medium">{name}</div>
@@ -131,12 +143,20 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                   {row.pending > 0 ? (
                     <div className="text-[11px] text-muted-foreground">{formatInteger(row.pending)} open</div>
                   ) : null}
+                  {row.resolved_before_entry > 0 ? (
+                    <div
+                      className="text-[11px] text-muted-foreground"
+                      title="Signals that hit their exit before the live entry bar, so no trade was possible."
+                    >
+                      {formatInteger(row.resolved_before_entry)} gone before entry
+                    </div>
+                  ) : null}
                 </TableCell>
                 <TableCell
                   className={cn(
                     'text-right font-medium tabular-nums',
                     thin && 'text-muted-foreground',
-                    row.status === 'negative' && 'text-amber-800 dark:text-amber-300',
+                    row.status === 'below_zero' && 'text-amber-800 dark:text-amber-300',
                   )}
                 >
                   {formatSignedPct(row.window_expectancy_pct)}
@@ -145,6 +165,19 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                   {formatSignedPct(row.window_graded_expectancy_pct)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{formatSignedPct(lag)}</TableCell>
+                <TableCell
+                  className="text-right tabular-nums text-muted-foreground"
+                  title={
+                    row.window_index_trades < row.window_trades
+                      ? `${formatInteger(row.window_index_trades)} of ${formatInteger(row.window_trades)} trades have an index level.`
+                      : undefined
+                  }
+                >
+                  {formatSignedPct(row.window_index_return_pct)}
+                </TableCell>
+                <TableCell className={cn('text-right tabular-nums', thin && 'text-muted-foreground')}>
+                  {formatSignedPct(row.window_excess_pct)}
+                </TableCell>
                 <TableCell className={cn('text-right tabular-nums', thin && 'text-muted-foreground')}>
                   {formatRatePct(row.window_win_rate)}
                 </TableCell>

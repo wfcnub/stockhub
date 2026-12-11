@@ -41,6 +41,10 @@ function row(overrides: Partial<ShadowDetectorRow>): ShadowDetectorRow {
     window_trades: 0,
     window_expectancy_pct: null,
     window_graded_expectancy_pct: null,
+    window_index_return_pct: null,
+    window_excess_pct: null,
+    window_index_trades: 0,
+    resolved_before_entry: 0,
     window_win_rate: null,
     avg_lag_bars: null,
     status: 'no_live_data',
@@ -52,7 +56,7 @@ function row(overrides: Partial<ShadowDetectorRow>): ShadowDetectorRow {
 const LEADERBOARD: ShadowLeaderboardResponse = {
   as_of: '2026-12-11',
   window_days: 90,
-  min_trades: 10,
+  min_trades: 30,
   live_lag_days: 5,
   index_code: null,
   detectors: [
@@ -63,9 +67,13 @@ const LEADERBOARD: ShadowLeaderboardResponse = {
       window_trades: 31,
       window_expectancy_pct: 0.84,
       window_graded_expectancy_pct: 1.02,
+      window_index_return_pct: 0.61,
+      window_excess_pct: 0.23,
+      window_index_trades: 31,
+      resolved_before_entry: 2,
       window_win_rate: 0.55,
       avg_lag_bars: 1,
-      status: 'positive',
+      status: 'above_zero',
       paper: {
         trades: 28,
         final_equity: 102.3,
@@ -80,12 +88,12 @@ const LEADERBOARD: ShadowLeaderboardResponse = {
     }),
     row({
       detector_id: 'divergence',
-      window_trades: 14,
+      window_trades: 30,
       window_expectancy_pct: -0.6,
       window_graded_expectancy_pct: -0.2,
       window_win_rate: 0.43,
       avg_lag_bars: 1.2,
-      status: 'negative',
+      status: 'below_zero',
     }),
     row({ detector_id: 'triangle', window_trades: 3, window_expectancy_pct: 1.5, status: 'low_sample' }),
     row({ detector_id: 'rs_breakout' }),
@@ -127,7 +135,7 @@ describe('ShadowLeaderboardPage', () => {
   it('ranks detectors by live expectancy and notes the ones below zero', async () => {
     renderPage();
 
-    expect(await screen.findByRole('heading', { name: '4 detectors · 48 live trades in 90 days' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '4 detectors · 64 live trades in 90 days' })).toBeInTheDocument();
     expect(api.getShadowLeaderboard).toHaveBeenCalledWith({ window_days: 90 }, expect.anything());
     expect(screen.getByTestId('shadow-meta')).toHaveTextContent('as of 11 Dec 2026');
 
@@ -136,7 +144,7 @@ describe('ShadowLeaderboardPage', () => {
     );
 
     const rows = screen.getAllByTestId('shadow-row');
-    expect(rows.map((r) => r.dataset.status)).toEqual(['positive', 'negative', 'low_sample', 'no_live_data']);
+    expect(rows.map((r) => r.dataset.status)).toEqual(['above_zero', 'below_zero', 'low_sample', 'no_live_data']);
 
     const pivot = within(rows[0]);
     expect(pivot.getByText('Pocket pivot')).toBeInTheDocument();
@@ -146,6 +154,10 @@ describe('ShadowLeaderboardPage', () => {
     expect(pivot.getByText('+0.18%')).toBeInTheDocument();
     expect(pivot.getByText('55.0%')).toBeInTheDocument();
     expect(pivot.getByText('9 open')).toBeInTheDocument();
+    expect(pivot.getByText('2 gone before entry')).toBeInTheDocument();
+    // Index return and excess over the same holding periods.
+    expect(pivot.getByText('+0.61%')).toBeInTheDocument();
+    expect(pivot.getByText('+0.23%')).toBeInTheDocument();
     expect(pivot.getByRole('img', { name: 'Pocket pivot paper equity, +2.30% over 28 trades' })).toBeInTheDocument();
 
     expect(within(rows[1]).getByText('Below zero (live)')).toBeInTheDocument();

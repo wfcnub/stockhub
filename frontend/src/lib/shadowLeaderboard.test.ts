@@ -24,6 +24,10 @@ const row = (overrides: Partial<ShadowDetectorRow>): ShadowDetectorRow => ({
   window_trades: 0,
   window_expectancy_pct: null,
   window_graded_expectancy_pct: null,
+  window_index_return_pct: null,
+  window_excess_pct: null,
+  window_index_trades: 0,
+  resolved_before_entry: 0,
   window_win_rate: null,
   avg_lag_bars: null,
   status: 'no_live_data',
@@ -57,7 +61,7 @@ describe('shadow leaderboard url state', () => {
 
 describe('shadow leaderboard helpers', () => {
   it('describes each status with the min trade count', () => {
-    expect(shadowStatusCopy('negative', 10).label).toBe('Below zero (live)');
+    expect(shadowStatusCopy('below_zero', 30).label).toBe('Below zero (live)');
     expect(shadowStatusCopy('low_sample', 12).description).toContain('Fewer than 12');
   });
 
@@ -68,12 +72,12 @@ describe('shadow leaderboard helpers', () => {
 
   it('summarizes the rows', () => {
     const summary = summarizeShadow([
-      row({ status: 'negative', window_trades: 12 }),
-      row({ status: 'positive', window_trades: 20 }),
+      row({ status: 'below_zero', window_trades: 12 }),
+      row({ status: 'above_zero', window_trades: 20 }),
       row({ status: 'low_sample', window_trades: 3 }),
       row({ status: 'no_live_data' }),
     ]);
-    expect(summary).toEqual({ detectors: 4, negative: 1, positive: 1, thin: 2, liveTrades: 35 });
+    expect(summary).toEqual({ detectors: 4, belowZero: 1, aboveZero: 1, thin: 2, liveTrades: 35 });
   });
 
   it('draws a sparkline inside the box', () => {

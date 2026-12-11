@@ -39,15 +39,15 @@ export interface ShadowStatusCopy {
 
 export function shadowStatusCopy(status: ShadowStatus, minTrades: number): ShadowStatusCopy {
   switch (status) {
-    case 'negative':
+    case 'below_zero':
       return {
         label: 'Below zero (live)',
-        description: `Average live return is below zero over at least ${minTrades} paper trades in the window. Not a validated verdict on the detector.`,
+        description: `Average live return is below zero over at least ${minTrades} paper trades in the window. The sign of the mean, not a significance test or a verdict on the detector.`,
       };
-    case 'positive':
+    case 'above_zero':
       return {
         label: 'Above zero (live)',
-        description: `Average live return is zero or more over at least ${minTrades} paper trades in the window. Not a validated edge.`,
+        description: `Average live return is zero or more over at least ${minTrades} paper trades in the window. The sign of the mean, not a significance test or a validated edge.`,
       };
     case 'low_sample':
       return {
@@ -64,7 +64,7 @@ export function shadowStatusCopy(status: ShadowStatus, minTrades: number): Shado
 
 /**
  * Return lost to seeing the signal late: graded expectancy (entry at the signal close) minus live
- * expectancy (entry after the daily scan stored it). Positive means the delay costs money.
+ * expectancy (entry at the next open after the daily scan stored it). Positive means the delay costs money.
  */
 export function lagCostPct(row: Pick<ShadowDetectorRow, 'window_expectancy_pct' | 'window_graded_expectancy_pct'>) {
   const live = row.window_expectancy_pct;
@@ -75,8 +75,8 @@ export function lagCostPct(row: Pick<ShadowDetectorRow, 'window_expectancy_pct' 
 
 export interface ShadowSummary {
   detectors: number;
-  negative: number;
-  positive: number;
+  belowZero: number;
+  aboveZero: number;
   thin: number;
   liveTrades: number;
 }
@@ -84,8 +84,8 @@ export interface ShadowSummary {
 export function summarizeShadow(rows: ShadowDetectorRow[]): ShadowSummary {
   return {
     detectors: rows.length,
-    negative: rows.filter((r) => r.status === 'negative').length,
-    positive: rows.filter((r) => r.status === 'positive').length,
+    belowZero: rows.filter((r) => r.status === 'below_zero').length,
+    aboveZero: rows.filter((r) => r.status === 'above_zero').length,
     thin: rows.filter((r) => r.status === 'low_sample' || r.status === 'no_live_data').length,
     liveTrades: rows.reduce((sum, r) => sum + r.window_trades, 0),
   };
