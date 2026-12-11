@@ -374,6 +374,11 @@ def backfill_signals(
     )
 
 
+# Minimum trailing bars an incremental pass re-scans for detectors that read the home-index
+# close, which can post a day or more after the ticker's own bar (#268).
+INDEX_RESCAN_BARS = 10
+
+
 def run_incremental_signal_update(
     session_factory: sessionmaker[Session],
     *,
@@ -397,7 +402,12 @@ def run_incremental_signal_update(
         default=60,
     )
     # Load enough trailing bars to both scan the last `extra_bars` days AND resolve pending rows.
-    limit_bars = max(max_lookback, max_horizon) + max(1, extra_bars)
+    # Detectors that need the home-index close re-scan at least INDEX_RESCAN_BARS bars, so a
+    # bar whose index close posted late is still picked up (#268).
+    index_rescan = (
+        INDEX_RESCAN_BARS if any("index_close" in d.required_inputs for d in detectors) else 1
+    )
+    limit_bars = max(max_lookback, max_horizon) + max(1, extra_bars, index_rescan)
     now = datetime.now(timezone.utc)
 
     tickers_processed = 0
@@ -417,10 +427,13 @@ def run_incremental_signal_update(
         ):
             tickers_processed += 1
             if batch.bars:
-                start_idx = max(0, len(batch.bars) - max(1, extra_bars))
                 for det in detectors:
                     if len(batch.bars) < det.min_bars:
                         continue
+                    rescan = max(1, extra_bars)
+                    if "index_close" in det.required_inputs:
+                        rescan = max(rescan, INDEX_RESCAN_BARS)
+                    start_idx = max(0, len(batch.bars) - rescan)
                     signals = det.scan(batch.bars, start_idx=start_idx)
                     ev_ins, out_ins, out_res = _upsert_events_and_grade(
                         write_db,
