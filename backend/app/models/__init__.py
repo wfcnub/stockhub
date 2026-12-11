@@ -1,5 +1,6 @@
 from app.db.database import Base, SessionLocal, engine, get_db
 from app.models.alerts import ApiKey, WebhookDelivery, WebhookSubscription
+from app.models.calendar_event import CalendarEvent
 from app.models.corporate_action import CorporateAction
 from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
@@ -27,6 +28,7 @@ __all__ = [
     "SyncStatus",
     "PriceRevision",
     "MarketRegime",
+    "CalendarEvent",
     "KeyMetric",
     "SyncJob",
     "TechnicalIndicator",

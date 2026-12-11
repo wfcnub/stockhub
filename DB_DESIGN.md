@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.14.0)
+# StockHub Database Design (v1.15.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -500,6 +500,27 @@ Daily market regime per index (#144), written by `python -m app.regime compute` 
 
 ---
 
+### 22. calendar_events
+Earnings dates per ticker and central-bank meeting dates (#282), written by `python -m app.calendar_events sync`. `kind` is `earnings` (needs `ticker_id`), `fomc`, `boj` or `bi_rdg` (no ticker). `event_date` is the earnings date in the exchange time zone, or the decision day of a meeting (`starts_on` = first day). `status` is `reported` once Yahoo has the reported EPS. Dates are never edited: when a source moves a date that has not passed, the old row gets `superseded_at` and the new date is a new row with its own `first_seen_at`; past and reported rows are never superseded. Read by `GET /calendar/events` (`as_of` replays the calendar, so there is no look-ahead).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK |
+| kind | VARCHAR(16) | NOT NULL, `earnings` \| `fomc` \| `boj` \| `bi_rdg` |
+| ticker_id | INTEGER | NULL, FK -> tickers.id ON DELETE CASCADE; set exactly for `earnings` |
+| event_date | DATE | NOT NULL |
+| starts_on | DATE | NULL: first day of a multi-day meeting |
+| status | VARCHAR(16) | NOT NULL, DEFAULT `scheduled`, `scheduled` \| `reported` |
+| source | VARCHAR(16) | NOT NULL: `yahoo`, `fed`, `boj` or `bi` |
+| source_url | VARCHAR(255) | NULL |
+| first_seen_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| last_seen_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| superseded_at | TIMESTAMPTZ | NULL: when the source moved this date |
+
+Unique `(kind, ticker_id, event_date)` where `ticker_id IS NOT NULL` and unique `(kind, event_date)` where `ticker_id IS NULL`; indexes `ix_calendar_events_event_date` and `ix_calendar_events_ticker_id_event_date`.
+
+---
+
 ### 13. index_tickers
 Index membership (#140). One listing can belong to several indexes (e.g. JCI and LQ45, or S&P 500 and Nasdaq-100). Every ticker has a row for its home index; the sync adds and deactivates rows per index. `tickers.is_active` is false only when no active membership is left.
 
@@ -924,6 +945,29 @@ CREATE TABLE market_regimes (
     CONSTRAINT ck_market_regimes_state_valid CHECK (state IS NULL OR state IN ('crisis', 'bear', 'bull_volatile', 'bull', 'neutral')),
     CONSTRAINT fk_market_regimes_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE
 );
+
+CREATE TABLE calendar_events (
+    id BIGSERIAL NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    ticker_id INTEGER,
+    event_date DATE NOT NULL,
+    starts_on DATE,
+    status VARCHAR(16) DEFAULT 'scheduled' NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    source_url VARCHAR(255),
+    first_seen_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    last_seen_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    superseded_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT pk_calendar_events PRIMARY KEY (id),
+    CONSTRAINT ck_calendar_events_kind_valid CHECK (kind IN ('earnings', 'fomc', 'boj', 'bi_rdg')),
+    CONSTRAINT ck_calendar_events_status_valid CHECK (status IN ('scheduled', 'reported')),
+    CONSTRAINT ck_calendar_events_ticker_only_for_earnings CHECK ((kind = 'earnings') = (ticker_id IS NOT NULL)),
+    CONSTRAINT fk_calendar_events_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX uq_calendar_events_kind_ticker_id_event_date ON calendar_events (kind, ticker_id, event_date) WHERE ticker_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_calendar_events_kind_event_date ON calendar_events (kind, event_date) WHERE ticker_id IS NULL;
+CREATE INDEX ix_calendar_events_event_date ON calendar_events (event_date);
+CREATE INDEX ix_calendar_events_ticker_id_event_date ON calendar_events (ticker_id, event_date);
 ```
 
 ---
@@ -932,6 +976,7 @@ CREATE TABLE market_regimes (
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.15.0 | 2026-12-11 | Revision `0014` (calendar events, #282), expand-only: new `calendar_events` table (earnings and central-bank meeting dates, append-only with `superseded_at`). Chained onto `0013`. |
 | 1.14.0 | 2026-12-10 | Revision `0013` (market regime, #144), expand-only: new `market_regimes` table. Chained onto `0012` (#192, DB 1.13.0), which merged first. |
 | 1.13.0 | 2026-12-10 | Revision `0012` (corporate actions, #192), expand-only: new `corporate_actions` table. No stored price is rewritten. Chained onto `0010` (head after #193). |
 | 1.12.0 | 2026-12-10 | Revision `0010` (data health, #193), expand-only: new `price_revisions` table, written by the sync before a stored close is overwritten and pruned after `DATA_HEALTH_RETENTION_DAYS`. No existing table changes. Chained onto `0011` (#143, DB 1.11.0), which merged first; the head is now `0010`. |

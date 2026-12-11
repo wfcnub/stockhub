@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Calendar Events
+         * @description Earnings dates of a ticker and FOMC, BoJ and BI meeting dates. Read-only.
+         */
+        get: operations["get_calendar_events_api_v1_calendar_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/charts/{ticker_symbol}/divergences": {
         parameters: {
             query?: never;
@@ -1125,6 +1145,58 @@ export interface components {
         AvailableIndicatorTypesResponse: {
             /** Indicator Types */
             indicator_types: components["schemas"]["IndicatorTypeInfo"][];
+        };
+        /** CalendarEventItem */
+        CalendarEventItem: {
+            /**
+             * Event Date
+             * @description YYYY-MM-DD: earnings date, or the decision day of a meeting
+             */
+            event_date: string;
+            /**
+             * First Seen At
+             * @description When this date was first stored (ISO 8601, UTC)
+             */
+            first_seen_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "earnings" | "fomc" | "boj" | "bi_rdg";
+            /**
+             * Source
+             * @description yahoo, fed, boj or bi
+             */
+            source: string;
+            /** Source Url */
+            source_url?: string | null;
+            /**
+             * Starts On
+             * @description First day of a multi-day meeting
+             */
+            starts_on?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "reported";
+            /**
+             * Superseded At
+             * @description When the source moved this date; only with as_of in the past
+             */
+            superseded_at?: string | null;
+            /**
+             * Symbol
+             * @description Ticker symbol; null for central-bank events
+             */
+            symbol?: string | null;
+        };
+        /** CalendarEventsResponse */
+        CalendarEventsResponse: {
+            /** Data */
+            data: components["schemas"]["CalendarEventItem"][];
+            /** Total */
+            total: number;
         };
         /**
          * ChartIndicators
@@ -3647,6 +3719,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    get_calendar_events_api_v1_calendar_events_get: {
+        parameters: {
+            query?: {
+                /** @description Add this ticker's earnings dates */
+                symbol?: string | null;
+                /** @description First event date, YYYY-MM-DD (inclusive) */
+                from?: string | null;
+                /** @description Last event date, YYYY-MM-DD (inclusive) */
+                to?: string | null;
+                /** @description Comma-separated kinds; default all */
+                kinds?: string | null;
+                /** @description Replay the calendar as known at this instant (ISO 8601) */
+                as_of?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEventsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

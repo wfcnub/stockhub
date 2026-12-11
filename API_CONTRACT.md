@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.23.0)
+# StockHub API Contract (v1.25.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -63,6 +63,7 @@
 | `/market/regime` | GET | Daily market regime of an index (crisis, bear, bull_volatile, bull, neutral) |
 | `/lab/audit` | POST | Strategy lab: audit stored signals of several detector rules as one portfolio (#153) |
 | `/lab/shadow` | GET | Live detector leaderboard: rolling live expectancy and shadow paper portfolios (#154) |
+| `/calendar/events` | GET | Earnings dates of a ticker and FOMC, BoJ and BI meeting dates (#282) |
 
 Non-prefixed utility endpoints:
 - `GET /health`
@@ -1792,6 +1793,43 @@ Example numbers are illustrative only.
 
 ---
 
+## 21. Calendar events
+
+### GET /calendar/events
+
+Earnings dates per ticker and central-bank meeting dates, for chart markers (#282). Read-only; the data is filled by `python -m app.calendar_events sync` (daily data-jobs timer).
+
+**Query Parameters:**
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| symbol | string | null | Add this ticker's earnings dates (`404` for an unknown ticker). Without it only central-bank events are returned |
+| from | date | null | First event date, inclusive |
+| to | date | null | Last event date, inclusive (`400` if `from > to`) |
+| kinds | string | all | Comma-separated: `earnings`, `fomc`, `boj`, `bi_rdg` (`400` for an unknown kind) |
+| as_of | datetime | null | Replay the calendar as known at this instant (ISO 8601; no zone means UTC). Default: the current calendar |
+| limit | int | 500 | 1-2000 rows, oldest first |
+
+**Response:**
+```json
+{
+  "total": 2,
+  "data": [
+    {"kind": "bi_rdg", "symbol": null, "event_date": "2026-12-16", "starts_on": "2026-12-15",
+     "status": "scheduled", "source": "bi", "source_url": "https://www.bi.go.id/en/",
+     "first_seen_at": "2026-12-11T03:00:00+00:00", "superseded_at": null},
+    {"kind": "earnings", "symbol": "BBCA", "event_date": "2027-01-26", "starts_on": null,
+     "status": "scheduled", "source": "yahoo", "source_url": null,
+     "first_seen_at": "2026-12-11T03:00:00+00:00", "superseded_at": null}
+  ]
+}
+```
+
+- `event_date` is the earnings date in the ticker's exchange time zone, or the **decision day** (last day) of a meeting; `starts_on` is the first day of a two-day meeting. `status`: `reported` when Yahoo has the reported EPS for that date, else `scheduled` (a company-confirmed date or Yahoo's estimate; Yahoo does not say which).
+- **No look-ahead.** A stored date is never edited. When a source moves a date that has not passed yet, the old row gets `superseded_at` and the new date is added with its own `first_seen_at`. Past dates and `reported` rows are never retired. The default response omits superseded rows; with `as_of`, a row is returned when `first_seen_at <= as_of` and it was not superseded by then. Dates first stored by a later sync have a `first_seen_at` of that sync, so `as_of` before the first sync returns nothing: what the source said earlier cannot be rebuilt.
+- Sources: Fed (FOMC, public domain, https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm, 2021 on), Bank of Japan (monetary policy meetings, copying allowed with credit to the Bank of Japan and not for commercial use, https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm, the years that page lists, currently 2026-2027), Bank Indonesia (RDG monthly meetings, from BI's yearly announcement; bi.go.id is not reachable from the server, so the list is kept in code and covers 2026 until BI publishes the next year), Yahoo (earnings dates via yfinance; Yahoo's terms allow personal use only, the same limit as the price data). Coverage is what the sources list: Yahoo returns the last 16 earnings dates and the next one.
+
+---
+
 ## Implementation Notes for Backend
 
 ### Route Prefix
@@ -1843,6 +1881,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.25.0 | 2026-12-11 | `GET /calendar/events` (#282): earnings dates per ticker and FOMC, BoJ and BI meeting dates, with `as_of` replay so past calendars have no look-ahead. Additive. Written after 1.24.0 (#284). |
 | 1.23.0 | 2026-12-11 | `GET /lab/shadow` (#273), **breaking for status values**: `status` `positive`/`negative` renamed `above_zero`/`below_zero`; `min_trades` default 10 -> 30; live entry at the T+1 open instead of the close; new `resolved_before_entry`, `window_index_return_pct`, `window_excess_pct`, `window_index_trades`; the paper portfolio uses the #272 tie-break. |
 | 1.22.0 | 2026-12-11 | `POST /lab/audit` (#272): index buy-and-hold `benchmark` over the same dates and `portfolio.excess_total_return_pct`; same-day ties ranked by `liquidity_tier`, then a seeded hash of the event id (new optional `seed`, echoed), instead of by symbol; `rules[].skipped_capacity`; `portfolio.capped_trades`. Additive. |
 | 1.21.2 | 2026-12-11 | `GET /lab/shadow` fix (#270): the live exit price is the stored close of the graded exit bar instead of one rebuilt from the signal's stored `entry_price`, so a split-adjusted price history no longer mixes units. No shape change. |
