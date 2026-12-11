@@ -20,6 +20,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { EdgeStatus, LabAuditResponse, LabTradeStats } from '@/types';
 import { LabEquityChart } from './LabEquityChart';
+import { LabSplitPanel } from './LabSplitPanel';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TRADES_SHOWN = 50;
@@ -198,6 +199,8 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
           hint="Slots full + ticker already held."
         />
       </div>
+
+      {result.split ? <LabSplitPanel split={result.split} hasShortRule={hasShortRule} /> : null}
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">Realised equity</h3>

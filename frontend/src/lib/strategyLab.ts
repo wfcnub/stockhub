@@ -48,6 +48,8 @@ export interface LabDraft {
   liquidityTiers: LabTier[];
   /** Seed of the same-day tie-break (#272); another seed shows how much the result leans on it. */
   seed: number;
+  /** Also run the dev and test halves separately (#284, #289). */
+  split: boolean;
 }
 
 let nextKey = 1;
@@ -79,6 +81,7 @@ export function defaultDraft(detectors: readonly Pick<DetectorRegistryItem, 'id'
     onePerTicker: true,
     liquidityTiers: [],
     seed: 0,
+    split: false,
   };
 }
 
@@ -98,7 +101,7 @@ export function toLabRequest(draft: LabDraft): LabAuditRequest {
     max_positions: draft.maxPositions,
     one_per_ticker: draft.onePerTicker,
     seed: draft.seed,
-    split: false,
+    split: draft.split,
   };
 }
 

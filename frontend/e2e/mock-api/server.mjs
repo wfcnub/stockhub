@@ -1076,7 +1076,7 @@ function fundamentalsCoverage(q) {
   };
 }
 
-/** POST /lab/audit (API_CONTRACT §20, 1.22.0): a fixed, deterministic portfolio with the backend's 400/404 checks. */
+/** POST /lab/audit (API_CONTRACT §20, 1.24.0): a fixed, deterministic portfolio with the backend's 400/404 checks. */
 function labAudit(body) {
   const rules = Array.isArray(body?.rules) ? body.rules : [];
   if (rules.length < 1 || rules.length > 8) return [422, { detail: 'rules must have 1 to 8 items' }];
@@ -1162,7 +1162,7 @@ function labAudit(body) {
           })),
         }
       : null;
-  return {
+  const core = {
     horizon,
     exit: body.exit ?? 'invalidation',
     matched: 140,
@@ -1205,6 +1205,29 @@ function labAudit(body) {
     })),
     trades,
     trades_truncated: false,
+  };
+  if (!body.split) return { ...core, split: null };
+  // Fixed halves (#284): the dev half looks strong, the held-out half gives most of it back.
+  const half = (totalPct, indexPct, n, winRate) => ({
+    ...core,
+    matched: n * 2,
+    taken: { ...core.taken, n, win_rate: winRate },
+    portfolio: {
+      ...core.portfolio,
+      total_return_pct: totalPct,
+      final_equity: 100 + totalPct,
+      excess_total_return_pct: core.benchmark ? Math.round((totalPct - indexPct) * 100) / 100 : null,
+    },
+    benchmark: core.benchmark ? { ...core.benchmark, total_return_pct: indexPct } : null,
+  });
+  return {
+    ...core,
+    split: {
+      dev_end: '2023-12-31',
+      test_start: '2024-01-01',
+      dev: body.start && body.start > '2023-12-31' ? null : half(18.4, 9.2, 41, 0.585),
+      test: body.end && body.end < '2024-01-01' ? null : half(1.2, 4.1, 19, 0.474),
+    },
   };
 }
 
