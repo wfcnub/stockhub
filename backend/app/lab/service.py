@@ -239,7 +239,29 @@ def _stats(c: Sequence[Candidate]) -> dict[str, Any]:
     return {k: (_r(v) if isinstance(v, float) else v) for k, v in s.items()}
 
 
+SPLIT_DEV_END = date(2023, 12, 31)  # same dev/test split as the walk-forward audit (#187)
+SPLIT_TEST_START = date(2024, 1, 1)
+
+
 def run_audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
+    out = _audit(db, req)
+    if req.split:
+        halves: dict[str, dict[str, Any] | None] = {"dev": None, "test": None}
+        dev_end = min(req.end, SPLIT_DEV_END) if req.end else SPLIT_DEV_END
+        if not req.start or req.start <= dev_end:
+            halves["dev"] = _audit(db, req.model_copy(update={"end": dev_end}))
+        test_start = max(req.start, SPLIT_TEST_START) if req.start else SPLIT_TEST_START
+        if not req.end or req.end >= test_start:
+            halves["test"] = _audit(db, req.model_copy(update={"start": test_start}))
+        out["split"] = {
+            "dev_end": SPLIT_DEV_END.isoformat(),
+            "test_start": SPLIT_TEST_START.isoformat(),
+            **halves,
+        }
+    return out
+
+
+def _audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
     if req.start and req.end and req.start > req.end:
         raise LabError("start must be on or before end")
     if req.index_code:

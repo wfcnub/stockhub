@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.23.0)
+# StockHub API Contract (v1.24.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1721,7 +1721,8 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
   "exit": "invalidation",
   "max_positions": 10,
   "one_per_ticker": true,
-  "seed": 0
+  "seed": 0,
+  "split": false
 }
 ```
 
@@ -1756,6 +1757,7 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
 }
 ```
 
+- `split` (default `false`, #284): when `true`, the response also carries `split: {dev_end: "2023-12-31", test_start: "2024-01-01", dev, test}`, where `dev` is the same audit limited to signals dated up to 2023-12-31 and `test` the same audit from 2024-01-01 on (the dev/test split of the walk-forward audit, #187). Each half has the full response shape without a nested `split` and runs its own portfolio, so each starts at 100 and its benchmark covers its own dates. `start`/`end` still apply (`dev` is `null` when `start` is after 2023-12-31, `test` is `null` when `end` is before 2024-01-01). The top level is still the whole window. `split` is `null` when not requested. Use it to check that a rule set tuned on the dev half holds on the test half; a result that only works in-sample is a fit, not an edge.
 - `monthly` lists every month from the first entry to the last exit (`return_pct` from month-end realised equity; `trades` = exits in the month). `trades` holds the last 2,000 taken trades (`trades_truncated` when more).
 - Example numbers above are illustrative only.
 
@@ -1843,6 +1845,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.24.0 | 2026-12-11 | `POST /lab/audit` (#284): optional `split` returns the audit of the dev half (to 2023-12-31) and the test half (from 2024-01-01) next to the whole-window result; new response field `split` (`null` unless requested). Additive. |
 | 1.23.0 | 2026-12-11 | `GET /lab/shadow` (#273), **breaking for status values**: `status` `positive`/`negative` renamed `above_zero`/`below_zero`; `min_trades` default 10 -> 30; live entry at the T+1 open instead of the close; new `resolved_before_entry`, `window_index_return_pct`, `window_excess_pct`, `window_index_trades`; the paper portfolio uses the #272 tie-break. |
 | 1.22.0 | 2026-12-11 | `POST /lab/audit` (#272): index buy-and-hold `benchmark` over the same dates and `portfolio.excess_total_return_pct`; same-day ties ranked by `liquidity_tier`, then a seeded hash of the event id (new optional `seed`, echoed), instead of by symbol; `rules[].skipped_capacity`; `portfolio.capped_trades`. Additive. |
 | 1.21.2 | 2026-12-11 | `GET /lab/shadow` fix (#270): the live exit price is the stored close of the graded exit bar instead of one rebuilt from the signal's stored `entry_price`, so a split-adjusted price history no longer mixes units. No shape change. |

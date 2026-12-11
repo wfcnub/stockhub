@@ -98,6 +98,7 @@ export function toLabRequest(draft: LabDraft): LabAuditRequest {
     max_positions: draft.maxPositions,
     one_per_ticker: draft.onePerTicker,
     seed: draft.seed,
+    split: false,
   };
 }
 

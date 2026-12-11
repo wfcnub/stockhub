@@ -3345,6 +3345,99 @@
         "title": "KeyMetrics",
         "type": "object"
       },
+      "LabAuditCore": {
+        "properties": {
+          "all_signals": {
+            "$ref": "#/components/schemas/LabTradeStats"
+          },
+          "benchmark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabBenchmark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/LabEquityPoint"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "exit": {
+            "title": "Exit",
+            "type": "string"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/LabMonth"
+            },
+            "title": "Monthly",
+            "type": "array"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/LabPortfolio"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/LabRuleStats"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "taken": {
+            "$ref": "#/components/schemas/LabTradeStats"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/LabTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          },
+          "trades_truncated": {
+            "title": "Trades Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "horizon",
+          "exit",
+          "matched",
+          "pending",
+          "all_signals",
+          "taken",
+          "portfolio",
+          "benchmark",
+          "seed",
+          "rules",
+          "equity",
+          "monthly",
+          "trades",
+          "trades_truncated"
+        ],
+        "title": "LabAuditCore",
+        "type": "object"
+      },
       "LabAuditRequest": {
         "properties": {
           "end": {
@@ -3456,6 +3549,12 @@
             "title": "Seed",
             "type": "integer"
           },
+          "split": {
+            "default": false,
+            "description": "Also return the audit of the dev half (signals up to 2023-12-31) and the test half (2024-01-01 onward) separately, to check a rule set out of sample",
+            "title": "Split",
+            "type": "boolean"
+          },
           "start": {
             "anyOf": [
               {
@@ -3533,6 +3632,17 @@
           "seed": {
             "title": "Seed",
             "type": "integer"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabSplit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when the request sets split"
           },
           "taken": {
             "$ref": "#/components/schemas/LabTradeStats"
@@ -3885,6 +3995,46 @@
           "taken"
         ],
         "title": "LabRuleStats",
+        "type": "object"
+      },
+      "LabSplit": {
+        "properties": {
+          "dev": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabAuditCore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when start is after dev_end (no dev-period signals requested)"
+          },
+          "dev_end": {
+            "title": "Dev End",
+            "type": "string"
+          },
+          "test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabAuditCore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when end is before test_start (no test-period signals requested)"
+          },
+          "test_start": {
+            "title": "Test Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dev_end",
+          "test_start"
+        ],
+        "title": "LabSplit",
         "type": "object"
       },
       "LabTrade": {

@@ -42,6 +42,13 @@ class LabAuditRequest(BaseModel):
         le=2_147_483_647,
         description="Seed of the same-day tie-break hash (after liquidity tier)",
     )
+    split: bool = Field(
+        False,
+        description=(
+            "Also return the audit of the dev half (signals up to 2023-12-31) and the test "
+            "half (2024-01-01 onward) separately, to check a rule set out of sample"
+        ),
+    )
 
 
 class LabTradeStats(BaseModel):
@@ -117,7 +124,7 @@ class LabTrade(BaseModel):
     return_pct: float
 
 
-class LabAuditResponse(BaseModel):
+class LabAuditCore(BaseModel):
     horizon: int
     exit: str
     matched: int
@@ -132,6 +139,21 @@ class LabAuditResponse(BaseModel):
     monthly: list[LabMonth]
     trades: list[LabTrade]
     trades_truncated: bool
+
+
+class LabSplit(BaseModel):
+    dev_end: str
+    test_start: str
+    dev: Optional[LabAuditCore] = Field(
+        None, description="null when start is after dev_end (no dev-period signals requested)"
+    )
+    test: Optional[LabAuditCore] = Field(
+        None, description="null when end is before test_start (no test-period signals requested)"
+    )
+
+
+class LabAuditResponse(LabAuditCore):
+    split: Optional[LabSplit] = Field(None, description="Only when the request sets split")
 
 
 class ShadowEquityPoint(BaseModel):
