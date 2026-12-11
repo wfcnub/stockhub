@@ -269,6 +269,120 @@
         "title": "AvailableIndicatorTypesResponse",
         "type": "object"
       },
+      "CalendarEventItem": {
+        "properties": {
+          "event_date": {
+            "description": "YYYY-MM-DD: earnings date, or the decision day of a meeting",
+            "title": "Event Date",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "description": "When this date was first stored (ISO 8601, UTC)",
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "earnings",
+              "fomc",
+              "boj",
+              "bi_rdg"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "description": "yahoo, fed, boj or bi",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day of a multi-day meeting",
+            "title": "Starts On"
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "reported"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the source moved this date; only with as_of in the past",
+            "title": "Superseded At"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ticker symbol; null for central-bank events",
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "kind",
+          "event_date",
+          "status",
+          "source",
+          "first_seen_at"
+        ],
+        "title": "CalendarEventItem",
+        "type": "object"
+      },
+      "CalendarEventsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventItem"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "data"
+        ],
+        "title": "CalendarEventsResponse",
+        "type": "object"
+      },
       "ChartIndicators": {
         "additionalProperties": {
           "anyOf": [
@@ -7812,6 +7926,169 @@
         "tags": [
           "alerts",
           "alerts"
+        ]
+      }
+    },
+    "/api/v1/calendar/events": {
+      "get": {
+        "description": "Earnings dates of a ticker and FOMC, BoJ and BI meeting dates. Read-only.",
+        "operationId": "get_calendar_events_api_v1_calendar_events_get",
+        "parameters": [
+          {
+            "description": "Add this ticker's earnings dates",
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Add this ticker's earnings dates",
+              "title": "Symbol"
+            }
+          },
+          {
+            "description": "First event date, YYYY-MM-DD (inclusive)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First event date, YYYY-MM-DD (inclusive)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Last event date, YYYY-MM-DD (inclusive)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last event date, YYYY-MM-DD (inclusive)",
+              "title": "To"
+            }
+          },
+          {
+            "description": "Comma-separated kinds; default all",
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated kinds; default all",
+              "title": "Kinds"
+            }
+          },
+          {
+            "description": "Replay the calendar as known at this instant (ISO 8601)",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ][0-9:.]+(Z|[+-]\\d{2}:?\\d{2})?)?$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Replay the calendar as known at this instant (ISO 8601)",
+              "title": "As Of"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarEventsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Calendar Events",
+        "tags": [
+          "calendar",
+          "calendar"
         ]
       }
     },
