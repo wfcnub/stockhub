@@ -11,7 +11,7 @@ from datetime import date
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -55,6 +55,18 @@ def _leg(db: Session, currency: str, on: Optional[date]) -> Optional[tuple[float
         query = query.where(MacroObservation.date <= on)
     row = db.execute(query.order_by(MacroObservation.date.desc()).limit(1)).first()
     return (float(row[0]), row[1]) if row else None
+
+
+def _newest_fx_date(db: Session, on: Optional[date]) -> Optional[date]:
+    """Newest stored observation of any FX series (on or before ``on``)."""
+    query = (
+        select(func.max(MacroObservation.date))
+        .join(MacroSeries)
+        .where(MacroSeries.code.in_(list(FX_SERIES.values())))
+    )
+    if on is not None:
+        query = query.where(MacroObservation.date <= on)
+    return db.scalar(query)
 
 
 @router.get("/rates", response_model=FxRatesResponse, responses=errors(400, 404))
@@ -126,11 +138,17 @@ def get_fx_rates(
         if leg_dates:
             dates[q] = min(leg_dates).isoformat()
             newest.extend(leg_dates)
+    # USD -> USD needs no leg; date it like the rest of the response, or by the newest stored
+    # FX observation when it is the only rate asked (#256).
+    ref = max(newest) if newest else _newest_fx_date(db, on)
+    if ref is not None:
+        for q in wanted:
+            dates.setdefault(q, ref.isoformat())
     return {
         "base": b,
-        "date": on.isoformat() if on else (max(newest).isoformat() if newest else None),
+        "date": on.isoformat() if on else (ref.isoformat() if ref else None),
         "as_of": min(dates.values()) if dates else None,
         "source": "yahoo",
         "rates": rates,
-        "dates": dates,
+        "dates": {q: dates[q] for q in wanted if q in dates},
     }
