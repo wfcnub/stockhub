@@ -2688,15 +2688,23 @@ export interface components {
             paper: components["schemas"]["ShadowPaper"];
             /** Pending */
             pending: number;
+            /** Resolved Before Entry */
+            resolved_before_entry: number;
             /**
              * Status
              * @enum {string}
              */
-            status: "positive" | "negative" | "low_sample" | "no_live_data";
+            status: "above_zero" | "below_zero" | "low_sample" | "no_live_data";
+            /** Window Excess Pct */
+            window_excess_pct: number | null;
             /** Window Expectancy Pct */
             window_expectancy_pct: number | null;
             /** Window Graded Expectancy Pct */
             window_graded_expectancy_pct: number | null;
+            /** Window Index Return Pct */
+            window_index_return_pct: number | null;
+            /** Window Index Trades */
+            window_index_trades: number;
             /** Window Trades */
             window_trades: number;
             /** Window Win Rate */

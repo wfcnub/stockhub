@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.detectors import get_detector
-from app.lab.shadow import live_return_pct, local_date
+from app.lab.shadow import index_return_pct, live_return_pct, local_date
 from app.main import app
-from app.models import DailyPrice, Index, Ticker
+from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 
 
@@ -80,7 +80,13 @@ def days(db_session: Session) -> list[date]:
     db.flush()
     for k, d in enumerate(ds):
         for t, c in ((up, 100.0 + k), (down, 200.0 - k)):
-            db.add(DailyPrice(ticker_id=t.id, date=d, open=c, high=c, low=c, close=c, volume=1))
+            o = c - 0.5  # the T+1 open differs from the close (#273)
+            db.add(DailyPrice(ticker_id=t.id, date=d, open=o, high=c, low=o, close=c, volume=1))
+    ms = MacroSeries(code="JKSE", name="JCI", source="yahoo", source_symbol="^JKSE", unit="pts")
+    db.add(ms)
+    db.flush()
+    for k, d in enumerate(ds):
+        db.add(MacroObservation(series_id=ms.id, date=d, value=1000.0 + 5 * k))
     pp, mr = get_detector("pocket_pivot"), get_detector("mean_reversion")
 
     def ev(t, det, k, created, status, exit_bar, close_at_exit):
@@ -112,11 +118,11 @@ def days(db_session: Session) -> list[date]:
             )
         )
 
-    ev(up, pp, 10, _at(ds[10]), "hit", 20, 130.0)  # live: entry at bar 11 close 111
+    ev(up, pp, 10, _at(ds[10]), "hit", 20, 130.0)  # live: entry at bar 11 open 110.5
     ev(up, pp, 12, _at(ds[50]), "hit", 20, 132.0)  # backfilled 38 bars later: not live
     ev(up, pp, 14, _at(ds[17]), "hit", 2, 116.0)  # resolved before it was seen
     ev(up, pp, 55, _at(ds[55]), "pending", None, 0.0)
-    ev(down, mr, 20, _at(ds[20]), "invalidated", 5, 175.0)  # live loser: entry 179 -> 175
+    ev(down, mr, 20, _at(ds[20]), "invalidated", 5, 175.0)  # live loser: open 178.5 -> 175
     db.commit()
     return ds
 
@@ -129,25 +135,41 @@ def test_shadow_leaderboard(client: TestClient, days: list[date]) -> None:
     rows = {x["detector_id"]: x for x in j["detectors"]}
     pp = rows["pocket_pivot"]
     assert (pp["live_signals"], pp["pending"], pp["window_trades"]) == (3, 1, 1)
-    assert pp["window_expectancy_pct"] == pytest.approx((130 / 111 - 1) * 100 - 0.2, abs=1e-4)
+    assert pp["resolved_before_entry"] == 1
+    # T+1 open entry (#273): 110.5 -> exit-bar close 130
+    assert pp["window_expectancy_pct"] == pytest.approx((130 / 110.5 - 1) * 100 - 0.2, abs=1e-4)
     assert pp["window_graded_expectancy_pct"] == pytest.approx(
         (130 / 110 - 1) * 100 - 0.2, abs=1e-4
     )
+    # index from the close before the entry bar (bar 10) to the exit bar (bar 30)
+    idx = (1150 / 1050 - 1) * 100
+    assert pp["window_index_return_pct"] == pytest.approx(idx, abs=1e-4)
+    assert pp["window_excess_pct"] == pytest.approx((130 / 110.5 - 1) * 100 - 0.2 - idx, abs=1e-4)
+    assert pp["window_index_trades"] == 1
     assert pp["avg_lag_bars"] == 1.0
-    assert pp["status"] == "positive"
+    assert pp["status"] == "above_zero"
     assert pp["paper"]["trades"] == 1 and pp["paper"]["total_return_pct"] > 0
     mr = rows["mean_reversion"]
-    assert mr["status"] == "negative"
-    assert mr["window_expectancy_pct"] == pytest.approx((175 / 179 - 1) * 100 - 0.2, abs=1e-4)
+    assert mr["status"] == "below_zero"
+    assert mr["window_expectancy_pct"] == pytest.approx((175 / 178.5 - 1) * 100 - 0.2, abs=1e-4)
     assert rows["triangle"]["status"] == "no_live_data"
     order = [x["detector_id"] for x in j["detectors"]]
     assert order.index("pocket_pivot") < order.index("mean_reversion") < order.index("triangle")
 
 
+def test_index_return_window() -> None:
+    lv = [(date(2026, 1, d), 100.0 + d) for d in (5, 6, 7, 8)]
+    assert index_return_pct(lv, date(2026, 1, 6), date(2026, 1, 8)) == pytest.approx(
+        (108 / 105 - 1) * 100
+    )
+    assert index_return_pct(lv, date(2026, 1, 5), date(2026, 1, 8)) is None  # no prior close
+
+
 def test_shadow_window_and_sample_flags(client: TestClient, days: list[date]) -> None:
     j = client.get("/api/v1/lab/shadow", params={"as_of": days[-1].isoformat()}).json()
     rows = {x["detector_id"]: x for x in j["detectors"]}
-    assert rows["pocket_pivot"]["status"] == "low_sample"  # 1 trade < 10
+    assert j["min_trades"] == 30
+    assert rows["pocket_pivot"]["status"] == "low_sample"  # 1 trade < 30
     later = (days[-1] + timedelta(days=200)).isoformat()
     j = client.get("/api/v1/lab/shadow", params={"as_of": later, "min_trades": 1}).json()
     rows = {x["detector_id"]: x for x in j["detectors"]}
@@ -183,6 +205,6 @@ def test_shadow_exit_survives_split_adjustment(
         x["detector_id"]: x["window_expectancy_pct"]
         for x in client.get("/api/v1/lab/shadow", params=params).json()["detectors"]
     }
-    assert after["pocket_pivot"] == pytest.approx((130 / 111 - 1) * 100 - 0.2, abs=1e-4)
-    assert after["mean_reversion"] == pytest.approx((175 / 179 - 1) * 100 - 0.2, abs=1e-4)
+    assert after["pocket_pivot"] == pytest.approx((130 / 110.5 - 1) * 100 - 0.2, abs=1e-4)
+    assert after["mean_reversion"] == pytest.approx((175 / 178.5 - 1) * 100 - 0.2, abs=1e-4)
     assert after == pytest.approx(before, abs=1e-4)

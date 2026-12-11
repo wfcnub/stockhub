@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.22.0)
+# StockHub API Contract (v1.23.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1763,22 +1763,24 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
 
 Live detector leaderboard with a shadow paper portfolio per detector (#154). Read-only, computed on request from stored signals, outcomes and prices.
 
-Query: `horizon` (default each detector's default horizon; a detector that does not grade it shows no live signals), `index_code` (`404` if unknown), `window_days` (default 90, 7-730), `min_trades` (default 10), `max_positions` (default 10, slots of the paper portfolio as in `POST /lab/audit`), `as_of` (ISO date `YYYY-MM-DD`, end of the rolling window, default today; `400` if it is not a real date).
+Query: `horizon` (default each detector's default horizon; a detector that does not grade it shows no live signals), `index_code` (`404` if unknown), `window_days` (default 90, 7-730), `min_trades` (default 30, the `low_sample` cut used elsewhere), `max_positions` (default 10, slots of the paper portfolio as in `POST /lab/audit`), `as_of` (ISO date `YYYY-MM-DD`, end of the rolling window, default today; `400` if it is not a real date).
 
 - **Live** signal: stored within 5 calendar days (`live_lag_days`) of its signal date, i.e. found by the daily scan; signals a later backfill stored are left out. Default detector versions only.
-- Each live signal is re-priced from when it was **seen**: entry at the close of the first stored bar after the local date (ticker timezone) of `created_at`, exit at the close of the graded exit bar (invalidation bar or bar H), less the grading fee. Both closes are read from the same stored bar series, so a later split adjustment of the history does not change the return. A signal resolved before that entry bar gives no trade. `avg_lag_bars` is the mean number of bars from the signal bar to that entry.
+- Each live signal is re-priced from when it was **seen**: entry at the **open** of the first stored bar after the local date (ticker timezone) of `created_at` (the scan runs after the close, so the next open is the first executable fill; the close when the open is missing), exit at the close of the graded exit bar (invalidation bar or bar H), less the grading fee. Both prices are read from the same stored bar series, so a later split adjustment of the history does not change the return. A signal resolved on or before that entry bar gives no trade and is counted in `resolved_before_entry`. `avg_lag_bars` is the mean number of bars from the signal bar to that entry.
 - `window_expectancy_pct`: mean re-priced return of live trades whose exit date is in `(as_of - window_days, as_of]`; `window_graded_expectancy_pct` is the same trades at the graded (signal-close) entry, for comparison.
-- `status`: `negative` when `window_expectancy_pct < 0` with at least `min_trades` trades (the detector loses money live), `positive` when it is 0 or more, `low_sample` under `min_trades`, `no_live_data` without trades in the window.
+- `window_index_return_pct`: mean return of the ticker's home index over the same holding periods (last index close before the entry date to the index close on the exit date, from the macro level series `JKSE`/`SPX`/`NDX100`); `window_excess_pct`: mean of trade return minus the direction-signed index return; `window_index_trades` = trades with an index level (both `null` when 0).
+- `status`: `below_zero` when `window_expectancy_pct < 0` with at least `min_trades` trades, `above_zero` when it is 0 or more, `low_sample` under `min_trades`, `no_live_data` without trades in the window. These describe the sign of the mean, not a significance test.
 - `paper`: all live trades since the first one (not windowed), realised equity as in `POST /lab/audit`.
 - Rows are sorted by `window_expectancy_pct`, highest first, then detectors without one.
 
 ```json
 {
-  "as_of": "2026-12-11", "window_days": 90, "min_trades": 10, "live_lag_days": 5, "index_code": null,
+  "as_of": "2026-12-11", "window_days": 90, "min_trades": 30, "live_lag_days": 5, "index_code": null,
   "detectors": [
     {"detector_id": "pocket_pivot", "detector_version": "1.0.0", "live_signals": 42, "pending": 9,
-     "window_trades": 31, "window_expectancy_pct": 0.84, "window_graded_expectancy_pct": 1.02,
-     "window_win_rate": 0.55, "avg_lag_bars": 1.0, "status": "positive",
+     "resolved_before_entry": 2, "window_trades": 31, "window_expectancy_pct": 0.84,
+     "window_graded_expectancy_pct": 1.02, "window_index_return_pct": 0.61, "window_excess_pct": 0.23,
+     "window_index_trades": 31, "window_win_rate": 0.55, "avg_lag_bars": 1.0, "status": "above_zero",
      "paper": {"trades": 28, "final_equity": 102.3, "total_return_pct": 2.3, "max_drawdown_pct": -1.9,
                "first_entry": "2026-12-12",
                "equity": [{"date": "2026-12-20", "equity": 100.1, "drawdown_pct": 0.0}]}}
@@ -1841,6 +1843,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.23.0 | 2026-12-11 | `GET /lab/shadow` (#273), **breaking for status values**: `status` `positive`/`negative` renamed `above_zero`/`below_zero`; `min_trades` default 10 -> 30; live entry at the T+1 open instead of the close; new `resolved_before_entry`, `window_index_return_pct`, `window_excess_pct`, `window_index_trades`; the paper portfolio uses the #272 tie-break. |
 | 1.22.0 | 2026-12-11 | `POST /lab/audit` (#272): index buy-and-hold `benchmark` over the same dates and `portfolio.excess_total_return_pct`; same-day ties ranked by `liquidity_tier`, then a seeded hash of the event id (new optional `seed`, echoed), instead of by symbol; `rules[].skipped_capacity`; `portfolio.capped_trades`. Additive. |
 | 1.21.2 | 2026-12-11 | `GET /lab/shadow` fix (#270): the live exit price is the stored close of the graded exit bar instead of one rebuilt from the signal's stored `entry_price`, so a split-adjusted price history no longer mixes units. No shape change. |
 | 1.21.1 | 2026-12-11 | `POST /lab/audit` fix (#269): with `exit=horizon` every trade exits at bar H, including invalidated signals (they used to free their slot at the invalidation bar while booking the bar-H return: look-ahead). Invalidated signals without a bar-H return yet count as `pending`. No shape change. |
