@@ -257,6 +257,20 @@ export interface VersionCompareParams {
   index_code?: string;
 }
 
+// ============ Strategy lab (#153) ============
+
+export type LabAuditRequest = Schemas['LabAuditRequest'];
+export type LabAuditResponse = Schemas['LabAuditResponse'];
+export type LabRule = Schemas['LabRule'];
+export type LabRuleStats = Schemas['LabRuleStats'];
+export type LabTradeStats = Schemas['LabTradeStats'];
+export type LabTrade = Schemas['LabTrade'];
+export type LabMonth = Schemas['LabMonth'];
+export type LabEquityPoint = Schemas['LabEquityPoint'];
+export type LabPortfolio = Schemas['LabPortfolio'];
+export type LabBenchmark = Schemas['LabBenchmark'];
+export type LabTier = NonNullable<LabAuditRequest['liquidity_tiers']>[number];
+
 // ============ Live detector leaderboard (#154) ============
 
 export type ShadowLeaderboardResponse = Schemas['ShadowLeaderboardResponse'];

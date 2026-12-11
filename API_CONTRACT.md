@@ -1819,7 +1819,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 ### Frontend proxy rules (`frontend/src/app/api/[...path]/route.ts`)
 - `GET` and `HEAD` on `/api/v1/*` are forwarded.
-- Writes are forwarded only for user data, on an anchored method + path allow-list: `POST /watchlists`, `PATCH`/`DELETE /watchlists/{id}`, `POST /watchlists/{id}/items`, `DELETE /watchlists/{id}/items/{symbol}`, `POST /journal/trades`, `PATCH`/`DELETE /journal/trades/{id}`. A forwarded write must:
+- Writes are forwarded only for user data, on an anchored method + path allow-list: `POST /watchlists`, `PATCH`/`DELETE /watchlists/{id}`, `POST /watchlists/{id}/items`, `DELETE /watchlists/{id}/items/{symbol}`, `POST /journal/trades`, `PATCH`/`DELETE /journal/trades/{id}`, and the read-only `POST /lab/audit`. A forwarded write must:
   - come from the same origin: `Origin` (or `Referer` when `Origin` is missing) must match the request host (`Host`, or `X-Forwarded-Host` behind the tunnel), else `403`;
   - carry an `application/json` body for `POST`/`PATCH` (`DELETE` has none), else `415`;
   - be at most 16 KB, measured on the bytes read rather than `Content-Length`, else `413`.
