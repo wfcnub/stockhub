@@ -245,3 +245,59 @@ def test_audit_empty(client: TestClient, stored: list[date]) -> None:
     j = client.post("/api/v1/lab/audit", json={"rules": [{"detector_id": "triangle"}]}).json()
     assert j["matched"] == 0 and j["equity"] == [] and j["monthly"] == []
     assert j["portfolio"]["total_return_pct"] == 0.0 and j["portfolio"]["cagr_pct"] is None
+
+
+def test_horizon_exit_has_no_look_ahead(
+    client: TestClient, db_session: Session, stored: list[date]
+) -> None:
+    """#269: exit=horizon books the bar-H return, so an invalidated trade exits at bar H."""
+    mr = get_detector("mean_reversion")
+    tid = db_session.query(Ticker.id).filter(Ticker.symbol == "AAAA").scalar()
+    # Invalidated on bar 2, but bar H has not printed yet: no net_return_pct.
+    e = SignalEvent(
+        ticker_id=tid,
+        detector_id=mr.id,
+        detector_version=mr.version,
+        params_hash="p",
+        dedup_key="late-invalidated",
+        signal_date=stored[75],
+        direction="bullish",
+        sub_type="s",
+        entry_price=1.0,
+        bucket={"direction": "bullish", "trend": "with_trend"},
+        liquidity_tier="high",
+    )
+    db_session.add(e)
+    db_session.flush()
+    db_session.add(
+        SignalOutcome(
+            event_id=e.id,
+            horizon_bars=20,
+            status="invalidated",
+            exit_return_pct=-3.0,
+            net_return_pct=None,
+            exit_bar=2,
+            fee_bps=0.0,
+        )
+    )
+    db_session.commit()
+
+    def run(exit_mode: str) -> dict:
+        body = {"rules": [{"detector_id": "mean_reversion"}], "exit": exit_mode}
+        r = client.post("/api/v1/lab/audit", json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    hz = run("horizon")
+    (t,) = hz["trades"]
+    assert t["entry_date"] == stored[30].isoformat()
+    assert t["exit_date"] == stored[50].isoformat()  # H = 20 bars after entry, not bar 4
+    assert t["exit_bar"] == 20 and t["return_pct"] == pytest.approx(-2.0)
+    assert hz["taken"]["avg_hold_bars"] == 20
+    assert (hz["matched"], hz["pending"]) == (3, 2)  # ungraded + invalidated without bar H
+
+    inv = run("invalidation")
+    exits = {x["entry_date"]: (x["exit_date"], x["exit_bar"]) for x in inv["trades"]}
+    assert exits[stored[30].isoformat()] == (stored[34].isoformat(), 4)
+    assert exits[stored[75].isoformat()] == (stored[77].isoformat(), 2)
+    assert (inv["matched"], inv["pending"]) == (3, 1)

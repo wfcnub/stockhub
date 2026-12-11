@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.21.0)
+# StockHub API Contract (v1.21.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1725,8 +1725,8 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
 ```
 
 - `rules`: 1-8. `version` defaults to the registry default; `bucket` maps a detector bucket key to the allowed values (any of). `400` for a bucket key the detector does not have or a horizon it does not grade; `404` for an unknown detector or index. `start`/`end` filter the signal date (inclusive, `400` if `start > end`). `400` when more than 50,000 signals match.
-- `exit`: `invalidation` uses `exit_return_pct` (closes at the invalidation bar when hit, else bar H); `horizon` uses `net_return_pct` at bar H. Both are net of the grading fee. Pending signals (and ones without a stored exit bar date) are counted in `pending` and left out.
-- Portfolio: entry at the signal-bar close, exit on the stored trading date `exit_bar` bars later. Capital (start 100) is split into `max_positions` equal slots: each trade takes `equity / max_positions` (open trades at cost) and pays back `slot * (1 + return / 100)`, never below 0. Trades are taken in date order (ties by symbol, then event id); exits on a date free their slot before that date's entries. A trade is skipped when every slot is busy (`skipped_capacity`) or when `one_per_ticker` and that ticker is already held (`skipped_same_ticker`).
+- `exit`: `invalidation` uses `exit_return_pct` and exits at the invalidation bar when hit, else bar H; `horizon` uses `net_return_pct` and always exits at bar H, also for invalidated signals (no look-ahead: the slot stays busy until the return is known). Both are net of the grading fee. Signals not yet resolved for the chosen exit (ungraded, an invalidated signal whose bar H has not printed yet under `horizon`, or no stored bar on the exit date) are counted in `pending` and left out.
+- Portfolio: entry at the signal-bar close, exit on the stored trading date `exit_bar` bars later (`exit_bar` = H under `exit=horizon`). Capital (start 100) is split into `max_positions` equal slots: each trade takes `equity / max_positions` (open trades at cost) and pays back `slot * (1 + return / 100)`, never below 0. Trades are taken in date order (ties by symbol, then event id); exits on a date free their slot before that date's entries. A trade is skipped when every slot is busy (`skipped_capacity`) or when `one_per_ticker` and that ticker is already held (`skipped_same_ticker`).
 - Equity is **realised**: it moves only on exit dates, so `max_drawdown_pct` is a floor of the mark-to-market drawdown. Bearish signals are simulated as shorts (most IDX names cannot be shorted by retail accounts; filter them out with `direction`).
 - `all_signals` is the per-trade summary of every resolved matched signal; `taken` of the trades the portfolio took. `cagr_pct` is `null` for spans under 90 days.
 
@@ -1835,6 +1835,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.21.1 | 2026-12-11 | `POST /lab/audit` fix (#269): with `exit=horizon` every trade exits at bar H, including invalidated signals (they used to free their slot at the invalidation bar while booking the bar-H return: look-ahead). Invalidated signals without a bar-H return yet count as `pending`. No shape change. |
 | 1.21.0 | 2026-12-11 | New `GET /lab/shadow` (#154): live detector leaderboard. Rolling live expectancy per detector from signals the daily scan stored (re-priced from the first bar after they were seen), `negative` flag below 0, and a shadow paper portfolio per detector. Read-only. |
 | 1.20.0 | 2026-12-11 | New `POST /lab/audit` (#153): strategy lab. Combines detector rules (bucket, sub-type, direction filters) plus index, tier and date filters over stored graded signals and returns per-trade stats, a slot-based realised equity curve with drawdown, a monthly return table and the taken trades. Read-only. |
 | 1.19.2 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
