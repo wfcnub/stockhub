@@ -356,6 +356,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lab/shadow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lab Shadow
+         * @description Live detector leaderboard with shadow paper portfolios (#154). Read-only.
+         */
+        get: operations["lab_shadow_api_v1_lab_shadow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/macro/series": {
         parameters: {
             query?: never;
@@ -2616,6 +2636,72 @@ export interface components {
             /** Symbol */
             symbol: string;
         };
+        /** ShadowDetectorRow */
+        ShadowDetectorRow: {
+            /** Avg Lag Bars */
+            avg_lag_bars: number | null;
+            /** Detector Id */
+            detector_id: string;
+            /** Detector Version */
+            detector_version: string;
+            /** Live Signals */
+            live_signals: number;
+            paper: components["schemas"]["ShadowPaper"];
+            /** Pending */
+            pending: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "positive" | "negative" | "low_sample" | "no_live_data";
+            /** Window Expectancy Pct */
+            window_expectancy_pct: number | null;
+            /** Window Graded Expectancy Pct */
+            window_graded_expectancy_pct: number | null;
+            /** Window Trades */
+            window_trades: number;
+            /** Window Win Rate */
+            window_win_rate: number | null;
+        };
+        /** ShadowEquityPoint */
+        ShadowEquityPoint: {
+            /** Date */
+            date: string;
+            /** Drawdown Pct */
+            drawdown_pct: number;
+            /** Equity */
+            equity: number;
+        };
+        /** ShadowLeaderboardResponse */
+        ShadowLeaderboardResponse: {
+            /** As Of */
+            as_of: string;
+            /** Detectors */
+            detectors: components["schemas"]["ShadowDetectorRow"][];
+            /** Index Code */
+            index_code: string | null;
+            /** Live Lag Days */
+            live_lag_days: number;
+            /** Min Trades */
+            min_trades: number;
+            /** Window Days */
+            window_days: number;
+        };
+        /** ShadowPaper */
+        ShadowPaper: {
+            /** Equity */
+            equity: components["schemas"]["ShadowEquityPoint"][];
+            /** Final Equity */
+            final_equity: number;
+            /** First Entry */
+            first_entry: string | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: number;
+            /** Total Return Pct */
+            total_return_pct: number;
+            /** Trades */
+            trades: number;
+        };
         /** SignalAlert */
         SignalAlert: {
             audit?: components["schemas"]["AlertAudit"] | null;
@@ -4330,6 +4416,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LabAuditResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lab_shadow_api_v1_lab_shadow_get: {
+        parameters: {
+            query?: {
+                /** @description Grading horizon; default each detector's default */
+                horizon?: number | null;
+                index_code?: string | null;
+                window_days?: number;
+                min_trades?: number;
+                max_positions?: number;
+                /** @description End of the rolling window, ISO date (YYYY-MM-DD); default today */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShadowLeaderboardResponse"];
                 };
             };
             /** @description Bad Request */

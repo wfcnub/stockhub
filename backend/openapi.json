@@ -4763,6 +4763,221 @@
         "title": "ScreenerRow",
         "type": "object"
       },
+      "ShadowDetectorRow": {
+        "properties": {
+          "avg_lag_bars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Lag Bars"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "detector_version": {
+            "title": "Detector Version",
+            "type": "string"
+          },
+          "live_signals": {
+            "title": "Live Signals",
+            "type": "integer"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/ShadowPaper"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "positive",
+              "negative",
+              "low_sample",
+              "no_live_data"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "window_expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Expectancy Pct"
+          },
+          "window_graded_expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Graded Expectancy Pct"
+          },
+          "window_trades": {
+            "title": "Window Trades",
+            "type": "integer"
+          },
+          "window_win_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Win Rate"
+          }
+        },
+        "required": [
+          "detector_id",
+          "detector_version",
+          "live_signals",
+          "pending",
+          "window_trades",
+          "window_expectancy_pct",
+          "window_graded_expectancy_pct",
+          "window_win_rate",
+          "avg_lag_bars",
+          "status",
+          "paper"
+        ],
+        "title": "ShadowDetectorRow",
+        "type": "object"
+      },
+      "ShadowEquityPoint": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "drawdown_pct": {
+            "title": "Drawdown Pct",
+            "type": "number"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "equity",
+          "drawdown_pct"
+        ],
+        "title": "ShadowEquityPoint",
+        "type": "object"
+      },
+      "ShadowLeaderboardResponse": {
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowDetectorRow"
+            },
+            "title": "Detectors",
+            "type": "array"
+          },
+          "index_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Code"
+          },
+          "live_lag_days": {
+            "title": "Live Lag Days",
+            "type": "integer"
+          },
+          "min_trades": {
+            "title": "Min Trades",
+            "type": "integer"
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "window_days",
+          "min_trades",
+          "live_lag_days",
+          "index_code",
+          "detectors"
+        ],
+        "title": "ShadowLeaderboardResponse",
+        "type": "object"
+      },
+      "ShadowPaper": {
+        "properties": {
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowEquityPoint"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "final_equity": {
+            "title": "Final Equity",
+            "type": "number"
+          },
+          "first_entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Entry"
+          },
+          "max_drawdown_pct": {
+            "title": "Max Drawdown Pct",
+            "type": "number"
+          },
+          "total_return_pct": {
+            "title": "Total Return Pct",
+            "type": "number"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trades",
+          "final_equity",
+          "total_return_pct",
+          "max_drawdown_pct",
+          "first_entry",
+          "equity"
+        ],
+        "title": "ShadowPaper",
+        "type": "object"
+      },
       "SignalAlert": {
         "properties": {
           "audit": {
@@ -8745,6 +8960,152 @@
           }
         },
         "summary": "Lab Audit",
+        "tags": [
+          "lab",
+          "lab"
+        ]
+      }
+    },
+    "/api/v1/lab/shadow": {
+      "get": {
+        "description": "Live detector leaderboard with shadow paper portfolios (#154). Read-only.",
+        "operationId": "lab_shadow_api_v1_lab_shadow_get",
+        "parameters": [
+          {
+            "description": "Grading horizon; default each detector's default",
+            "in": "query",
+            "name": "horizon",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 365,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Grading horizon; default each detector's default",
+              "title": "Horizon"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Index Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 730,
+              "minimum": 7,
+              "title": "Window Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_trades",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Min Trades",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_positions",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Max Positions",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "End of the rolling window, ISO date (YYYY-MM-DD); default today",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the rolling window, ISO date (YYYY-MM-DD); default today",
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowLeaderboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lab Shadow",
         "tags": [
           "lab",
           "lab"
