@@ -1,5 +1,8 @@
 """Pluggable historical signal detector interface, registry, and built-in adapters (#131)."""
 
+from app.detectors import (  # noqa: F401  (registers plugin, #150)
+    bearish_divergence as _bearish_divergence,
+)
 from app.detectors import divergence as _divergence  # noqa: F401  (registers plugin)
 from app.detectors import (  # noqa: F401  (registers non-default v1.1.0, #187)
     divergence_v11 as _divergence_v11,
