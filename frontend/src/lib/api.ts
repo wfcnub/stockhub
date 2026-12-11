@@ -1,5 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import type {
+  ShadowLeaderboardParams,
+  ShadowLeaderboardResponse,
   CorporateActionsResponse,
   MarketRegimeParams,
   MarketRegimeResponse,
@@ -492,6 +494,14 @@ export function getVersionCompare(
   options: RequestOptions = {},
 ): Promise<VersionCompareResponse> {
   return request(client.get<VersionCompareResponse>('/signals/compare', withSignal({ params }, options)));
+}
+
+/** `GET /lab/shadow`: live detector leaderboard with a shadow paper portfolio per detector (#154). */
+export function getShadowLeaderboard(
+  params: ShadowLeaderboardParams = {},
+  options: RequestOptions = {},
+): Promise<ShadowLeaderboardResponse> {
+  return request(client.get<ShadowLeaderboardResponse>('/lab/shadow', withSignal({ params }, options)));
 }
 
 export function getSimilarSignals(

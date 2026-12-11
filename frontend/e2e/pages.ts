@@ -79,6 +79,14 @@ export const PAGES: AppPage[] = [
     },
   },
   {
+    name: 'live-leaderboard',
+    path: '/detectors/live',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: /^4 detectors · / })).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
     name: 'detector-compare',
     path: '/detectors/compare',
     ready: async (page) => {

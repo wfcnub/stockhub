@@ -14,6 +14,7 @@ import {
   getConfluence,
   getSignalSummary,
   getSimilarSignals,
+  getShadowLeaderboard,
   getVersionCompare,
   getStats,
   getDataHealth,
@@ -36,6 +37,7 @@ import type {
   JournalTradesParams,
   SignalSummaryParams,
   SimilarSignalsParams,
+  ShadowLeaderboardParams,
   VersionCompareParams,
   TickerSignalHistoryParams,
   TickersQueryParams,
@@ -81,6 +83,7 @@ export const queryKeys = {
   signalSummary: (params: SignalSummaryParams) => ['signal-summary', params] as const,
   confluence: (params: ConfluenceParams) => ['confluence', params] as const,
   versionCompare: (params: VersionCompareParams) => ['version-compare', params] as const,
+  shadowLeaderboard: (params: ShadowLeaderboardParams) => ['shadow-leaderboard', params] as const,
   similarSignals: (eventId: number, params: SimilarSignalsParams) => ['similar-signals', eventId, params] as const,
   // Prefix used to invalidate the list and every detail after a watchlist write.
   watchlistsAll: () => ['watchlists'] as const,
@@ -247,6 +250,15 @@ export const versionCompareQuery = (params: VersionCompareParams) =>
     queryFn: ({ signal }) => getVersionCompare(params, { signal }),
     staleTime: SLOW_STALE_TIME,
     // 400/404 mean "pick other versions", not a transient failure.
+    retry: false,
+  });
+
+export const shadowLeaderboardQuery = (params: ShadowLeaderboardParams = {}) =>
+  queryOptions({
+    queryKey: queryKeys.shadowLeaderboard(params),
+    queryFn: ({ signal }) => getShadowLeaderboard(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+    // 400/404 mean "pick another scope", not a transient failure.
     retry: false,
   });
 
