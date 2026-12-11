@@ -1714,6 +1714,70 @@ function tickerActions(raw) {
   };
 }
 
+// GET /calendar/events (#282, contract 1.25.0): earnings of the ticker (two reported inside SERIES, one
+// scheduled after the last bar, one on a Sunday that moves to Monday) and one meeting of each central bank
+// (the FOMC one spans two days). Superseded rows are left out, like the default response.
+function calendarEvents(q) {
+  const kinds = (q.get('kinds') || 'earnings,fomc,boj,bi_rdg').split(',').map((k) => k.trim());
+  const known = ['earnings', 'fomc', 'boj', 'bi_rdg'];
+  const bad = kinds.find((k) => !known.includes(k));
+  if (bad) return [400, { detail: `unknown kind: ${bad}` }];
+  const from = q.get('from');
+  const to = q.get('to');
+  if (from && to && from > to) return [400, { detail: 'from is after to' }];
+  const raw = q.get('symbol');
+  const tk = raw ? resolveTicker(raw) : null;
+  if (raw && !tk) return [404, { detail: 'Ticker not found' }];
+  const day = (i, plus = 0) => {
+    const d = new Date(`${at(i).date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + plus);
+    return d.toISOString().slice(0, 10);
+  };
+  const sundayAfter = (i) => {
+    const d = new Date(`${at(i).date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7 || 7));
+    return d.toISOString().slice(0, 10);
+  };
+  const seen = '2026-12-11T03:00:00+00:00';
+  const row = (kind, event_date, extra = {}) => ({
+    kind,
+    symbol: null,
+    event_date,
+    starts_on: null,
+    status: 'scheduled',
+    source: { earnings: 'yahoo', fomc: 'fed', boj: 'boj', bi_rdg: 'bi' }[kind],
+    source_url: {
+      earnings: null,
+      fomc: 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm',
+      boj: 'https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm',
+      bi_rdg: 'https://www.bi.go.id/en/',
+    }[kind],
+    first_seen_at: seen,
+    superseded_at: null,
+    ...extra,
+  });
+  const rows = [
+    row('fomc', at(last - 70).date, { starts_on: at(last - 71).date, status: 'reported' }),
+    row('bi_rdg', at(last - 45).date, { starts_on: at(last - 46).date, status: 'reported' }),
+    row('boj', at(last - 25).date, { starts_on: at(last - 26).date, status: 'reported' }),
+    row('bi_rdg', day(last, 12), { starts_on: day(last, 11) }),
+  ];
+  if (tk) {
+    const e = { symbol: tk.symbol };
+    rows.push(
+      row('earnings', at(last - 120).date, { ...e, status: 'reported' }),
+      row('earnings', sundayAfter(last - 55), { ...e, status: 'reported' }),
+      row('earnings', day(last, 40), e),
+    );
+  }
+  const limit = Math.min(Math.max(Number(q.get('limit') || 500), 1), 2000);
+  const data = rows
+    .filter((r) => kinds.includes(r.kind) && (!from || r.event_date >= from) && (!to || r.event_date <= to))
+    .sort((a, b) => a.event_date.localeCompare(b.event_date) || a.kind.localeCompare(b.kind))
+    .slice(0, limit);
+  return { total: data.length, data };
+}
+
 // GET /lab/shadow (#154, contract 1.23.0): divergence is above zero live, triangle below, pocket_pivot has a low sample.
 function shadowLeaderboard(q) {
   const indexCode = (q.get('index_code') || '').toUpperCase();
@@ -1841,6 +1905,7 @@ function handle(url) {
   if (p === '/signals/compare') return versionCompare(q);
   if (p === '/lab/shadow') return shadowLeaderboard(q);
   if (p === '/market/regime') return marketRegime(q);
+  if (p === '/calendar/events') return calendarEvents(q);
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
     const horizon = Number(q.get('horizon') || 20);

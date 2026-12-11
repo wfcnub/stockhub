@@ -153,4 +153,62 @@ describe('TickerChart', () => {
     expect(lastCall).toEqual([expect.objectContaining({ text: 'D' })]);
     expect(screen.getByRole('list', { name: 'Chart legend' })).toHaveTextContent('D Ex-dividend');
   });
+
+  it('shows the earnings and central bank switch and forwards it', async () => {
+    const user = userEvent.setup();
+    const onShowCalendarChange = vi.fn();
+    render(<TickerChart {...buildProps({ onShowCalendarChange })} />);
+
+    await user.click(screen.getByRole('button', { name: /Overlays/i }));
+    await user.click(screen.getByRole('switch', { name: 'Earnings and central bank meetings' }));
+    expect(onShowCalendarChange).toHaveBeenCalledWith(true);
+  });
+
+  it('puts earnings and meeting markers below the bars with the source credit when the calendar is on', () => {
+    const base = {
+      symbol: null,
+      starts_on: null,
+      status: 'scheduled' as const,
+      source_url: null,
+      first_seen_at: '2026-12-11T03:00:00+00:00',
+      superseded_at: null,
+    };
+    render(
+      <TickerChart
+        {...buildProps({
+          showCalendar: true,
+          calendarEvents: [
+            {
+              ...base,
+              kind: 'earnings',
+              symbol: 'BBCA',
+              event_date: '2026-03-02',
+              source: 'yahoo',
+              status: 'reported',
+            },
+            { ...base, kind: 'fomc', event_date: '2026-03-02', starts_on: '2026-03-01', source: 'fed' },
+            { ...base, kind: 'boj', event_date: '2020-01-01', source: 'boj' },
+            { ...base, kind: 'earnings', symbol: 'BBCA', event_date: '2026-04-28', source: 'yahoo' },
+            { ...base, kind: 'bi_rdg', event_date: '2026-03-18', starts_on: '2026-03-17', source: 'bi' },
+          ],
+        })}
+      />,
+    );
+    const lastCall = setMarkersMock.mock.calls.at(-1)?.[0] as { text?: string; position: string }[];
+    expect(lastCall).toEqual([
+      expect.objectContaining({ text: 'E', position: 'belowBar' }),
+      expect.objectContaining({ text: 'F', position: 'belowBar' }),
+    ]);
+    expect(screen.getByRole('list', { name: 'Chart legend' })).toHaveTextContent('E Earnings');
+    const credit = screen.getByTestId('calendar-credit');
+    expect(credit).toHaveTextContent('Source: Bank of Japan');
+    expect(screen.getByTestId('calendar-upcoming')).toHaveTextContent(
+      'Next: Earnings (scheduled) 28 Apr 2026 · BI board decision 18 Mar 2026',
+    );
+  });
+
+  it('leaves the calendar markers and credit out when the layer is off', () => {
+    render(<TickerChart {...buildProps({ showCalendar: false })} />);
+    expect(screen.queryByTestId('calendar-credit')).not.toBeInTheDocument();
+  });
 });

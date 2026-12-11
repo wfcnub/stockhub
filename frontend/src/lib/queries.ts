@@ -7,6 +7,7 @@ import {
   getFxRates,
   getMarketRegime,
   getTickerActions,
+  getCalendarEvents,
   getFundamentalsScreener,
   getIndexes,
   getJournalSummary,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/api';
 import type { FundamentalsCoverageParams } from '@/lib/api';
 import type {
+  CalendarEventsParams,
   ChartQueryParams,
   MarketRegimeParams,
   DivergenceConfigParams,
@@ -76,6 +78,7 @@ export const queryKeys = {
   dataHealth: (index: string | null) => ['data-health', index ?? 'all'] as const,
   fxRates: () => ['fx-rates', 'USD'] as const,
   tickerActions: (symbol: string) => ['ticker-actions', symbol] as const,
+  calendarEvents: (params: CalendarEventsParams) => ['calendar-events', params] as const,
   marketRegime: (params: MarketRegimeParams) => ['market-regime', params] as const,
   detectors: () => ['detectors'] as const,
   tickerSignalHistory: (symbol: string, params: TickerSignalHistoryParams) =>
@@ -188,6 +191,15 @@ export const tickerActionsQuery = (symbol: string) =>
     queryKey: queryKeys.tickerActions(symbol),
     queryFn: ({ signal }) => getTickerActions(symbol, { signal }),
     staleTime: SLOW_STALE_TIME,
+  });
+
+/** Earnings and central-bank dates for chart markers (#283); display only, so a failure is not retried. */
+export const calendarEventsQuery = (params: CalendarEventsParams) =>
+  queryOptions({
+    queryKey: queryKeys.calendarEvents(params),
+    queryFn: ({ signal }) => getCalendarEvents(params, { signal }),
+    staleTime: SLOW_STALE_TIME,
+    retry: false,
   });
 
 /** One row per trading day; a 404 (index not onboarded) is final, so no retry. */

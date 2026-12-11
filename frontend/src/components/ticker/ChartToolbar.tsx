@@ -35,6 +35,8 @@ export interface ChartToolbarProps {
   overlays: DetectorId[];
   /** Dividend and split markers (#149); the switch shows only with `onShowEventsChange`. */
   showEvents?: boolean;
+  /** Earnings and central-bank meeting markers (#283); the switch shows only with `onShowCalendarChange`. */
+  showCalendar?: boolean;
   histLayers: DetectorId[];
   auditOpen: boolean;
   divergenceOptions: DivergenceOverlayOptions;
@@ -45,6 +47,7 @@ export interface ChartToolbarProps {
   onMacdTypeChange: (mode: MACDMovingAverageType) => void;
   onOverlaysChange: (next: DetectorId[]) => void;
   onShowEventsChange?: (checked: boolean) => void;
+  onShowCalendarChange?: (checked: boolean) => void;
   onDivergenceOptionsChange: (next: DivergenceOverlayOptions) => void;
   onAuditOpenChange: (open: boolean) => void;
 }
@@ -58,6 +61,7 @@ export function ChartToolbar({
   macdType,
   overlays,
   showEvents = false,
+  showCalendar = false,
   histLayers,
   auditOpen,
   divergenceOptions,
@@ -68,12 +72,13 @@ export function ChartToolbar({
   onMacdTypeChange,
   onOverlaysChange,
   onShowEventsChange,
+  onShowCalendarChange,
   onDivergenceOptionsChange,
   onAuditOpenChange,
 }: ChartToolbarProps) {
   const activeIndicatorCount = selectedMA.length + (showRsi ? 1 : 0) + (showMacd ? 1 : 0);
   const hasDivergenceOverlay = overlays.includes('divergence');
-  const activeOverlayCount = overlays.length + (showEvents ? 1 : 0);
+  const activeOverlayCount = overlays.length + (showEvents ? 1 : 0) + (showCalendar ? 1 : 0);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -234,25 +239,40 @@ export function ChartToolbar({
               })}
             </div>
 
-            {onShowEventsChange ? (
+            {onShowEventsChange || onShowCalendarChange ? (
               <>
                 <Separator />
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                     Chart events
                   </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <Label htmlFor="overlay-events" className="text-xs font-medium">
-                        Dividends and splits
-                      </Label>
-                      <p className="text-[11px] text-muted-foreground leading-snug">
-                        D marks an ex-dividend date, S a stock split. Earnings and central bank dates are not available
-                        yet.
-                      </p>
+                  {onShowEventsChange ? (
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="overlay-events" className="text-xs font-medium">
+                          Dividends and splits
+                        </Label>
+                        <p className="text-[11px] text-muted-foreground leading-snug">
+                          D marks an ex-dividend date, S a stock split.
+                        </p>
+                      </div>
+                      <Switch id="overlay-events" checked={showEvents} onCheckedChange={onShowEventsChange} />
                     </div>
-                    <Switch id="overlay-events" checked={showEvents} onCheckedChange={onShowEventsChange} />
-                  </div>
+                  ) : null}
+                  {onShowCalendarChange ? (
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="overlay-calendar" className="text-xs font-medium">
+                          Earnings and central bank meetings
+                        </Label>
+                        <p className="text-[11px] text-muted-foreground leading-snug">
+                          E marks an earnings date; F, J and B the decision day of a Fed (FOMC), Bank of Japan or Bank
+                          Indonesia meeting. Display only.
+                        </p>
+                      </div>
+                      <Switch id="overlay-calendar" checked={showCalendar} onCheckedChange={onShowCalendarChange} />
+                    </div>
+                  ) : null}
                 </div>
               </>
             ) : null}

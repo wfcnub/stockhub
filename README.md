@@ -122,7 +122,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Divergence overlays and parameterized detection controls
 - Triangle pattern overlays (potential + breakout states)
 - Market regime badge (#149): the state of the ticker's broad index (JCI for IDX, SP500 for US listings, or its home index when that is JCI, SP500 or NDX) and since when it holds, from `GET /market/regime`. Display only while the regime model is not validated; hidden when the index has no regime yet
-- Chart events (Overlays, "Dividends and splits", `?events=1`): D markers on ex-dividend dates and S markers on splits from `GET /tickers/{symbol}/actions`; an ex-date on a non-trading day sits on the next bar, and hovering the bar shows the amount or ratio. Earnings and BI/Fed/BoJ dates have no data source yet
+- Chart events (Overlays, "Dividends and splits", `?events=1`): D markers on ex-dividend dates and S markers on splits from `GET /tickers/{symbol}/actions`; an ex-date on a non-trading day sits on the next bar, and hovering the bar shows the amount or ratio.
+- Earnings and central bank meetings (Overlays, `?cal=1`, #283): E markers below the bar on the ticker's earnings dates and F, J and B markers on FOMC, Bank of Japan and Bank Indonesia decision days, from `GET /calendar/events`; display only. Hovering the bar names the event, a line under the chart lists the next earnings date and the next meeting, and a note credits the sources (Source: Bank of Japan, as its terms ask)
 - "Add to watchlist" popover
 
 ### Screener (`/screener`)

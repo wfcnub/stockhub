@@ -493,6 +493,25 @@ test.describe('ticker chart', () => {
     expect(problems).toEqual([]);
   });
 
+  test('earnings and central bank markers with the source credit (#283)', async ({ page, problems }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    await page.goto('/tickers/BBCA');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    await page.getByRole('button', { name: /Overlays/i }).click();
+    await page.getByRole('switch', { name: 'Earnings and central bank meetings' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/cal=1/);
+    const legend = page.getByRole('list', { name: 'Chart legend' });
+    await expect(legend).toContainText('E Earnings');
+    await expect(legend).toContainText('F FOMC · J BoJ policy · B BI board');
+    const credit = page.getByTestId('calendar-credit');
+    await expect(credit.getByRole('link', { name: 'Bank of Japan' })).toHaveAttribute('href', /boj\.or\.jp/);
+    await expect(page.getByTestId('calendar-upcoming')).toContainText('Earnings (scheduled)');
+    await expect(page.getByTestId('calendar-upcoming')).toContainText('BI board decision');
+    await page.waitForLoadState('networkidle');
+    expect(problems).toEqual([]);
+  });
+
   test('trade ticket sizes a position from the last close without placing orders', async ({ page, problems }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA');

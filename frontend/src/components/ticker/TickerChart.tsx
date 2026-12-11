@@ -14,6 +14,7 @@ import {
 import type { ISeriesMarkersPluginApi, MouseEventParams, Time } from 'lightweight-charts';
 import { useTheme } from 'next-themes';
 import type {
+  CalendarEventItem,
   CorporateActionItem,
   ChartDataPoint,
   TimeRangeValue,
@@ -58,10 +59,17 @@ import {
   SignalLevelsPrimitive,
 } from '@/lib/signalAudit';
 import {
+  buildCalendarMarkers,
   buildEventMarkers,
+  CALENDAR_KIND_LABELS,
+  CALENDAR_KIND_LETTERS,
+  describeCalendarEvent,
   describeChartEvent,
   mergeMarkers,
+  placeCalendarEvents,
   placeChartEvents,
+  upcomingCalendarEvents,
+  type CalendarChartEvent,
   type ChartEvent,
 } from '@/lib/chartEvents';
 import { ChartToolbar, type DivergenceOverlayOptions } from '@/components/ticker/ChartToolbar';
@@ -81,6 +89,7 @@ import {
 
 const CHART_HEIGHT = 540;
 const EMPTY_ACTIONS: readonly CorporateActionItem[] = [];
+const EMPTY_CALENDAR: readonly CalendarEventItem[] = [];
 const XL_MEDIA_QUERY = '(min-width: 1280px)';
 
 function subscribeXlMedia(onStoreChange: () => void): () => void {
@@ -158,6 +167,10 @@ export interface TickerChartProps {
   showEvents?: boolean;
   corporateActions?: readonly CorporateActionItem[];
   onShowEventsChange?: (checked: boolean) => void;
+  /** Earnings and central-bank meeting markers (#283); off unless the page turns them on. */
+  showCalendar?: boolean;
+  calendarEvents?: readonly CalendarEventItem[];
+  onShowCalendarChange?: (checked: boolean) => void;
   onRangeChange: (range: TimeRangeValue) => void;
   onMAChange: (periods: number[]) => void;
   onShowRsiChange: (checked: boolean) => void;
@@ -197,6 +210,9 @@ export function TickerChart({
   showEvents = false,
   corporateActions = EMPTY_ACTIONS,
   onShowEventsChange,
+  showCalendar = false,
+  calendarEvents = EMPTY_CALENDAR,
+  onShowCalendarChange,
   onRangeChange,
   onMAChange,
   onShowRsiChange,
@@ -261,6 +277,27 @@ export function TickerChart({
           )
         : [],
     [showEvents, corporateActions, data],
+  );
+  const calendarChartEvents = useMemo(
+    () =>
+      showCalendar
+        ? placeCalendarEvents(
+            calendarEvents,
+            data.map((point) => point.date),
+          )
+        : [],
+    [showCalendar, calendarEvents, data],
+  );
+  const calendarEventsByDate = useMemo(() => {
+    const byDate = new Map<string, CalendarChartEvent[]>();
+    for (const event of calendarChartEvents) {
+      byDate.set(event.barDate, [...(byDate.get(event.barDate) ?? []), event]);
+    }
+    return byDate;
+  }, [calendarChartEvents]);
+  const upcomingEvents = useMemo(
+    () => (showCalendar ? upcomingCalendarEvents(calendarEvents, data[data.length - 1]?.date) : []),
+    [showCalendar, calendarEvents, data],
   );
   const chartEventsByDate = useMemo(() => {
     const byDate = new Map<string, ChartEvent[]>();
@@ -870,7 +907,7 @@ export function TickerChart({
   useEffect(() => {
     const markersPlugin = seriesRef.current.signalMarkers;
     if (!markersPlugin) return;
-    if (historyEvents.length === 0 && chartEvents.length === 0) {
+    if (historyEvents.length === 0 && chartEvents.length === 0 && calendarChartEvents.length === 0) {
       markersPlugin.setMarkers([]);
       return;
     }
@@ -879,9 +916,18 @@ export function TickerChart({
       mergeMarkers(
         buildSignalMarkers(historyEvents, horizon, themeColors, selectedNumericSignalId),
         buildEventMarkers(chartEvents, themeColors),
+        buildCalendarMarkers(calendarChartEvents, themeColors),
       ),
     );
-  }, [historyEvents, chartEvents, horizon, selectedNumericSignalId, themeRefreshKey, hasChartData]);
+  }, [
+    historyEvents,
+    chartEvents,
+    calendarChartEvents,
+    horizon,
+    selectedNumericSignalId,
+    themeRefreshKey,
+    hasChartData,
+  ]);
 
   // Sync pinned signal price levels (entry, invalidation, target) via canvas primitive.
   useEffect(() => {
@@ -954,6 +1000,7 @@ export function TickerChart({
           macdType={macdType}
           overlays={overlays}
           showEvents={showEvents}
+          showCalendar={showCalendar}
           histLayers={histLayers}
           auditOpen={auditOpen}
           divergenceOptions={divergenceOptions}
@@ -964,6 +1011,7 @@ export function TickerChart({
           onMacdTypeChange={onMacdTypeChange}
           onOverlaysChange={onOverlaysChange}
           onShowEventsChange={onShowEventsChange}
+          onShowCalendarChange={onShowCalendarChange}
           onDivergenceOptionsChange={setDivergenceOptions}
           onAuditOpenChange={setAuditOpen}
         />
@@ -1005,6 +1053,16 @@ export function TickerChart({
                 >
                   {describeChartEvent(event.action, currency)}
                   {event.action.ex_date !== event.barDate ? ` (ex-date ${formatDateLabel(event.action.ex_date)})` : ''}
+                </span>
+              ))}
+              {(calendarEventsByDate.get(cursorReadout.date) ?? []).map(({ barDate, event }) => (
+                <span
+                  key={`${event.kind}-${event.event_date}`}
+                  data-testid="hud-calendar-pill"
+                  className="ml-1 inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                >
+                  {describeCalendarEvent(event)}
+                  {event.event_date !== barDate ? ` (on ${formatDateLabel(event.event_date)})` : ''}
                 </span>
               ))}
               {hoveredSignal ? (
@@ -1076,6 +1134,20 @@ export function TickerChart({
               <LegendItem color="var(--signal-aggressive)" label="S Split" swatch="block" />
             </>
           ) : null}
+          {showCalendar ? (
+            <>
+              <LegendItem color="var(--chart-2)" label="E Earnings" swatch="dot" />
+              <LegendItem
+                color="var(--subtle-foreground)"
+                label={(['fomc', 'boj', 'bi_rdg'] as const)
+                  .map(
+                    (kind) => `${CALENDAR_KIND_LETTERS[kind]} ${CALENDAR_KIND_LABELS[kind].replace(' decision', '')}`,
+                  )
+                  .join(' · ')}
+                swatch="block"
+              />
+            </>
+          ) : null}
           {histLayers.length > 0 ? (
             <>
               <LegendItem color="var(--positive)" label="Signal hit" swatch="block" />
@@ -1084,6 +1156,43 @@ export function TickerChart({
             </>
           ) : null}
         </ul>
+
+        {showCalendar ? (
+          <div className="space-y-1 text-[11px] leading-snug text-muted-foreground" data-testid="calendar-credit">
+            {upcomingEvents.length > 0 ? (
+              <p data-testid="calendar-upcoming">
+                Next:{' '}
+                {upcomingEvents
+                  .map(
+                    (event) =>
+                      `${event.kind === 'earnings' ? describeCalendarEvent(event) : CALENDAR_KIND_LABELS[event.kind]} ${formatDateLabel(event.event_date)}`,
+                  )
+                  .join(' · ')}
+              </p>
+            ) : null}
+            <p>
+              Event dates, display only: earnings from Yahoo Finance (personal use only); FOMC from the{' '}
+              <a
+                href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Federal Reserve
+              </a>
+              ; BoJ meetings: Source:{' '}
+              <a
+                href="https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm"
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Bank of Japan
+              </a>
+              ; BI board meetings from Bank Indonesia&apos;s yearly schedule. Coverage is what each source lists.
+            </p>
+          </div>
+        ) : null}
       </Card>
 
       {auditOpen && isXlViewport ? (
