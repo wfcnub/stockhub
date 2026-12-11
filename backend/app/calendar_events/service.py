@@ -96,10 +96,11 @@ class SyncResult:
     synced: int = 0  # kinds or tickers fetched
     skipped: int = 0
     no_data: int = 0  # tickers Yahoo has no earnings dates for (#297): empty, not a failure
+    refetched_known: int = 0  # fetched tickers that already had stored earnings dates (#300)
     failed: list[str] = field(default_factory=list)
 
 
-_NO_EARNINGS_MARKERS = ("no earnings dates", "delisted")
+_NO_EARNINGS_MARKERS = ("no earnings dates", "delisted", "earnings date")
 
 
 def is_no_earnings_data(exc: BaseException) -> bool:
@@ -107,12 +108,14 @@ def is_no_earnings_data(exc: BaseException) -> bool:
 
     yfinance logs "No earnings dates found, symbol may be delisted" and returns None, which the
     fetcher turns into an empty list; some code paths raise it instead as ``YFEarningsDateMissing``
-    or a ``KeyError`` carrying that text. Any other error stays a failure.
+    or a ``KeyError`` carrying that text. yfinance 1.8.0 raises ``KeyError(['Earnings Date'])``
+    for a ticker whose earnings table is missing (#300). Any other error stays a failure; a real
+    format change is caught by the CLI's nothing-synced guard instead.
     """
     if type(exc).__name__ == "YFEarningsDateMissing":
         return True
     if isinstance(exc, KeyError) or type(exc).__name__ == "YFTickerMissingError":
-        text = str(exc).lower()
+        text = " ".join(str(a) for a in exc.args).lower()
         return any(m in text for m in _NO_EARNINGS_MARKERS)
     return False
 
@@ -199,6 +202,8 @@ def sync_earnings(
         if max_age_days > 0 and seen is not None and seen >= fresh_after:
             result.skipped += 1
             continue
+        if seen is not None:
+            result.refetched_known += 1
         symbol, suffix = target.fetch_target(ticker)
         try:
             rows = fetch(symbol, suffix, ticker.timezone or "UTC")

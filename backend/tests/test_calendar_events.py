@@ -258,7 +258,10 @@ def test_no_earnings_data_is_told_apart_from_real_errors() -> None:
     """#297: only yfinance's "no earnings dates / delisted" counts as no data."""
     assert is_no_earnings_data(KeyError("No earnings dates found, symbol may be delisted"))
     assert is_no_earnings_data(YFEarningsDateMissing("XXXX.JK"))
-    assert not is_no_earnings_data(KeyError("Earnings Date"))  # a parse error stays a failure
+    # yfinance 1.8.0 on CT 202 (#300): a ticker without an earnings table
+    assert is_no_earnings_data(KeyError(["Earnings Date"]))
+    assert is_no_earnings_data(KeyError("Earnings Date"))
+    assert not is_no_earnings_data(KeyError("Reported EPS"))  # other parse errors still fail
     assert not is_no_earnings_data(ConnectionError("No earnings dates found"))  # wrong type
     assert not is_no_earnings_data(RuntimeError("timeout"))
 
@@ -277,7 +280,7 @@ def test_earnings_sync_counts_no_data_apart_from_failures(db: Session) -> None:
         if symbol == "EMPT":
             return []
         if symbol == "DLST":
-            raise KeyError("No earnings dates found, symbol may be delisted")
+            raise KeyError(["Earnings Date"])  # how yfinance 1.8.0 reports no table (#300)
         if symbol == "NETW":
             raise ConnectionError("connection reset")
         return [(date(2027, 1, 26), "scheduled")]
@@ -290,18 +293,31 @@ def test_earnings_sync_counts_no_data_apart_from_failures(db: Session) -> None:
 
 
 @pytest.mark.parametrize(
-    ("synced", "no_data", "failed", "rc"),
+    ("synced", "no_data", "failed", "skipped", "known", "rc"),
     [
-        (1, 150, [], 0),  # the prod case: no-data tickers do not warn
-        (0, 3, [], 0),  # only no-data tickers is still ok
-        (1, 2, ["X: ConnectionError: reset"], 2),  # a real error still warns
-        (0, 0, ["X: ConnectionError: reset"], 1),  # everything failed
+        (103, 813, [], 0, 0, 0),  # the CT 202 run after #300: no-data tickers do not warn
+        (0, 3, [], 0, 0, 0),  # few tickers, none with a date: below the guard, ok
+        (1, 2, ["X: ConnectionError: reset"], 0, 0, 2),  # a real error still warns
+        (0, 0, ["X: ConnectionError: reset"], 0, 0, 1),  # everything failed
+        # guard (#300): >20 fetched, none returned a date
+        (0, 916, [], 0, 0, 1),  # first or forced run: yfinance format change?
+        (0, 813, [], 103, 0, 0),  # next day: the dated tickers are fresh-skipped, expected
+        (0, 813, [], 50, 53, 1),  # tickers that had dates now return none
+        (0, 21, [], 0, 0, 1),  # just above the threshold
+        (0, 20, [], 0, 0, 0),  # at the threshold
     ],
 )
 def test_cli_exit_code_ignores_no_data(
-    monkeypatch: pytest.MonkeyPatch, synced: int, no_data: int, failed: list[str], rc: int
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    synced: int,
+    no_data: int,
+    failed: list[str],
+    skipped: int,
+    known: int,
+    rc: int,
 ) -> None:
-    n = synced + no_data + len(failed)
+    n = synced + no_data + len(failed) + skipped
 
     class _Session:
         def __enter__(self) -> object:
@@ -319,6 +335,27 @@ def test_cli_exit_code_ignores_no_data(
     monkeypatch.setattr(
         service,
         "sync_earnings",
-        lambda db, t, **kw: SyncResult(synced=synced, no_data=no_data, failed=list(failed)),
+        lambda db, t, **kw: SyncResult(
+            synced=synced,
+            no_data=no_data,
+            failed=list(failed),
+            skipped=skipped,
+            refetched_known=known,
+        ),
     )
     assert cli.main(["sync", "--kinds", "earnings"]) == rc
+    guard = "no ticker returned earnings; yfinance format change?" in capsys.readouterr().out
+    assert guard == (rc == 1 and not failed)
+
+
+def test_sync_counts_refetched_tickers_that_had_dates(db: Session) -> None:
+    """#300: the guard needs to know when a ticker that had dates is fetched again."""
+    known = _ticker(db, "BBCA")
+    new = Ticker(symbol="NEWW", index_id=known.index_id, timezone="Asia/Jakarta")
+    db.add(new)
+    db.flush()
+    sync_earnings(db, [known], fetch=lambda *a: [(date(2027, 1, 26), "scheduled")], now=NOW)
+    later = sync_earnings(db, [known, new], fetch=lambda *a: [], now=NOW + timedelta(days=9))
+    assert (later.no_data, later.refetched_known, later.synced) == (2, 1, 0)
+    soon = sync_earnings(db, [known, new], fetch=lambda *a: [], now=NOW + timedelta(days=1))
+    assert (soon.skipped, soon.refetched_known) == (1, 0)
