@@ -159,6 +159,18 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Detector, versions and scope (all markets or one index) live in the URL (`?detector=&a=&b=&index=`); a detector with
   one version says there is nothing to compare
 
+### Live leaderboard (`/detectors/live`)
+
+- Every detector's live track record from `GET /lab/shadow`: only signals the daily scan stored within 5 days of their
+  date count, re-priced from the first bar after they were seen
+- Per detector: live trades in the rolling window (open ones too), live expectancy next to the graded expectancy of
+  the same trades, the lag cost between them, win rate, average lag in bars, and a shadow paper portfolio (return,
+  max drawdown, equity sparkline)
+- Status badges: losing live (below 0 with at least the minimum trades), positive, low sample, no live data; losing
+  detectors are also named in an alert above the table
+- Scope (all markets or one index) and the window (30, 90, 180 or 365 days) live in the URL (`?index=&window=`).
+  Paper only: no orders and no broker connection
+
 ### Watchlists (`/watchlists`)
 
 - Named lists of tickers (`GET/POST /watchlists`, `GET/PATCH/DELETE /watchlists/{id}`, `POST/DELETE /watchlists/{id}/items`)

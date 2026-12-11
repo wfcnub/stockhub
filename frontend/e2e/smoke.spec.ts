@@ -151,6 +151,26 @@ test.describe('confluence (#220)', () => {
   });
 });
 
+test.describe('live detector leaderboard (#154)', () => {
+  test('ranks detectors by live expectancy, flags a loser and keeps the window in the URL', async ({
+    page,
+    problems,
+  }) => {
+    await page.goto('/detectors/live');
+    await expect(page.getByRole('heading', { name: '4 detectors · 45 live trades in 90 days' })).toBeVisible();
+    await expect(page.getByTestId('shadow-row')).toHaveCount(4);
+    await expect(page.getByTestId('shadow-losing-alert')).toContainText('Triangle');
+    await expect(page.locator('[data-testid="shadow-row"][data-status="negative"]')).toContainText('Losing live');
+    await expect(page.getByTestId('shadow-sparkline')).toHaveCount(2);
+
+    await page.getByRole('combobox', { name: 'Rolling window' }).click();
+    await page.getByRole('option', { name: '180 days' }).click();
+    await expect(page).toHaveURL(/\/detectors\/live\?window=180$/);
+    await expect(page.getByRole('heading', { name: /live trades in 180 days$/ })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('detector version compare (#188)', () => {
   test('compares divergence 1.0.0 with 1.1.0 per horizon and keeps the pick in the URL', async ({ page, problems }) => {
     await page.goto('/detectors/compare');

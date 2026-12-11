@@ -1513,6 +1513,107 @@ function versionCompare(q) {
   };
 }
 
+// GET /lab/shadow (#154): divergence earns live, triangle loses live, pocket_pivot has a low sample.
+function shadowLeaderboard(q) {
+  const indexCode = (q.get('index_code') || '').toUpperCase();
+  if (indexCode && !indexes.some((x) => x.code === indexCode))
+    return [404, { detail: `Index '${indexCode}' not found` }];
+  const asOf = q.get('as_of') || '2026-12-11';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return [400, { detail: 'as_of must be YYYY-MM-DD' }];
+  const windowDays = Number(q.get('window_days') || 90);
+  if (!(windowDays >= 7 && windowDays <= 730)) return [400, { detail: 'window_days must be 7-730' }];
+  const curve = (steps) => {
+    let peak = 100;
+    return steps.map(([date, equity]) => {
+      peak = Math.max(peak, equity);
+      return { date, equity, drawdown_pct: Math.round(((equity - peak) / peak) * 1e4) / 100 };
+    });
+  };
+  const paper = (steps) => {
+    const equity = curve(steps);
+    const last = equity.at(-1)?.equity ?? 100;
+    return {
+      trades: steps.length * 3,
+      final_equity: last,
+      total_return_pct: Math.round((last - 100) * 100) / 100,
+      max_drawdown_pct: Math.min(0, ...equity.map((p) => p.drawdown_pct)),
+      first_entry: steps.length ? '2026-09-15' : null,
+      equity,
+    };
+  };
+  const row = (detectorId, fields, steps = []) => ({
+    detector_id: detectorId,
+    detector_version: '1.0.0',
+    live_signals: 0,
+    pending: 0,
+    window_trades: 0,
+    window_expectancy_pct: null,
+    window_graded_expectancy_pct: null,
+    window_win_rate: null,
+    avg_lag_bars: null,
+    status: 'no_live_data',
+    ...fields,
+    paper: paper(steps),
+  });
+  return {
+    as_of: asOf,
+    window_days: windowDays,
+    min_trades: Number(q.get('min_trades') || 10),
+    live_lag_days: 5,
+    index_code: indexCode || null,
+    detectors: [
+      row(
+        'divergence',
+        {
+          live_signals: 40,
+          pending: 6,
+          window_trades: 28,
+          window_expectancy_pct: 0.84,
+          window_graded_expectancy_pct: 1.02,
+          window_win_rate: 0.55,
+          avg_lag_bars: 1,
+          status: 'positive',
+        },
+        [
+          ['2026-10-01', 100.6],
+          ['2026-10-20', 100.2],
+          ['2026-11-10', 101.4],
+          ['2026-12-05', 102.3],
+        ],
+      ),
+      row('pocket_pivot', {
+        live_signals: 5,
+        pending: 2,
+        window_trades: 3,
+        window_expectancy_pct: 0.4,
+        window_graded_expectancy_pct: 0.5,
+        window_win_rate: 0.67,
+        avg_lag_bars: 1,
+        status: 'low_sample',
+      }),
+      row(
+        'triangle',
+        {
+          live_signals: 19,
+          pending: 1,
+          window_trades: 14,
+          window_expectancy_pct: -0.6,
+          window_graded_expectancy_pct: -0.2,
+          window_win_rate: 0.43,
+          avg_lag_bars: 1.2,
+          status: 'negative',
+        },
+        [
+          ['2026-10-05', 99.5],
+          ['2026-11-02', 99.8],
+          ['2026-12-01', 98.9],
+        ],
+      ),
+      row('rs_breakout', {}),
+    ],
+  };
+}
+
 function handle(url) {
   const p = url.pathname.replace(/^\/api\/v1/, '');
   const q = url.searchParams;
@@ -1522,6 +1623,7 @@ function handle(url) {
   if (p === '/detectors') return DETECTORS_FIXTURE;
   if (p === '/signals/confluence') return confluence(q);
   if (p === '/signals/compare') return versionCompare(q);
+  if (p === '/lab/shadow') return shadowLeaderboard(q);
   if (p === '/signals/summary') {
     const detectorId = q.get('detector_id') || 'divergence';
     const horizon = Number(q.get('horizon') || 20);
