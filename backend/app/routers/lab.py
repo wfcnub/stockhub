@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.detectors import list_detectors
 from app.lab.service import LabError, LabNotFoundError, run_audit
-from app.lab.shadow import LIVE_LAG_DAYS, leaderboard_row, load_live_trades
+from app.lab.shadow import DEFAULT_MIN_TRADES, LIVE_LAG_DAYS, leaderboard_row, load_live_trades
 from app.models import Index
 from app.schemas.common import NoNulStr, errors
 from app.schemas.lab import LabAuditRequest, LabAuditResponse, ShadowLeaderboardResponse
@@ -42,7 +42,7 @@ def lab_shadow(
     ),
     index_code: Optional[NoNulStr] = Query(None, max_length=20),
     window_days: int = Query(90, ge=7, le=730),
-    min_trades: int = Query(10, ge=1, le=1000),
+    min_trades: int = Query(DEFAULT_MIN_TRADES, ge=1, le=1000),
     max_positions: int = Query(10, ge=1, le=100),
     as_of: Optional[NoNulStr] = Query(
         None,
@@ -59,14 +59,15 @@ def lab_shadow(
         day = date.fromisoformat(as_of) if as_of else date.today()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid as_of date: {as_of}") from exc
-    trades, live_n, pending_n = load_live_trades(db, horizon=horizon, index_code=code)
+    data = load_live_trades(db, horizon=horizon, index_code=code)
     rows = [
         leaderboard_row(
             det.id,
             det.version,
-            trades[det.id],
-            live_signals=live_n[det.id],
-            pending=pending_n[det.id],
+            data.trades[det.id],
+            live_signals=data.live[det.id],
+            pending=data.pending[det.id],
+            resolved_before_entry=data.resolved_before_entry[det.id],
             as_of=day,
             window_days=window_days,
             min_trades=min_trades,
