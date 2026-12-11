@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.19.1)
+# StockHub API Contract (v1.19.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1750,9 +1750,9 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.19.2 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
 | 1.19.1 | 2026-12-11 | Corporate actions `history` and `python -m app.actions check` (#249): zero-volume bars are skipped when comparing closes around a split ex-date. A flat placeholder bar on the ex-date (TMAS 2023-05-23) no longer reads as `unadjusted`. Same fields. |
 | 1.19.0 | 2026-12-11 | `GET /market/regime` (#255): without `start` the history is now the last 365 calendar days (up to `end` or the latest stored day) instead of the full history since 2015 (about 411 KB); pass `start` for more. `SP500`/`NDX` before onboarding answer `404` with "not onboarded yet" instead of "unknown index". Same fields. |
-| 1.18.4 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
 | 1.18.2 | 2026-12-11 | `GET /fx/rates` (#247): `quote` is accepted as an alias of `quotes` (it was silently ignored, so all pairs came back), and `date` without a requested date is now the newest observation used instead of `null`. Same fields. |
 | 1.18.1 | 2026-12-10 | Data health `stale_bars`: tickers with zero volume on their last 20 bars (suspended-like) are no longer counted, only named in `detail`. On prod, 74 of the 87 IDX tickers behind on 2026-12-10 were such names, whose flat filler bars the source posts a day late. Response shape unchanged. |
 | 1.18.0 | 2026-12-10 | Market regime (#144), additive: `GET /market/regime` (section 19); macro series gain the index levels `JKSE`, `SPX`, `NDX100`. |
