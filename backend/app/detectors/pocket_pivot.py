@@ -62,11 +62,11 @@ def classify_extension_tier(extension: float) -> str:
 
 def max_down_volume(bars: Sequence[MarketBar], i: int, lookback: int) -> float | None:
     """Largest volume of a down day among the ``lookback`` bars before ``i`` (None if none)."""
-    vols = [
-        float(bars[k].volume)
-        for k in range(max(1, i - lookback), i)
-        if bars[k].volume is not None and bars[k].close < bars[k - 1].close
-    ]
+    vols: list[float] = []
+    for k in range(max(1, i - lookback), i):
+        v = bars[k].volume
+        if v is not None and bars[k].close < bars[k - 1].close:
+            vols.append(float(v))
     return max(vols) if vols else None
 
 
