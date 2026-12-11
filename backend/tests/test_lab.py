@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -449,3 +449,25 @@ def test_audit_split_respects_start_and_end(client: TestClient, across_split: No
         "/api/v1/lab/audit", json={**body, "start": "2023-12-20", "end": "2024-06-30"}
     ).json()
     assert mid["split"]["dev"]["matched"] == 1 and mid["split"]["test"]["matched"] == 1
+
+
+def test_audit_benchmark_falls_back_to_exchange_index(
+    client: TestClient, db_session: Session, stored: list[date]
+) -> None:
+    """#290: an LQ45-home scope has no LQ45 level series, so it benchmarks against JCI (JKSE)."""
+    idx = db_session.execute(select(Index).where(Index.code == "JCI")).scalar_one()
+    idx.code = "LQ45"
+    ms = MacroSeries(code="JKSE", name="JCI", source="yahoo", source_symbol="^JKSE", unit="pts")
+    db_session.add(ms)
+    db_session.flush()
+    for k, d in enumerate(stored):
+        db_session.add(MacroObservation(series_id=ms.id, date=d, value=1000.0 + 10 * k))
+    db_session.commit()
+    for body in (
+        {"rules": [{"detector_id": "pocket_pivot"}]},
+        {"rules": [{"detector_id": "pocket_pivot"}], "index_code": "LQ45"},
+    ):
+        r = client.post("/api/v1/lab/audit", json=body)
+        assert r.status_code == 200, r.text
+        b = r.json()["benchmark"]
+        assert b is not None and (b["index_code"], b["series"]) == ("LQ45", "JKSE")
