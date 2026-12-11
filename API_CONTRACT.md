@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.21.2)
+# StockHub API Contract (v1.22.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1720,14 +1720,16 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
   "horizon": 20,
   "exit": "invalidation",
   "max_positions": 10,
-  "one_per_ticker": true
+  "one_per_ticker": true,
+  "seed": 0
 }
 ```
 
 - `rules`: 1-8. `version` defaults to the registry default; `bucket` maps a detector bucket key to the allowed values (any of). `400` for a bucket key the detector does not have or a horizon it does not grade; `404` for an unknown detector or index. `start`/`end` filter the signal date (inclusive, `400` if `start > end`). `400` when more than 50,000 signals match.
 - `exit`: `invalidation` uses `exit_return_pct` and exits at the invalidation bar when hit, else bar H; `horizon` uses `net_return_pct` and always exits at bar H, also for invalidated signals (no look-ahead: the slot stays busy until the return is known). Both are net of the grading fee. Signals not yet resolved for the chosen exit (ungraded, an invalidated signal whose bar H has not printed yet under `horizon`, or no stored bar on the exit date) are counted in `pending` and left out.
-- Portfolio: entry at the signal-bar close, exit on the stored trading date `exit_bar` bars later (`exit_bar` = H under `exit=horizon`). Capital (start 100) is split into `max_positions` equal slots: each trade takes `equity / max_positions` (open trades at cost) and pays back `slot * (1 + return / 100)`, never below 0. Trades are taken in date order (ties by symbol, then event id); exits on a date free their slot before that date's entries. A trade is skipped when every slot is busy (`skipped_capacity`) or when `one_per_ticker` and that ticker is already held (`skipped_same_ticker`).
+- Portfolio: entry at the signal-bar close, exit on the stored trading date `exit_bar` bars later (`exit_bar` = H under `exit=horizon`). Capital (start 100) is split into `max_positions` equal slots: each trade takes `equity / max_positions` (open trades at cost) and pays back `slot * (1 + return / 100)`, never below 0. Trades are taken in date order; same-day ties go by a ranking known at fire time: `liquidity_tier` (high, mid, low, then unknown), then a hash of `seed` (default 0, 0 to 2147483647) and the event id, so no ticker is always preferred and a seed reproduces a run. Exits on a date free their slot before that date's entries. A trade is skipped when every slot is busy (`skipped_capacity`) or when `one_per_ticker` and that ticker is already held (`skipped_same_ticker`). `rules[].skipped_capacity` splits the capacity skips by rule, so a UI can warn when many signals of a rule were not taken. `capped_trades` counts taken trades whose loss passed 100% of the slot (shorts) and were paid back 0.
 - Equity is **realised**: it moves only on exit dates, so `max_drawdown_pct` is a floor of the mark-to-market drawdown. Bearish signals are simulated as shorts (most IDX names cannot be shorted by retail accounts; filter them out with `direction`).
+- `benchmark`: buy-and-hold of the index from `first_entry` to `last_exit` (start 100; level = last index close on or before each date), with `equity` on the portfolio's equity dates. The index is `index_code`, else the index with most taken trades; `null` when that index has no level series (JCI uses `JKSE`, SP500 `SPX`, NDX `NDX100`) or no level on the first entry. `portfolio.excess_total_return_pct` = portfolio minus benchmark total return, `null` without a benchmark.
 - `all_signals` is the per-trade summary of every resolved matched signal; `taken` of the trades the portfolio took. `cagr_pct` is `null` for spans under 90 days.
 
 ```json
@@ -1738,9 +1740,13 @@ Historical audit of a strategy made of stored, graded signals (#153). Read-only:
   "taken": {"n": 288, "...": "..."},
   "portfolio": {"start_equity": 100.0, "final_equity": 131.2, "total_return_pct": 31.2, "cagr_pct": 5.6,
                 "max_drawdown_pct": -11.4, "first_entry": "2021-01-12", "last_exit": "2026-11-30",
-                "skipped_capacity": 101, "skipped_same_ticker": 14},
+                "excess_total_return_pct": -12.5, "skipped_capacity": 101, "skipped_same_ticker": 14,
+                "capped_trades": 0},
+  "benchmark": {"index_code": "JCI", "series": "JKSE", "start": "2021-01-12", "end": "2026-11-30",
+                "total_return_pct": 43.7, "cagr_pct": 6.4, "equity": [{"date": "2021-02-09", "equity": 101.2}]},
+  "seed": 0,
   "rules": [{"rule_index": 0, "detector_id": "pocket_pivot", "detector_version": "1.0.0", "matched": 250,
-             "taken": {"n": 170, "...": "..."}}],
+             "skipped_capacity": 70, "taken": {"n": 170, "...": "..."}}],
   "equity": [{"date": "2021-02-09", "equity": 100.4, "drawdown_pct": 0.0}],
   "monthly": [{"year": 2021, "month": 1, "return_pct": 0.0, "trades": 0}],
   "trades": [{"event_id": 1, "symbol": "BBCA", "rule_index": 0, "detector_id": "pocket_pivot",
@@ -1835,6 +1841,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.22.0 | 2026-12-11 | `POST /lab/audit` (#272): index buy-and-hold `benchmark` over the same dates and `portfolio.excess_total_return_pct`; same-day ties ranked by `liquidity_tier`, then a seeded hash of the event id (new optional `seed`, echoed), instead of by symbol; `rules[].skipped_capacity`; `portfolio.capped_trades`. Additive. |
 | 1.21.2 | 2026-12-11 | `GET /lab/shadow` fix (#270): the live exit price is the stored close of the graded exit bar instead of one rebuilt from the signal's stored `entry_price`, so a split-adjusted price history no longer mixes units. No shape change. |
 | 1.21.1 | 2026-12-11 | `POST /lab/audit` fix (#269): with `exit=horizon` every trade exits at bar H, including invalidated signals (they used to free their slot at the invalidation bar while booking the bar-H return: look-ahead). Invalidated signals without a bar-H return yet count as `pending`. No shape change. |
 | 1.21.0 | 2026-12-11 | New `GET /lab/shadow` (#154): live detector leaderboard. Rolling live expectancy per detector from signals the daily scan stored (re-priced from the first bar after they were seen), `negative` flag below 0, and a shadow paper portfolio per detector. Read-only. |
