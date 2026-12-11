@@ -4186,11 +4186,11 @@ export interface operations {
     get_market_regime_api_v1_market_regime_get: {
         parameters: {
             query?: {
-                /** @description Index code: JCI, SP500 or NDX */
+                /** @description Index code: JCI, SP500 or NDX (404 until the index is onboarded) */
                 index_code?: string;
                 /** @description regime_version; default current */
                 version?: string | null;
-                /** @description First history date (inclusive) */
+                /** @description First history date (inclusive). Default: 365 days before end, or before the latest stored day when end is not given */
                 start?: string | null;
                 /** @description Last history date (inclusive) */
                 end?: string | null;

@@ -28,6 +28,7 @@ from app.regime.report import (
     regime_cells,
 )
 from app.regime.service import INDEX_SERIES, RegimeError, _signal_excess, compute, validate
+from app.routers.regime import DEFAULT_WINDOW_DAYS
 
 P = RegimeParams()
 
@@ -330,6 +331,9 @@ def test_api(db_session: Session) -> None:
     try:
         client = TestClient(app)
         assert client.get("/api/v1/market/regime?index_code=NOPE").status_code == 404
+        missing = client.get("/api/v1/market/regime?index_code=NDX")
+        assert missing.status_code == 404
+        assert "not onboarded yet" in missing.json()["detail"]
         seed_index(db_session, trend(300, 100))
         assert client.get("/api/v1/market/regime").json()["latest"] is None
         compute(db_session, "JCI")
@@ -349,6 +353,34 @@ def test_api(db_session: Session) -> None:
         assert (
             client.get("/api/v1/market/regime?start=2016-02-01&end=2016-01-01").status_code == 400
         )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_api_default_window(db_session: Session) -> None:
+    def _override():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        client = TestClient(app)
+        ds = days(800)
+        seed_index(db_session, trend(300, 100, 800))
+        compute(db_session, "JCI")
+
+        body = client.get("/api/v1/market/regime").json()
+        dates = [d["date"] for d in body["history"]]
+        assert dates[-1] == ds[-1].isoformat() == body["latest"]["date"]
+        assert dates[0] == (ds[-1] - timedelta(days=DEFAULT_WINDOW_DAYS)).isoformat()
+        assert len(dates) == DEFAULT_WINDOW_DAYS + 1
+
+        end = ds[700]
+        part = client.get(f"/api/v1/market/regime?end={end.isoformat()}").json()
+        assert part["history"][0]["date"] == (end - timedelta(days=DEFAULT_WINDOW_DAYS)).isoformat()
+        assert part["latest"]["date"] == end.isoformat()
+
+        full = client.get("/api/v1/market/regime?start=2015-01-01").json()
+        assert len(full["history"]) == 800 - 199  # explicit start: everything tagged
     finally:
         app.dependency_overrides.pop(get_db, None)
 

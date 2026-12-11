@@ -57,6 +57,10 @@ def get_index(db: Session, index_code: str) -> Index:
     code = index_code.strip().upper()
     index = db.scalar(select(Index).where(Index.code == code))
     if index is None:
+        if code in INDEX_SERIES:
+            raise RegimeError(
+                f"index {code} is not onboarded yet (no index row); regimes need its members synced"
+            )
         raise RegimeError(f"unknown index {code}")
     if code not in INDEX_SERIES:
         raise RegimeError(f"no regime series for index {code}; known: {sorted(INDEX_SERIES)}")

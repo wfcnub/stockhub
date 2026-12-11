@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -19,6 +20,10 @@ router = APIRouter(prefix="/market", tags=["market"])
 
 # Versions Mirabel signed off as a bucket key (#144). Until then the regime is a badge only.
 VALIDATED_VERSIONS: frozenset[str] = frozenset()
+
+# Without ``start`` the history covers this many calendar days up to ``end`` or the latest
+# stored day (#255); pass ``start`` for more (the full history is about 400 KB).
+DEFAULT_WINDOW_DAYS = 365
 
 
 def _r(x: Optional[float]) -> Optional[float]:
@@ -45,9 +50,18 @@ def _out(row: MarketRegime) -> RegimeDayOut:
     summary="Daily market regime of an index",
 )
 def get_market_regime(
-    index_code: NoNulStr = Query("JCI", description="Index code: JCI, SP500 or NDX"),
+    index_code: NoNulStr = Query(
+        "JCI",
+        description="Index code: JCI, SP500 or NDX (404 until the index is onboarded)",
+    ),
     version: Optional[NoNulStr] = Query(None, description="regime_version; default current"),
-    start: Optional[date] = Query(None, description="First history date (inclusive)"),
+    start: Optional[date] = Query(
+        None,
+        description=(
+            "First history date (inclusive). Default: 365 days before end, or before the latest"
+            " stored day when end is not given"
+        ),
+    ),
     end: Optional[date] = Query(None, description="Last history date (inclusive)"),
     db: Session = Depends(get_db),
 ) -> MarketRegimeResponse:
@@ -60,6 +74,16 @@ def get_market_regime(
         index = get_index(db, index_code)
     except RegimeError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if start is None:
+        anchor = end or db.scalar(
+            select(func.max(MarketRegime.date)).where(
+                MarketRegime.index_id == index.id,
+                MarketRegime.regime_version == v,
+                MarketRegime.state.is_not(None),
+            )
+        )
+        if anchor is not None:
+            start = anchor - timedelta(days=DEFAULT_WINDOW_DAYS)
     rows = [r for r in stored(db, index.id, v, start, end) if r.state is not None]
     history = [_out(r) for r in rows]
     return MarketRegimeResponse(

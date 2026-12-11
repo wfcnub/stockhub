@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.18.2)
+# StockHub API Contract (v1.19.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1678,7 +1678,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 
 Daily market regime of one index (#144), stored by `python -m app.regime compute` from the index level macro series (`JCI` -> `JKSE`, `SP500` -> `SPX`, `NDX` -> `NDX100`). Read-only.
 
-Query: `index_code` (default `JCI`, case-insensitive; `404` if unknown or without a regime series), `version` (default the current `regime_version`; `400` if unknown), `start`, `end` (inclusive ISO dates; `400` if `start > end`).
+Query: `index_code` (default `JCI`, case-insensitive; `404` if unknown or without a regime series; `SP500` and `NDX` answer `404` "index ... is not onboarded yet" until their index rows exist), `version` (default the current `regime_version`; `400` if unknown), `start`, `end` (inclusive ISO dates; `400` if `start > end`). Without `start` the history covers the 365 calendar days up to `end`, or up to the latest stored day when `end` is not given (about 250 trading days); pass `start` (for example `2015-01-01`) for the full history, which is about 400 KB. `latest` is the last day of the returned window.
 
 ```json
 {
@@ -1750,6 +1750,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.19.0 | 2026-12-11 | `GET /market/regime` (#255): without `start` the history is now the last 365 calendar days (up to `end` or the latest stored day) instead of the full history since 2015 (about 411 KB); pass `start` for more. `SP500`/`NDX` before onboarding answer `404` with "not onboarded yet" instead of "unknown index". Same fields. |
 | 1.18.2 | 2026-12-11 | `GET /fx/rates` (#247): `quote` is accepted as an alias of `quotes` (it was silently ignored, so all pairs came back), and `date` without a requested date is now the newest observation used instead of `null`. Same fields. |
 | 1.18.1 | 2026-12-10 | Data health `stale_bars`: tickers with zero volume on their last 20 bars (suspended-like) are no longer counted, only named in `detail`. On prod, 74 of the 87 IDX tickers behind on 2026-12-10 were such names, whose flat filler bars the source posts a day late. Response shape unchanged. |
 | 1.18.0 | 2026-12-10 | Market regime (#144), additive: `GET /market/regime` (section 19); macro series gain the index levels `JKSE`, `SPX`, `NDX100`. |

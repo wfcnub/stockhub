@@ -8252,13 +8252,13 @@
         "operationId": "get_market_regime_api_v1_market_regime_get",
         "parameters": [
           {
-            "description": "Index code: JCI, SP500 or NDX",
+            "description": "Index code: JCI, SP500 or NDX (404 until the index is onboarded)",
             "in": "query",
             "name": "index_code",
             "required": false,
             "schema": {
               "default": "JCI",
-              "description": "Index code: JCI, SP500 or NDX",
+              "description": "Index code: JCI, SP500 or NDX (404 until the index is onboarded)",
               "title": "Index Code",
               "type": "string"
             }
@@ -8282,7 +8282,7 @@
             }
           },
           {
-            "description": "First history date (inclusive)",
+            "description": "First history date (inclusive). Default: 365 days before end, or before the latest stored day when end is not given",
             "in": "query",
             "name": "start",
             "required": false,
@@ -8296,7 +8296,7 @@
                   "type": "null"
                 }
               ],
-              "description": "First history date (inclusive)",
+              "description": "First history date (inclusive). Default: 365 days before end, or before the latest stored day when end is not given",
               "title": "Start"
             }
           },
