@@ -2244,12 +2244,19 @@ export interface components {
             one_per_ticker: boolean;
             /** Rules */
             rules: components["schemas"]["LabRule"][];
+            /**
+             * Seed
+             * @description Seed of the same-day tie-break hash (after liquidity tier)
+             * @default 0
+             */
+            seed: number;
             /** Start */
             start?: string | null;
         };
         /** LabAuditResponse */
         LabAuditResponse: {
             all_signals: components["schemas"]["LabTradeStats"];
+            benchmark: components["schemas"]["LabBenchmark"] | null;
             /** Equity */
             equity: components["schemas"]["LabEquityPoint"][];
             /** Exit */
@@ -2265,11 +2272,37 @@ export interface components {
             portfolio: components["schemas"]["LabPortfolio"];
             /** Rules */
             rules: components["schemas"]["LabRuleStats"][];
+            /** Seed */
+            seed: number;
             taken: components["schemas"]["LabTradeStats"];
             /** Trades */
             trades: components["schemas"]["LabTrade"][];
             /** Trades Truncated */
             trades_truncated: boolean;
+        };
+        /** LabBenchmark */
+        LabBenchmark: {
+            /** Cagr Pct */
+            cagr_pct: number | null;
+            /** End */
+            end: string;
+            /** Equity */
+            equity: components["schemas"]["LabBenchmarkPoint"][];
+            /** Index Code */
+            index_code: string;
+            /** Series */
+            series: string;
+            /** Start */
+            start: string;
+            /** Total Return Pct */
+            total_return_pct: number;
+        };
+        /** LabBenchmarkPoint */
+        LabBenchmarkPoint: {
+            /** Date */
+            date: string;
+            /** Equity */
+            equity: number;
         };
         /** LabEquityPoint */
         LabEquityPoint: {
@@ -2295,6 +2328,10 @@ export interface components {
         LabPortfolio: {
             /** Cagr Pct */
             cagr_pct: number | null;
+            /** Capped Trades */
+            capped_trades: number;
+            /** Excess Total Return Pct */
+            excess_total_return_pct: number | null;
             /** Final Equity */
             final_equity: number;
             /** First Entry */
@@ -2343,6 +2380,8 @@ export interface components {
             matched: number;
             /** Rule Index */
             rule_index: number;
+            /** Skipped Capacity */
+            skipped_capacity: number;
             taken: components["schemas"]["LabTradeStats"];
         };
         /** LabTrade */

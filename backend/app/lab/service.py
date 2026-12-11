@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import Integer, func, literal, or_, select
@@ -19,7 +21,8 @@ from app.lab.engine import (
     simulate,
     trade_stats,
 )
-from app.models import DailyPrice, Index, Ticker
+from app.macro.series import INDEX_LEVEL_SERIES
+from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 from app.schemas.lab import LabAuditRequest
 
@@ -48,6 +51,8 @@ class _Row:
     status: str
     return_pct: float | None
     exit_bar: int | None
+    liquidity_tier: str | None
+    index_code: str | None
 
 
 def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Row]]:
@@ -86,9 +91,12 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
             SignalOutcome.status,
             ret.label("ret"),
             exit_bar.label("exit_bar"),
+            SignalEvent.liquidity_tier,
+            Index.code.label("index_code"),
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
+        .outerjoin(Index, Index.id == Ticker.index_id)
         .where(
             SignalEvent.detector_id == det.id,
             SignalEvent.detector_version == det.version,
@@ -96,9 +104,7 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
         )
     )
     if req.index_code:
-        stmt = stmt.join(Index, Index.id == Ticker.index_id).where(
-            Index.code == req.index_code.strip().upper()
-        )
+        stmt = stmt.where(Index.code == req.index_code.strip().upper())
     if rule.sub_types:
         stmt = stmt.where(SignalEvent.sub_type.in_(rule.sub_types))
     if rule.direction:
@@ -127,6 +133,8 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
             status=str(r.status),
             return_pct=None if r.ret is None else float(r.ret),
             exit_bar=None if r.exit_bar is None else int(r.exit_bar),
+            liquidity_tier=r.liquidity_tier,
+            index_code=r.index_code,
         )
         for r in db.execute(stmt.limit(MAX_MATCHED + 1)).all()
     ]
@@ -163,6 +171,63 @@ def _exit_dates(db: Session, rows: Sequence[_Row]) -> dict[int, date]:
             continue
         out[r.event_id] = series[pos + r.exit_bar]
     return out
+
+
+def _benchmark(
+    db: Session, code: str | None, first: date | None, last: date | None, points: Sequence[date]
+) -> dict[str, Any] | None:
+    """Buy-and-hold of the index from the first entry to the last exit, rebased to 100."""
+    series = INDEX_LEVEL_SERIES.get(code or "")
+    if series is None or first is None or last is None:
+        return None
+    obs = db.execute(
+        select(MacroObservation.date, MacroObservation.value)
+        .join(MacroSeries, MacroSeries.id == MacroObservation.series_id)
+        .where(
+            MacroSeries.code == series,
+            MacroObservation.date >= first - timedelta(days=14),
+            MacroObservation.date <= last,
+            MacroObservation.value.is_not(None),
+            MacroObservation.value > 0,
+        )
+        .order_by(MacroObservation.date)
+    ).all()
+    dates = [d for d, _ in obs]
+    levels = [float(v) for _, v in obs]
+
+    def level(d: date) -> float | None:  # last close on or before d
+        k = bisect_right(dates, d) - 1
+        return levels[k] if k >= 0 else None
+
+    start, end = level(first), level(last)
+    if start is None or end is None:
+        return None
+    final = START_EQUITY * end / start
+    return {
+        "index_code": code,
+        "series": series,
+        "start": first.isoformat(),
+        "end": last.isoformat(),
+        "total_return_pct": round((final / START_EQUITY - 1.0) * 100.0, 4),
+        "cagr_pct": _r(cagr_pct(final, first, last)),
+        "equity": [
+            {"date": d.isoformat(), "equity": round(START_EQUITY * lv / start, 4)}
+            for d in points
+            if (lv := level(d)) is not None
+        ],
+    }
+
+
+def _benchmark_index(
+    req: LabAuditRequest, taken: Sequence[Candidate], codes: dict[int, str | None]
+) -> str | None:
+    if req.index_code:
+        return req.index_code.strip().upper()
+    counts = Counter(codes.get(c.event_id) for c in taken)
+    counts.pop(None, None)
+    if not counts:
+        return None
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0] or ""))[0][0]
 
 
 def _r(x: float | None, nd: int = 4) -> float | None:
@@ -213,15 +278,26 @@ def run_audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
             exit_date=exits[r.event_id],
             exit_bar=int(r.exit_bar or 0),
             return_pct=float(r.return_pct or 0.0),
+            liquidity_tier=r.liquidity_tier,
         )
         for r in resolved
         if r.event_id in exits
     ]
-    sim = simulate(cands, max_positions=req.max_positions, one_per_ticker=req.one_per_ticker)
+    sim = simulate(
+        cands, max_positions=req.max_positions, one_per_ticker=req.one_per_ticker, seed=req.seed
+    )
     taken = sorted(sim.taken, key=lambda c: (c.entry_date, c.symbol, c.event_id))
     first_entry = taken[0].entry_date if taken else None
     last_exit = sim.equity[-1][0] if sim.equity else None
     trades_out = taken[-MAX_TRADES_OUT:]
+    total_return = round((sim.final_equity / START_EQUITY - 1.0) * 100.0, 4)
+    bench = _benchmark(
+        db,
+        _benchmark_index(req, taken, {r.event_id: r.index_code for r in rows}),
+        first_entry,
+        last_exit,
+        [d for d, _, _ in sim.equity],
+    )
     return {
         "horizon": req.horizon,
         "exit": req.exit,
@@ -232,7 +308,10 @@ def run_audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
         "portfolio": {
             "start_equity": START_EQUITY,
             "final_equity": round(sim.final_equity, 4),
-            "total_return_pct": round((sim.final_equity / START_EQUITY - 1.0) * 100.0, 4),
+            "total_return_pct": total_return,
+            "excess_total_return_pct": (
+                round(total_return - bench["total_return_pct"], 4) if bench else None
+            ),
             "cagr_pct": _r(
                 cagr_pct(sim.final_equity, first_entry, last_exit)
                 if first_entry and last_exit
@@ -243,13 +322,17 @@ def run_audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
             "last_exit": last_exit.isoformat() if last_exit else None,
             "skipped_capacity": sim.skipped_capacity,
             "skipped_same_ticker": sim.skipped_same_ticker,
+            "capped_trades": sim.capped_trades,
         },
+        "benchmark": bench,
+        "seed": req.seed,
         "rules": [
             {
                 "rule_index": k,
                 "detector_id": req.rules[k].detector_id,
                 "detector_version": versions[k],
                 "matched": matched_per_rule[k],
+                "skipped_capacity": sim.skipped_capacity_by_rule.get(k, 0),
                 "taken": _stats([c for c in taken if c.rule_index == k]),
             }
             for k in range(len(req.rules))
