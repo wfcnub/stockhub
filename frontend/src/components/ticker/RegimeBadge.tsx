@@ -58,7 +58,7 @@ export function RegimeBadge({ indexCode }: RegimeBadgeProps) {
           <button
             type="button"
             className="inline-flex items-center gap-2 rounded-full text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`${summary.indexCode} market regime: ${label}, ${since}.${summary.validated ? '' : ' Display only, not validated.'}`}
+            aria-label={`${summary.indexCode} · ${label} ${since}. Market regime.${summary.validated ? '' : ' Display only, not validated.'}`}
             data-testid="regime-badge"
             data-regime={summary.state}
           >
