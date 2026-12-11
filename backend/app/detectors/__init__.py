@@ -11,8 +11,12 @@ from app.detectors import (  # noqa: F401  (registers plugin, #150)
     mean_reversion as _mean_reversion,
 )
 from app.detectors import (  # noqa: F401  (registers plugin, #150)
+    mtf_confluence as _mtf_confluence,
+)
+from app.detectors import (  # noqa: F401  (registers plugin, #150)
     pocket_pivot as _pocket_pivot,
 )
+from app.detectors import rs_breakout as _rs_breakout  # noqa: F401  (registers plugin, #150)
 from app.detectors import triangle as _triangle  # noqa: F401  (registers plugin)
 from app.detectors import (  # noqa: F401  (registers plugin, #150)
     volatility_squeeze as _volatility_squeeze,
