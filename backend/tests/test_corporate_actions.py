@@ -141,6 +141,48 @@ def test_split_checks_flag_unadjusted_history_only(db_session: Session):
     assert "TLKM" not in checks  # the split predates its stored history
 
 
+def test_split_checks_skip_zero_volume_placeholder_bars(db_session: Session):
+    """TMAS 2023-05-23 (#249): one flat zero-volume bar at ~1/7 of the price on the ex-date,
+    while the traded history around it is on one scale."""
+    t = _ticker(
+        db_session,
+        "TMAS",
+        {
+            SPLIT_DAY - timedelta(days=1): 265.54,
+            SPLIT_DAY + timedelta(days=1): 254.85,
+            SPLIT_DAY + timedelta(days=2): 263.76,
+        },
+    )
+    db_session.add(
+        DailyPrice(
+            ticker_id=t.id, date=SPLIT_DAY, open=38.58, high=38.58, low=38.58, close=38.58, volume=0
+        )
+    )
+    # A zero-volume bar before the ex-date is skipped too; a bar without volume counts.
+    db_session.add(
+        DailyPrice(
+            ticker_id=t.id,
+            date=SPLIT_DAY - timedelta(days=3),
+            open=1.0,
+            high=1.0,
+            low=1.0,
+            close=1.0,
+            volume=0,
+        )
+    )
+    store_actions(db_session, t.id, [(SPLIT_DAY, "split", 10.0)])
+    (check,) = split_checks(db_session, [t])
+    assert (check.prev_close, check.close, check.status) == (265.54, 254.85, CONSISTENT)
+
+    db_session.execute(
+        DailyPrice.__table__.update()
+        .where(DailyPrice.ticker_id == t.id, DailyPrice.date == SPLIT_DAY - timedelta(days=1))
+        .values(volume=None)
+    )
+    (check,) = split_checks(db_session, [t])
+    assert check.prev_close == 265.54
+
+
 def test_sync_actions_uses_the_yahoo_symbol_and_survives_a_failure(db_session: Session):
     a = _ticker(db_session, "BBCA", {})
     b = _ticker(db_session, "FAIL", {})
