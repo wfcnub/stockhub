@@ -1,0 +1,108 @@
+"""Strategy lab request and response (#153)."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from app.schemas.common import NoNulStr
+
+Tier = Literal["low", "mid", "high", "unknown"]
+
+
+class LabRule(BaseModel):
+    detector_id: NoNulStr = Field(..., min_length=1, max_length=64)
+    version: Optional[NoNulStr] = Field(
+        None, max_length=32, description="Detector version; default the registry default"
+    )
+    sub_types: Optional[list[NoNulStr]] = Field(None, max_length=16)
+    direction: Optional[Literal["bullish", "bearish"]] = None
+    bucket: dict[NoNulStr, list[NoNulStr]] = Field(
+        default_factory=dict,
+        description="Bucket key -> allowed values (any of); keys must be the detector's",
+    )
+
+
+class LabAuditRequest(BaseModel):
+    rules: list[LabRule] = Field(..., min_length=1, max_length=8)
+    index_code: Optional[NoNulStr] = Field(None, max_length=20)
+    liquidity_tiers: Optional[list[Tier]] = None
+    mcap_tiers: Optional[list[Tier]] = None
+    start: Optional[date] = None
+    end: Optional[date] = None
+    horizon: int = Field(20, ge=1, le=365)
+    exit: Literal["invalidation", "horizon"] = "invalidation"
+    max_positions: int = Field(10, ge=1, le=100)
+    one_per_ticker: bool = True
+
+
+class LabTradeStats(BaseModel):
+    n: int
+    win_rate: Optional[float]
+    avg_return_pct: Optional[float]
+    median_return_pct: Optional[float]
+    profit_factor: Optional[float]
+    avg_hold_bars: Optional[float]
+
+
+class LabRuleStats(BaseModel):
+    rule_index: int
+    detector_id: str
+    detector_version: str
+    matched: int
+    taken: LabTradeStats
+
+
+class LabPortfolio(BaseModel):
+    start_equity: float
+    final_equity: float
+    total_return_pct: float
+    cagr_pct: Optional[float]
+    max_drawdown_pct: float
+    first_entry: Optional[str]
+    last_exit: Optional[str]
+    skipped_capacity: int
+    skipped_same_ticker: int
+
+
+class LabEquityPoint(BaseModel):
+    date: str
+    equity: float
+    drawdown_pct: float
+
+
+class LabMonth(BaseModel):
+    year: int
+    month: int
+    return_pct: float
+    trades: int
+
+
+class LabTrade(BaseModel):
+    event_id: int
+    symbol: str
+    rule_index: int
+    detector_id: str
+    sub_type: str
+    direction: str
+    entry_date: str
+    exit_date: str
+    exit_bar: int
+    return_pct: float
+
+
+class LabAuditResponse(BaseModel):
+    horizon: int
+    exit: str
+    matched: int
+    pending: int
+    all_signals: LabTradeStats
+    taken: LabTradeStats
+    portfolio: LabPortfolio
+    rules: list[LabRuleStats]
+    equity: list[LabEquityPoint]
+    monthly: list[LabMonth]
+    trades: list[LabTrade]
+    trades_truncated: bool
