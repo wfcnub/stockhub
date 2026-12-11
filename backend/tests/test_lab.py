@@ -14,16 +14,24 @@ from app.db.database import get_db
 from app.detectors import get_detector
 from app.lab.engine import Candidate, cagr_pct, monthly_returns, simulate, trade_stats
 from app.main import app
-from app.models import DailyPrice, Index, Ticker
+from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 
 D0 = date(2025, 1, 6)
 
 
 def cand(
-    eid: int, sym: str, entry: int, exit_: int, ret: float, rule: int = 0, base: date = D0
+    eid: int,
+    sym: str,
+    entry: int,
+    exit_: int,
+    ret: float,
+    rule: int = 0,
+    base: date = D0,
+    tier: str | None = None,
 ) -> Candidate:
     return Candidate(
+        liquidity_tier=tier,
         event_id=eid,
         symbol=sym,
         rule_index=rule,
@@ -67,6 +75,28 @@ def test_capacity_and_same_ticker_skips() -> None:
 def test_loss_is_capped_at_the_slot() -> None:
     res = simulate([cand(1, "A", 0, 3, -150.0)], max_positions=1)  # a short that tripled
     assert res.final_equity == 0.0
+
+
+def test_same_day_tie_break_is_tier_then_seeded_hash() -> None:
+    """#272: no alphabetical preference; the more liquid signal wins a same-day tie."""
+    a = cand(1, "AAAA", 0, 5, 1.0, rule=0, tier="low")
+    z = cand(2, "ZZZZ", 0, 5, 1.0, rule=1, tier="high")
+    res = simulate([a, z], max_positions=1)
+    assert [c.event_id for c in res.taken] == [2]
+    assert res.skipped_capacity_by_rule == {0: 1}
+    # Equal tiers: the winner follows a seeded hash, so across seeds both names get picked.
+    same = [cand(k, f"S{k:03d}", 0, 5, 1.0, tier="mid") for k in range(1, 9)]
+    winners = {simulate(same, max_positions=1, seed=seed).taken[0].symbol for seed in range(20)}
+    assert len(winners) > 1
+    assert (
+        simulate(same, max_positions=1, seed=3).taken
+        == simulate(same, max_positions=1, seed=3).taken
+    )
+
+
+def test_capped_short_losses_are_counted() -> None:
+    res = simulate([cand(1, "A", 0, 3, -150.0), cand(2, "B", 0, 3, -20.0)], max_positions=2)
+    assert res.capped_trades == 1
 
 
 def test_stats_monthly_and_cagr() -> None:
@@ -245,3 +275,99 @@ def test_audit_empty(client: TestClient, stored: list[date]) -> None:
     j = client.post("/api/v1/lab/audit", json={"rules": [{"detector_id": "triangle"}]}).json()
     assert j["matched"] == 0 and j["equity"] == [] and j["monthly"] == []
     assert j["portfolio"]["total_return_pct"] == 0.0 and j["portfolio"]["cagr_pct"] is None
+
+
+def test_horizon_exit_has_no_look_ahead(
+    client: TestClient, db_session: Session, stored: list[date]
+) -> None:
+    """#269: exit=horizon books the bar-H return, so an invalidated trade exits at bar H."""
+    mr = get_detector("mean_reversion")
+    tid = db_session.query(Ticker.id).filter(Ticker.symbol == "AAAA").scalar()
+    # Invalidated on bar 2, but bar H has not printed yet: no net_return_pct.
+    e = SignalEvent(
+        ticker_id=tid,
+        detector_id=mr.id,
+        detector_version=mr.version,
+        params_hash="p",
+        dedup_key="late-invalidated",
+        signal_date=stored[75],
+        direction="bullish",
+        sub_type="s",
+        entry_price=1.0,
+        bucket={"direction": "bullish", "trend": "with_trend"},
+        liquidity_tier="high",
+    )
+    db_session.add(e)
+    db_session.flush()
+    db_session.add(
+        SignalOutcome(
+            event_id=e.id,
+            horizon_bars=20,
+            status="invalidated",
+            exit_return_pct=-3.0,
+            net_return_pct=None,
+            exit_bar=2,
+            fee_bps=0.0,
+        )
+    )
+    db_session.commit()
+
+    def run(exit_mode: str) -> dict:
+        body = {"rules": [{"detector_id": "mean_reversion"}], "exit": exit_mode}
+        r = client.post("/api/v1/lab/audit", json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    hz = run("horizon")
+    (t,) = hz["trades"]
+    assert t["entry_date"] == stored[30].isoformat()
+    assert t["exit_date"] == stored[50].isoformat()  # H = 20 bars after entry, not bar 4
+    assert t["exit_bar"] == 20 and t["return_pct"] == pytest.approx(-2.0)
+    assert hz["taken"]["avg_hold_bars"] == 20
+    assert (hz["matched"], hz["pending"]) == (3, 2)  # ungraded + invalidated without bar H
+
+    inv = run("invalidation")
+    exits = {x["entry_date"]: (x["exit_date"], x["exit_bar"]) for x in inv["trades"]}
+    assert exits[stored[30].isoformat()] == (stored[34].isoformat(), 4)
+    assert exits[stored[75].isoformat()] == (stored[77].isoformat(), 2)
+    assert (inv["matched"], inv["pending"]) == (3, 1)
+
+
+def test_audit_benchmark_and_rule_skips(
+    client: TestClient, db_session: Session, stored: list[date]
+) -> None:
+    """#272: index buy-and-hold over the same dates, excess return, per-rule skips."""
+    ms = MacroSeries(code="JKSE", name="JCI", source="yahoo", source_symbol="^JKSE", unit="pts")
+    db_session.add(ms)
+    db_session.flush()
+    for k, d in enumerate(stored):
+        db_session.add(MacroObservation(series_id=ms.id, date=d, value=1000.0 + 10 * k))
+    db_session.commit()
+    body = {
+        "rules": [{"detector_id": "pocket_pivot"}, {"detector_id": "mean_reversion"}],
+        "max_positions": 1,
+    }
+    r = client.post("/api/v1/lab/audit", json=body)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    b = j["benchmark"]
+    assert (b["index_code"], b["series"]) == ("JCI", "JKSE")
+    assert b["start"] == stored[0].isoformat()
+    last = j["portfolio"]["last_exit"]
+    k_last = [d.isoformat() for d in stored].index(last)
+    assert b["total_return_pct"] == pytest.approx(((1000 + 10 * k_last) / 1000 - 1) * 100)
+    assert j["portfolio"]["excess_total_return_pct"] == pytest.approx(
+        j["portfolio"]["total_return_pct"] - b["total_return_pct"], abs=1e-3
+    )
+    assert [p["date"] for p in b["equity"]] == [p["date"] for p in j["equity"]]
+    # One slot: BBBB (day 5) is skipped while AAAA (day 0 to 20) is held.
+    assert [x["skipped_capacity"] for x in j["rules"]] == [1, 0]
+    assert j["portfolio"]["skipped_capacity"] == 1
+    assert j["portfolio"]["capped_trades"] == 0 and j["seed"] == 0
+
+
+def test_audit_benchmark_absent_without_index_series(
+    client: TestClient, stored: list[date]
+) -> None:
+    j = client.post("/api/v1/lab/audit", json={"rules": [{"detector_id": "pocket_pivot"}]}).json()
+    assert j["benchmark"] is None and j["portfolio"]["excess_total_return_pct"] is None
