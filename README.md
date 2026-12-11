@@ -178,8 +178,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 ### Strategy lab (`/lab`)
 
 - Combine up to 8 detector rules (detector, sub-types, direction) and replay their past signals as a capped portfolio (`POST /lab/audit`, read-only)
-- Universe (JCI by default), dates, horizon, exit (invalidation or horizon), max positions, one per ticker and liquidity tiers
-- Results: total return, CAGR, realised drawdown (understates intra-trade), realised equity curve, per-rule stats with each rule's edge status from the signal stats, monthly returns and the latest trades
+- Universe (JCI by default), dates, horizon, exit (invalidation or horizon), max positions, one per ticker, liquidity tiers and the seed of the same-day tie-break
+- Results: total return next to the index buy and hold over the same dates and the excess over it, CAGR, realised drawdown (understates intra-trade), realised equity curve with the index line, per-rule stats (including signals skipped for full slots) with each rule's edge status from the signal stats, monthly returns and the latest trades; a note when short losses were capped at the slot
 - Every result says "Historical, in-sample, not validated" and that entries are at the signal-day close; rules default to bullish only, and a note appears when over 20% of signals were skipped for full slots
 
 ## Technical Indicators

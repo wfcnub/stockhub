@@ -268,6 +268,7 @@ export type LabTrade = Schemas['LabTrade'];
 export type LabMonth = Schemas['LabMonth'];
 export type LabEquityPoint = Schemas['LabEquityPoint'];
 export type LabPortfolio = Schemas['LabPortfolio'];
+export type LabBenchmark = Schemas['LabBenchmark'];
 export type LabTier = NonNullable<LabAuditRequest['liquidity_tiers']>[number];
 
 // ============ Watchlists (#190) ============

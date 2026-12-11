@@ -1076,7 +1076,7 @@ function fundamentalsCoverage(q) {
   };
 }
 
-/** POST /lab/audit (API_CONTRACT §20): a fixed, deterministic portfolio with the backend's 400/404 checks. */
+/** POST /lab/audit (API_CONTRACT §20, 1.22.0): a fixed, deterministic portfolio with the backend's 400/404 checks. */
 function labAudit(body) {
   const rules = Array.isArray(body?.rules) ? body.rules : [];
   if (rules.length < 1 || rules.length > 8) return [422, { detail: 'rules must have 1 to 8 items' }];
@@ -1146,6 +1146,22 @@ function labAudit(body) {
     };
   };
   const total = (value / 100 - 1) * 100;
+  // JCI buy and hold on the same dates (the mock has no level series for other scopes, like the backend for some).
+  const benchmark =
+    (body.index_code ?? 'JCI') === 'JCI'
+      ? {
+          index_code: 'JCI',
+          series: 'JKSE',
+          start: trades[0].entry_date,
+          end: trades.at(-1).exit_date,
+          total_return_pct: 4.1,
+          cagr_pct: 2.7,
+          equity: equity.map((p, i) => ({
+            date: p.date,
+            equity: Math.round((100 + (4.1 * (i + 1)) / equity.length) * 100) / 100,
+          })),
+        }
+      : null;
   return {
     horizon,
     exit: body.exit ?? 'invalidation',
@@ -1164,7 +1180,11 @@ function labAudit(body) {
       last_exit: trades.at(-1).exit_date,
       skipped_capacity: 52,
       skipped_same_ticker: 24,
+      excess_total_return_pct: benchmark ? Math.round((total - benchmark.total_return_pct) * 100) / 100 : null,
+      capped_trades: rules.some((r) => r.direction === 'bearish') ? 1 : 0,
     },
+    benchmark,
+    seed: body.seed ?? 0,
     rules: rules.map((rule, i) => {
       const own = trades.filter((t) => t.rule_index === i);
       return {
@@ -1172,6 +1192,7 @@ function labAudit(body) {
         detector_id: rule.detector_id,
         detector_version: '1.0.0',
         matched: Math.round(140 / rules.length),
+        skipped_capacity: Math.round(52 / rules.length),
         taken: stats(own),
       };
     }),

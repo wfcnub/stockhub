@@ -61,6 +61,7 @@ describe('toLabRequest', () => {
       exit: 'invalidation',
       max_positions: 10,
       one_per_ticker: true,
+      seed: 0,
     });
     expect(toLabRequest({ ...draft, liquidityTiers: ['high'], start: '2024-01-01' })).toMatchObject({
       liquidity_tiers: ['high'],
@@ -84,6 +85,9 @@ describe('validateDraft', () => {
     ]);
     expect(validateDraft({ ...base, maxPositions: 0 }, [divergence])).toHaveLength(1);
     expect(validateDraft({ ...base, maxPositions: Number.NaN }, [divergence])).toHaveLength(1);
+    expect(validateDraft({ ...base, seed: -1 }, [divergence])).toEqual([
+      'The seed must be a whole number from 0 to 2147483647.',
+    ]);
     const tri = defaultDraft([triangle, triangle]);
     tri.rules.push(newRule(triangle));
     expect(validateDraft({ ...tri, horizon: 60 }, [triangle])).toEqual(['Triangle is not graded at +60 days.']);

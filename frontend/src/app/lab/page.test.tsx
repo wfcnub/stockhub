@@ -74,8 +74,32 @@ function response(overrides: Partial<LabAuditResponse> = {}): LabAuditResponse {
       last_exit: '2025-12-01',
       skipped_capacity: 30,
       skipped_same_ticker: 5,
+      excess_total_return_pct: 8.3,
+      capped_trades: 0,
     },
-    rules: [{ rule_index: 0, detector_id: 'divergence', detector_version: '1.0.0', matched: 120, taken: stats(40) }],
+    benchmark: {
+      index_code: 'JCI',
+      series: 'JKSE',
+      start: '2024-01-02',
+      end: '2025-12-01',
+      total_return_pct: 4.1,
+      cagr_pct: 2.1,
+      equity: [
+        { date: '2024-02-01', equity: 100.5 },
+        { date: '2025-12-01', equity: 104.1 },
+      ],
+    },
+    seed: 0,
+    rules: [
+      {
+        rule_index: 0,
+        detector_id: 'divergence',
+        detector_version: '1.0.0',
+        matched: 120,
+        skipped_capacity: 30,
+        taken: stats(40),
+      },
+    ],
     equity: [
       { date: '2024-02-01', equity: 101, drawdown_pct: 0 },
       { date: '2024-03-01', equity: 95, drawdown_pct: -5.94 },
@@ -101,7 +125,7 @@ function response(overrides: Partial<LabAuditResponse> = {}): LabAuditResponse {
     ],
     trades_truncated: false,
     ...overrides,
-  } as LabAuditResponse;
+  };
 }
 
 beforeEach(() => {
@@ -149,6 +173,7 @@ describe('StrategyLabPage', () => {
         index_code: 'JCI',
         horizon: 20,
         max_positions: 10,
+        seed: 0,
       }),
     );
     const results = await screen.findByTestId('lab-results');
@@ -156,6 +181,12 @@ describe('StrategyLabPage', () => {
     expect(within(results).getByTestId('lab-drawdown')).toHaveTextContent(REALISED_DRAWDOWN_LABEL);
     expect(within(results).getByTestId('lab-drawdown')).toHaveTextContent('-7.25%');
     expect(within(results).getByTestId('lab-total-return')).toHaveTextContent('+12.40%');
+    expect(within(results).getByTestId('lab-benchmark')).toHaveTextContent('JCI buy and hold+4.10%');
+    expect(within(results).getByTestId('lab-excess')).toHaveTextContent('+8.30%');
+    expect(within(results).getByTestId('lab-benchmark-line')).toBeInTheDocument();
+    // 30 of 120 matched signals of the rule were skipped for full slots: over 20%, highlighted.
+    expect(within(results).getByTestId('lab-rule-skipped')).toHaveClass('font-medium');
+    expect(within(results).queryByTestId('lab-capped-note')).not.toBeInTheDocument();
     // 30 of 100 resolved signals skipped for capacity is over the 20% warning line.
     expect(within(results).getByTestId('lab-capacity-note')).toHaveTextContent('30%');
 
@@ -167,6 +198,36 @@ describe('StrategyLabPage', () => {
     );
     expect(within(results).getByRole('region', { name: 'Monthly returns' })).toHaveTextContent('2024');
     expect(within(results).getByRole('region', { name: 'Latest taken trades' })).toHaveTextContent('BBCA');
+  });
+
+  it('shows a dash without a benchmark and notes capped shorts', async () => {
+    const base = response();
+    api.runLabAudit.mockResolvedValue(
+      response({
+        benchmark: null,
+        portfolio: { ...base.portfolio, excess_total_return_pct: null, capped_trades: 2 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    const results = await screen.findByTestId('lab-results');
+    expect(within(results).getByTestId('lab-benchmark')).toHaveTextContent('Index buy and hold—');
+    expect(within(results).queryByTestId('lab-benchmark-line')).not.toBeInTheDocument();
+    expect(within(results).getByTestId('lab-capped-note')).toHaveTextContent(
+      '2 short trades lost more than the whole slot',
+    );
+  });
+
+  it('sends the tie-break seed', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.clear(screen.getByLabelText('Tie-break seed'));
+    await user.type(screen.getByLabelText('Tie-break seed'), '7');
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    expect(api.runLabAudit).toHaveBeenCalledWith(expect.objectContaining({ seed: 7 }));
   });
 
   it('hides the capacity warning when few signals were skipped', async () => {

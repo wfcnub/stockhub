@@ -214,6 +214,22 @@ export default function StrategyLabPage() {
                   onChange={(e) => update({ maxPositions: e.target.valueAsNumber })}
                 />
               </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="lab-seed">Tie-break seed</Label>
+                <Input
+                  id="lab-seed"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  className="w-28"
+                  value={Number.isNaN(draft.seed) ? '' : draft.seed}
+                  onChange={(e) => update({ seed: e.target.valueAsNumber })}
+                  aria-describedby="lab-seed-hint"
+                />
+                <p id="lab-seed-hint" className="text-[11px] text-muted-foreground">
+                  Orders same-day signals
+                </p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-6">
               <div className="flex items-center gap-2">

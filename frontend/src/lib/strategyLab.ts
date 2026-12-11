@@ -24,6 +24,7 @@ export const LAB_TIERS: readonly LabTier[] = ['low', 'mid', 'high'];
 export const DEFAULT_INDEX = 'JCI';
 /** Warn when more than this share of resolved signals could not be taken because every slot was busy. */
 export const CAPACITY_WARNING_SHARE = 0.2;
+export const MAX_SEED = 2147483647;
 
 export type LabDirection = 'bullish' | 'bearish';
 
@@ -45,6 +46,8 @@ export interface LabDraft {
   maxPositions: number;
   onePerTicker: boolean;
   liquidityTiers: LabTier[];
+  /** Seed of the same-day tie-break (#272); another seed shows how much the result leans on it. */
+  seed: number;
 }
 
 let nextKey = 1;
@@ -75,6 +78,7 @@ export function defaultDraft(detectors: readonly Pick<DetectorRegistryItem, 'id'
     maxPositions: 10,
     onePerTicker: true,
     liquidityTiers: [],
+    seed: 0,
   };
 }
 
@@ -93,6 +97,7 @@ export function toLabRequest(draft: LabDraft): LabAuditRequest {
     exit: draft.exit,
     max_positions: draft.maxPositions,
     one_per_ticker: draft.onePerTicker,
+    seed: draft.seed,
   };
 }
 
@@ -107,6 +112,9 @@ export function validateDraft(
   if (draft.start && draft.end && draft.start > draft.end) errors.push('The start date is after the end date.');
   if (!Number.isInteger(draft.maxPositions) || draft.maxPositions < 1 || draft.maxPositions > 100) {
     errors.push('Positions must be a whole number from 1 to 100.');
+  }
+  if (!Number.isInteger(draft.seed) || draft.seed < 0 || draft.seed > MAX_SEED) {
+    errors.push(`The seed must be a whole number from 0 to ${MAX_SEED}.`);
   }
   for (const rule of draft.rules) {
     const detector = detectors.find((d) => d.id === rule.detectorId);

@@ -88,7 +88,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
   });
   const edgeOf = (i: number): EdgeStatus | null => toEdgeStatus(edgeQueries[i]?.data?.stats.edge_status);
   const noEdgeRules = draft.rules.filter((_, i) => edgeOf(i) === 'no_edge');
-  const { portfolio } = result;
+  const { portfolio, benchmark } = result;
   const skipShare = capacitySkipShare(result);
   const months = monthlyGrid(result.monthly);
   const trades = [...result.trades].reverse().slice(0, TRADES_SHOWN);
@@ -102,7 +102,8 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
         <p className="text-xs text-muted-foreground">
           +{result.horizon} days · exit{' '}
           {result.exit === 'invalidation' ? 'at invalidation or the horizon' : 'at the horizon'}
-          {result.pending ? ` · ${formatInteger(result.pending)} still open, left out` : ''}
+          {result.pending ? ` · ${formatInteger(result.pending)} still open, left out` : ''} · tie-break seed{' '}
+          {result.seed}
         </p>
       </div>
 
@@ -138,13 +139,41 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
           <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <p className="text-muted-foreground">
             {formatRatePct(skipShare, 0)} of resolved signals were skipped because all {draft.maxPositions} slots were
-            busy. Which ones got in depends on the tie-break, so the result leans on chance. Try more positions.
+            busy. Which ones got in depends on the same-day tie-break (liquidity tier, then a seeded shuffle), so the
+            result leans on chance. Try another seed or more positions.
           </p>
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {portfolio.capped_trades > 0 ? (
+        <div role="note" className="flex gap-3 rounded-lg border bg-muted/30 p-3 text-sm" data-testid="lab-capped-note">
+          <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <p className="text-muted-foreground">
+            {formatInteger(portfolio.capped_trades)} short {portfolio.capped_trades === 1 ? 'trade' : 'trades'} lost
+            more than the whole slot and {portfolio.capped_trades === 1 ? 'was' : 'were'} counted as a total loss. A
+            real short could have lost more.
+          </p>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Metric label="Total return" value={formatSignedPct(portfolio.total_return_pct)} testId="lab-total-return" />
+        <Metric
+          label={benchmark ? `${benchmark.index_code} buy and hold` : 'Index buy and hold'}
+          value={benchmark ? formatSignedPct(benchmark.total_return_pct) : '—'}
+          hint={
+            benchmark
+              ? `Holding the index (${benchmark.series}) from the first entry to the last exit.`
+              : 'No index level series for this scope, so there is no benchmark.'
+          }
+          testId="lab-benchmark"
+        />
+        <Metric
+          label="Excess vs index"
+          value={formatSignedPct(portfolio.excess_total_return_pct)}
+          hint="Total return minus the index buy and hold over the same dates."
+          testId="lab-excess"
+        />
         <Metric
           label="CAGR"
           value={formatSignedPct(portfolio.cagr_pct)}
@@ -169,7 +198,8 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
         <h3 className="text-sm font-semibold">Realised equity</h3>
         <LabEquityChart
           points={result.equity}
-          label={`Realised equity from 100 to ${portfolio.final_equity.toFixed(1)}, ${formatSignedPct(portfolio.total_return_pct)}; realised drawdown ${formatSignedPct(portfolio.max_drawdown_pct)}.`}
+          benchmark={benchmark}
+          label={`Realised equity from 100 to ${portfolio.final_equity.toFixed(1)}, ${formatSignedPct(portfolio.total_return_pct)}; realised drawdown ${formatSignedPct(portfolio.max_drawdown_pct)}${benchmark ? `; ${benchmark.index_code} buy and hold ${formatSignedPct(benchmark.total_return_pct)}` : ''}.`}
         />
       </div>
 
@@ -183,6 +213,9 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                 Edge status
               </TableHead>
               <TableHead className="text-right">Matched</TableHead>
+              <TableHead className="text-right" title="Signals of this rule left out because every slot was busy.">
+                Skipped (full)
+              </TableHead>
               <TableHead className="text-right">Taken</TableHead>
               <TableHead className="text-right">Win rate</TableHead>
               <TableHead className="text-right">Avg return</TableHead>
@@ -222,6 +255,17 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                     )}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{formatInteger(ruleStats.matched)}</TableCell>
+                  <TableCell
+                    className={cn(
+                      'text-right tabular-nums',
+                      ruleStats.matched > 0 &&
+                        ruleStats.skipped_capacity / ruleStats.matched > CAPACITY_WARNING_SHARE &&
+                        'font-medium text-amber-800 dark:text-amber-300',
+                    )}
+                    data-testid="lab-rule-skipped"
+                  >
+                    {formatInteger(ruleStats.skipped_capacity)}
+                  </TableCell>
                   {statsCells(ruleStats.taken)}
                 </TableRow>
               );
@@ -230,6 +274,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
               <TableCell>All resolved signals</TableCell>
               <TableCell />
               <TableCell className="text-right tabular-nums">{formatInteger(result.matched)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatInteger(portfolio.skipped_capacity)}</TableCell>
               {statsCells(result.all_signals)}
             </TableRow>
           </TableBody>

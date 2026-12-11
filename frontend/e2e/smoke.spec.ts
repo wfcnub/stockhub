@@ -726,6 +726,8 @@ test.describe('strategy lab (#153)', () => {
     const results = page.getByTestId('lab-results');
     await expect(results.getByTestId('lab-disclaimer')).toContainText('Historical, in-sample, not validated.');
     await expect(results.getByTestId('lab-drawdown')).toContainText('Realised drawdown (understates intra-trade)');
+    await expect(results.getByTestId('lab-benchmark')).toContainText('JCI buy and hold');
+    await expect(results.getByTestId('lab-benchmark-line')).toBeVisible();
     await expect(results.getByTestId('lab-rule-row')).toHaveAttribute('data-edge', 'no_edge');
     await expect(results.getByTestId('lab-no-edge-note')).toBeVisible();
     await expect(results.getByTestId('lab-capacity-note')).toBeVisible();
