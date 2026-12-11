@@ -18,15 +18,11 @@ from app.models import DailyPrice, Index, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 
 
-def test_live_return_reprices_from_the_seen_close() -> None:
-    # graded: 100 -> 110 less a 0.2% fee; seen at 105
-    assert live_return_pct("bullish", 100.0, 9.8, 20.0, 105.0) == pytest.approx(
+def test_live_return_is_signed_and_net() -> None:
+    assert live_return_pct("bullish", 105.0, 110.0, 20.0) == pytest.approx(
         (110 / 105 - 1) * 100 - 0.2
     )
-    # short: 100 -> 90 graded +9.8; seen at 95
-    assert live_return_pct("bearish", 100.0, 9.8, 20.0, 95.0) == pytest.approx(
-        (1 - 90 / 95) * 100 - 0.2
-    )
+    assert live_return_pct("bearish", 95.0, 90.0, 20.0) == pytest.approx((1 - 90 / 95) * 100 - 0.2)
 
 
 def test_local_date_uses_exchange_zone() -> None:
@@ -169,3 +165,24 @@ def test_shadow_window_and_sample_flags(client: TestClient, days: list[date]) ->
 def test_shadow_rejects_bad_as_of(client: TestClient, days: list[date]) -> None:
     assert client.get("/api/v1/lab/shadow", params={"as_of": "2026-02-30"}).status_code == 400
     assert client.get("/api/v1/lab/shadow", params={"as_of": "1700000000"}).status_code == 422
+
+
+def test_shadow_exit_survives_split_adjustment(
+    client: TestClient, db_session: Session, days: list[date]
+) -> None:
+    """#270: a later split adjustment rescales the bars but not the stored entry_price."""
+    params = {"as_of": days[-1].isoformat(), "min_trades": 1}
+    before = {
+        x["detector_id"]: x["window_expectancy_pct"]
+        for x in client.get("/api/v1/lab/shadow", params=params).json()["detectors"]
+    }
+    for p in db_session.query(DailyPrice).all():  # 10:1 adjustment of the whole history
+        p.open, p.high, p.low, p.close = p.open / 10, p.high / 10, p.low / 10, p.close / 10
+    db_session.commit()
+    after = {
+        x["detector_id"]: x["window_expectancy_pct"]
+        for x in client.get("/api/v1/lab/shadow", params=params).json()["detectors"]
+    }
+    assert after["pocket_pivot"] == pytest.approx((130 / 111 - 1) * 100 - 0.2, abs=1e-4)
+    assert after["mean_reversion"] == pytest.approx((175 / 179 - 1) * 100 - 0.2, abs=1e-4)
+    assert after == pytest.approx(before, abs=1e-4)

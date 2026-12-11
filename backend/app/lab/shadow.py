@@ -7,9 +7,23 @@ of a first backfill can pass as live).
 
 Live trades are re-priced from when the signal was **seen**: entry at the close of the first
 stored bar after the local date of ``created_at`` (the daily scan runs after the close, so the
-signal-bar close itself was not tradeable). The exit is the graded one (invalidation close or
-bar H), so ``live_return_pct`` = signed move from the seen entry to the graded exit price, less
-the grading fee. A signal already resolved by the time it was seen gives no trade.
+signal-bar close itself was not tradeable). The exit is on the graded exit bar (invalidation bar
+or bar H), and both prices are closes read from the same stored bar series, so
+``live_return_pct`` = signed move from the seen entry close to the exit-bar close, less the
+grading fee. Reading both from one series keeps the return right after a split adjustment of the
+history (the stored ``entry_price`` may be in old units, #270). A signal already resolved by the
+time it was seen gives no trade.
+
+Known edge cases of the live definition:
+
+- The last ``LIVE_LAG_DAYS`` days of any backfill (a new detector or a version bump) pass as
+  live.
+- A repair that deletes and re-inserts events (for example after a price-history rewrite)
+  resets ``created_at``, so those signals drop out of live (conservative).
+- A missed sync caught up more than ``LIVE_LAG_DAYS`` later leaves genuinely live signals out
+  (conservative).
+- ``func.date(created_at)`` is the UTC date while the seen date uses the ticker's timezone;
+  harmless at a 5-day tolerance.
 
 The leaderboard's rolling expectancy is the mean ``live_return_pct`` of live trades whose exit
 date falls in the last ``window_days`` up to ``as_of``. A detector is ``negative`` when that
@@ -35,17 +49,16 @@ from app.models.signal import SignalEvent, SignalOutcome
 LIVE_LAG_DAYS = 5
 
 
-def live_return_pct(
-    direction: str, signal_entry: float, graded_return_pct: float, fee_bps: float, seen_close: float
-) -> float:
-    """Re-price a graded net return from the signal close to a later (seen) entry close."""
+def live_return_pct(direction: str, entry_px: float, exit_px: float, fee_bps: float) -> float:
+    """Signed net return from the seen entry to the graded exit, both closes of one series.
+
+    Both prices come from the same stored bar series, so a later split adjustment of the
+    history rescales them together and the return is unchanged (#270).
+    """
     fee = fee_bps / 100.0
-    gross = (graded_return_pct + fee) / 100.0
     if direction == "bullish":
-        exit_px = signal_entry * (1.0 + gross)
-        return (exit_px / seen_close - 1.0) * 100.0 - fee
-    exit_px = signal_entry * (1.0 - gross)
-    return (1.0 - exit_px / seen_close) * 100.0 - fee
+        return (exit_px / entry_px - 1.0) * 100.0 - fee
+    return (1.0 - exit_px / entry_px) * 100.0 - fee
 
 
 def local_date(ts: datetime, tz: str) -> date:
@@ -86,7 +99,6 @@ def load_live_trades(
                 SignalEvent.sub_type,
                 SignalEvent.direction,
                 SignalEvent.signal_date,
-                SignalEvent.entry_price,
                 SignalEvent.created_at,
                 SignalOutcome.status,
                 SignalOutcome.exit_return_pct,
@@ -143,11 +155,7 @@ def load_live_trades(
         if entry_pos is None or entry_pos >= exit_pos:
             continue  # resolved before it could be traded
         ret = live_return_pct(
-            str(r.direction),
-            float(r.entry_price),
-            float(r.exit_return_pct),
-            float(r.fee_bps),
-            bars[entry_pos][1],
+            str(r.direction), bars[entry_pos][1], bars[exit_pos][1], float(r.fee_bps)
         )
         trades[str(r.detector_id)].append(
             LiveTrade(
