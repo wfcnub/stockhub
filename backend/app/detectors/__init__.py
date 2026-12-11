@@ -7,6 +7,9 @@ from app.detectors import divergence as _divergence  # noqa: F401  (registers pl
 from app.detectors import (  # noqa: F401  (registers non-default v1.1.0, #187)
     divergence_v11 as _divergence_v11,
 )
+from app.detectors import (  # noqa: F401  (registers plugin, #150)
+    pocket_pivot as _pocket_pivot,
+)
 from app.detectors import rs_breakout as _rs_breakout  # noqa: F401  (registers plugin, #150)
 from app.detectors import triangle as _triangle  # noqa: F401  (registers plugin)
 from app.detectors import (  # noqa: F401  (registers plugin, #150)
