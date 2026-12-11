@@ -162,6 +162,8 @@ describe('ShadowLeaderboardPage', () => {
 
     expect(within(rows[1]).getByText('Below zero (live)')).toBeInTheDocument();
     expect(within(rows[2]).getByText('Low sample')).toBeInTheDocument();
+    // Live trades but no index level series (e.g. LQ45): say so instead of a bare dash.
+    expect(within(rows[1]).getByText('No benchmark')).toBeInTheDocument();
     // Unknown detector ids fall back to the id.
     expect(within(rows[3]).getByText('rs_breakout')).toBeInTheDocument();
     expect(within(rows[3]).getByText('No trades yet')).toBeInTheDocument();

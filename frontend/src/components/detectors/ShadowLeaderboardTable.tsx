@@ -173,7 +173,16 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                       : undefined
                   }
                 >
-                  {formatSignedPct(row.window_index_return_pct)}
+                  {row.window_index_return_pct === null && row.window_trades > 0 ? (
+                    <span
+                      className="text-[11px]"
+                      title="This scope's index has no level series, so there is nothing to compare with."
+                    >
+                      No benchmark
+                    </span>
+                  ) : (
+                    formatSignedPct(row.window_index_return_pct)
+                  )}
                 </TableCell>
                 <TableCell className={cn('text-right tabular-nums', thin && 'text-muted-foreground')}>
                   {formatSignedPct(row.window_excess_pct)}
