@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/components/providers/QueryProvider';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ApiError } from '@/lib/api';
-import { LAB_DISCLAIMER, REALISED_DRAWDOWN_LABEL } from '@/lib/strategyLab';
+import { LabResults } from '@/components/lab/LabResults';
+import { LAB_DISCLAIMER, REALISED_DRAWDOWN_LABEL, defaultDraft } from '@/lib/strategyLab';
 import type { LabAuditResponse, LabTradeStats } from '@/types';
 
 vi.mock('next/navigation', () => ({
@@ -218,6 +219,30 @@ describe('StrategyLabPage', () => {
     expect(within(results).getByTestId('lab-capped-note')).toHaveTextContent(
       '2 short trades lost more than the whole slot',
     );
+  });
+
+  it('labels the excess as against a long index when a rule can short', () => {
+    const draft = defaultDraft(DETECTORS);
+    const view = (direction: 'bullish' | 'bearish' | null) =>
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <TooltipProvider>
+            <LabResults
+              result={response()}
+              draft={{ ...draft, rules: draft.rules.map((rule) => ({ ...rule, direction })) }}
+              detectorName={(id) => id}
+            />
+          </TooltipProvider>
+        </QueryClientProvider>,
+      );
+    const bullish = view('bullish');
+    expect(screen.getByTestId('lab-excess')).toHaveTextContent('Excess vs index+8.30%');
+    bullish.unmount();
+    const both = view(null);
+    expect(screen.getByTestId('lab-excess')).toHaveTextContent('Excess vs long index+8.30%');
+    both.unmount();
+    view('bearish');
+    expect(screen.getByTestId('lab-excess')).toHaveTextContent('Excess vs long index');
   });
 
   it('sends the tie-break seed', async () => {

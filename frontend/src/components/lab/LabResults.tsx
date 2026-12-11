@@ -88,6 +88,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
   });
   const edgeOf = (i: number): EdgeStatus | null => toEdgeStatus(edgeQueries[i]?.data?.stats.edge_status);
   const noEdgeRules = draft.rules.filter((_, i) => edgeOf(i) === 'no_edge');
+  const hasShortRule = draft.rules.some((rule) => rule.direction !== 'bullish');
   const { portfolio, benchmark } = result;
   const skipShare = capacitySkipShare(result);
   const months = monthlyGrid(result.monthly);
@@ -169,9 +170,13 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
           testId="lab-benchmark"
         />
         <Metric
-          label="Excess vs index"
+          label={hasShortRule ? 'Excess vs long index' : 'Excess vs index'}
           value={formatSignedPct(portfolio.excess_total_return_pct)}
-          hint="Total return minus the index buy and hold over the same dates."
+          hint={
+            hasShortRule
+              ? 'Total return minus a long index buy and hold over the same dates. Short rules are compared with holding the index long, not with shorting it.'
+              : 'Total return minus the index buy and hold over the same dates.'
+          }
           testId="lab-excess"
         />
         <Metric
