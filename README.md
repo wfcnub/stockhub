@@ -168,8 +168,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Per detector: live trades in the rolling window (open ones too), live expectancy next to the graded expectancy of
   the same trades, the lag cost between them, win rate, average lag in bars, and a shadow paper portfolio (return,
   max drawdown, equity sparkline)
-- Status badges: losing live (below 0 with at least the minimum trades), positive, low sample, no live data; losing
-  detectors are also named in an alert above the table
+- Status badges in neutral wording: below zero (live), above zero (live), low sample, no live data. These are paper,
+  in-sample results and not a validated edge; detectors below zero are also listed in a note above the table
 - Scope (all markets or one index) and the window (30, 90, 180 or 365 days) live in the URL (`?index=&window=`).
   Paper only: no orders and no broker connection
 

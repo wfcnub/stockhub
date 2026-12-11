@@ -7,8 +7,9 @@ import { cn } from '@/lib/utils';
 import type { ShadowDetectorRow, ShadowPaper, ShadowStatus } from '@/types';
 
 const STATUS_STYLE: Record<ShadowStatus, string> = {
-  negative: 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300',
-  positive: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+  // Neutral colours on purpose: a sign over a short paper window is not a verdict on the detector.
+  negative: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+  positive: 'border-border bg-muted/40 text-foreground',
   low_sample: 'border-border bg-muted/40 text-muted-foreground',
   no_live_data: 'border-dashed border-border bg-muted/20 text-muted-foreground',
 };
@@ -110,7 +111,7 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                 key={row.detector_id}
                 data-testid="shadow-row"
                 data-status={row.status}
-                className={cn(row.status === 'negative' && 'bg-red-500/5')}
+                className={cn(row.status === 'negative' && 'bg-amber-500/5')}
               >
                 <TableCell>
                   <div className="font-medium">{name}</div>
@@ -135,7 +136,7 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                   className={cn(
                     'text-right font-medium tabular-nums',
                     thin && 'text-muted-foreground',
-                    row.status === 'negative' && 'text-red-700 dark:text-red-300',
+                    row.status === 'negative' && 'text-amber-800 dark:text-amber-300',
                   )}
                 >
                   {formatSignedPct(row.window_expectancy_pct)}

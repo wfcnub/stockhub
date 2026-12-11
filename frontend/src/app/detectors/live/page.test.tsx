@@ -124,14 +124,16 @@ beforeEach(() => {
 });
 
 describe('ShadowLeaderboardPage', () => {
-  it('ranks detectors by live expectancy and flags the losing ones', async () => {
+  it('ranks detectors by live expectancy and notes the ones below zero', async () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: '4 detectors · 48 live trades in 90 days' })).toBeInTheDocument();
     expect(api.getShadowLeaderboard).toHaveBeenCalledWith({ window_days: 90 }, expect.anything());
     expect(screen.getByTestId('shadow-meta')).toHaveTextContent('as of 11 Dec 2026');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Losing money live: Bullish RSI divergence.');
+    expect(await screen.findByTestId('shadow-below-zero-note')).toHaveTextContent(
+      'Below zero (live): Bullish RSI divergence.',
+    );
 
     const rows = screen.getAllByTestId('shadow-row');
     expect(rows.map((r) => r.dataset.status)).toEqual(['positive', 'negative', 'low_sample', 'no_live_data']);
@@ -146,7 +148,7 @@ describe('ShadowLeaderboardPage', () => {
     expect(pivot.getByText('9 open')).toBeInTheDocument();
     expect(pivot.getByRole('img', { name: 'Pocket pivot paper equity, +2.30% over 28 trades' })).toBeInTheDocument();
 
-    expect(within(rows[1]).getByText('Losing live')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Below zero (live)')).toBeInTheDocument();
     expect(within(rows[2]).getByText('Low sample')).toBeInTheDocument();
     // Unknown detector ids fall back to the id.
     expect(within(rows[3]).getByText('rs_breakout')).toBeInTheDocument();
@@ -169,11 +171,11 @@ describe('ShadowLeaderboardPage', () => {
     expect(nav.replace).toHaveBeenLastCalledWith('/detectors/live?window=30', { scroll: false });
   });
 
-  it('shows no alert when nothing loses money live', async () => {
+  it('shows no note when nothing is below zero', async () => {
     api.getShadowLeaderboard.mockResolvedValue({ ...LEADERBOARD, detectors: [LEADERBOARD.detectors[0]] });
     renderPage();
     await screen.findByRole('heading', { name: '1 detector · 31 live trades in 90 days' });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('shadow-below-zero-note')).not.toBeInTheDocument();
   });
 
   it('explains an unknown market', async () => {

@@ -41,13 +41,13 @@ export function shadowStatusCopy(status: ShadowStatus, minTrades: number): Shado
   switch (status) {
     case 'negative':
       return {
-        label: 'Losing live',
-        description: `Average live return is below zero over at least ${minTrades} trades in the window.`,
+        label: 'Below zero (live)',
+        description: `Average live return is below zero over at least ${minTrades} paper trades in the window. Not a validated verdict on the detector.`,
       };
     case 'positive':
       return {
-        label: 'Positive',
-        description: `Average live return is zero or more over at least ${minTrades} trades in the window.`,
+        label: 'Above zero (live)',
+        description: `Average live return is zero or more over at least ${minTrades} paper trades in the window. Not a validated edge.`,
       };
     case 'low_sample':
       return {

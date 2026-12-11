@@ -57,7 +57,7 @@ describe('shadow leaderboard url state', () => {
 
 describe('shadow leaderboard helpers', () => {
   it('describes each status with the min trade count', () => {
-    expect(shadowStatusCopy('negative', 10).label).toBe('Losing live');
+    expect(shadowStatusCopy('negative', 10).label).toBe('Below zero (live)');
     expect(shadowStatusCopy('low_sample', 12).description).toContain('Fewer than 12');
   });
 

@@ -3,7 +3,7 @@
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { ShadowLeaderboardTable } from '@/components/detectors/ShadowLeaderboardTable';
 import { ControlShell } from '@/components/layout/ControlShell';
@@ -49,7 +49,7 @@ function ShadowLeaderboardContent() {
   const detectorName = (id: string) => detectors.find((d) => d.id === id)?.name ?? id;
   const data = result.data;
   const summary = data ? summarizeShadow(data.detectors) : null;
-  const losing = data?.detectors.filter((r) => r.status === 'negative') ?? [];
+  const belowZero = data?.detectors.filter((r) => r.status === 'negative') ?? [];
 
   const error = result.error;
   const errorTitle =
@@ -64,10 +64,11 @@ function ShadowLeaderboardContent() {
       <div role="note" className="flex gap-3 rounded-lg border bg-muted/30 p-4 text-sm">
         <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <p className="text-muted-foreground">
-          Only signals the daily scan stored within {data?.live_lag_days ?? 5} days of their date count as live;
-          backfilled history is left out. Each live trade enters at the close of the first bar after it was seen and
-          exits at its graded exit, after fees. The paper portfolio is simulated, no orders are placed. Most detectors
-          will show a low sample until live trades build up. This is a research view, not a trade recommendation.
+          Paper, in-sample results, not validated. Only signals the daily scan stored within {data?.live_lag_days ?? 5}{' '}
+          days of their date count as live; backfilled history is left out. Each live trade enters at the close of the
+          first bar after it was seen and exits at its graded exit, after fees. The paper portfolio is simulated, no
+          orders are placed. Most detectors will show a low sample until live trades build up. This is a research view,
+          not a trade recommendation.
         </p>
       </div>
 
@@ -129,16 +130,17 @@ function ShadowLeaderboardContent() {
             </p>
           </div>
 
-          {losing.length > 0 ? (
+          {belowZero.length > 0 ? (
             <div
-              role="alert"
-              className="flex gap-3 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-300"
-              data-testid="shadow-losing-alert"
+              role="note"
+              className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
+              data-testid="shadow-below-zero-note"
             >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <p>
-                Losing money live: {losing.map((r) => detectorName(r.detector_id)).join(', ')}. Their average live
-                return is below zero over at least {data.min_trades} trades.
+                Below zero (live): {belowZero.map((r) => detectorName(r.detector_id)).join(', ')}. Their average paper
+                return is below zero over at least {data.min_trades} live trades in this window. That is not a validated
+                verdict on the detector.
               </p>
             </div>
           ) : null}
