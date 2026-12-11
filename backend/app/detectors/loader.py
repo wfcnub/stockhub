@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.detectors.base import MarketBar
 from app.evaluation.loader import _normalize_requested_symbols
-from app.macro.series import INDEX_LEVEL_SERIES
+from app.macro.series import index_level_series_for
 from app.models import DailyPrice, Index, TechnicalIndicator, Ticker, in_index
 from app.models.macro import MacroObservation, MacroSeries
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
@@ -21,10 +21,16 @@ DEFAULT_REQUIRED_INPUTS: frozenset[str] = frozenset({"ohlcv", "rsi_14"})
 
 
 def _index_levels(
-    db: Session, index_code: str | None, cache: dict[str, dict[Any, float]]
+    db: Session,
+    index_code: str | None,
+    cache: dict[str, dict[Any, float]],
+    exchange: str | None = None,
 ) -> dict[Any, float]:
-    """Daily close of the ticker's home index by date (macro series, #150); empty if none."""
-    series = INDEX_LEVEL_SERIES.get(index_code or "")
+    """Daily close of the ticker's home index by date (macro series, #150); empty if none.
+
+    A home index without a level series (LQ45) falls back to its exchange's broad index (#278).
+    """
+    series = index_level_series_for(index_code, exchange)
     if series is None:
         return {}
     if series not in cache:
@@ -137,7 +143,7 @@ def stream_ticker_bars(
         else:
             rows = base_q.order_by(DailyPrice.date.asc()).all()
 
-        levels = _index_levels(db, idx_code, index_cache) if need_index else {}
+        levels = _index_levels(db, idx_code, index_cache, exchange) if need_index else {}
         bars: list[MarketBar] = []
         for row in rows:
             if row.high is None or row.low is None or row.close is None:
