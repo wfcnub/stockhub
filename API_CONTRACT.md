@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.19.0)
+# StockHub API Contract (v1.19.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -349,7 +349,7 @@ Stored corporate actions of a ticker (#192), oldest first, from `python -m app.a
 ```
 
 - `value`: the dividend per share in `currency`, or the split ratio as new shares per old share (5.0 = 1:5; 0.1 = 10:1 reverse).
-- `history` applies to splits inside the stored price history; it is `null` for dividends and for splits outside it. `consistent` means the stored closes on each side of the ex-date are on one scale. `unadjusted` means they jump by about the split ratio: the older bars were stored before Yahoo rescaled them, and signals graded across that date are wrong until the ticker is re-synced (see AGENTS.md, regrade path). `unknown` means the ratio is too small (under 1.25x either way) to tell from a normal session.
+- `history` applies to splits inside the stored price history; it is `null` for dividends and for splits outside it. `consistent` means the stored closes on each side of the ex-date are on one scale. The compared closes are the last traded bar before the ex-date and the first traded bar on or after it; zero-volume bars (suspension filler, or a placeholder bar on the ex-date) are skipped. `unadjusted` means they jump by about the split ratio: the older bars were stored before Yahoo rescaled them, and signals graded across that date are wrong until the ticker is re-synced (see AGENTS.md, regrade path). `unknown` means the ratio is too small (under 1.25x either way) to tell from a normal session.
 - Prices stay Yahoo's adjusted series (splits and dividends). Yahoo has no as-traded series to store: its unadjusted `Close` is split-adjusted too. A raw series can be derived from the adjusted closes and these actions. Rights issues are a gap.
 
 **Errors:** `404` unknown ticker.
@@ -1622,7 +1622,7 @@ Query: `base` (default `USD`), `quotes` (comma-separated, default every other su
 ```
 
 - `rates[Q]` is how many units of Q one unit of `base` buys (convert a base-currency amount by multiplying). Cross rates go through USD: `per_usd[Q] / per_usd[base]`.
-- `date` is the requested date, else the newest observation used (null only when every quote equals a USD base). Each leg is the newest daily close on or before `date`; `dates[Q]` is the older of its two legs, `as_of` the oldest of all. A quote equal to the base is `1.0` with no date.
+- `date` is the requested date, else the newest observation used. Each leg is the newest daily close on or before `date`; `dates[Q]` is the older of its two legs, `as_of` the oldest of all. A quote equal to the base is `1.0`. USD to USD needs no leg, so its `dates` entry is the newest observation used by the other quotes, or, when it is the only quote, the newest stored FX observation on or before `date` (also `date` and `as_of` then). `date` is null only without any stored FX data.
 - `400` unknown currency or empty `quotes`; `404` when a needed currency has no stored rate (on or before `date`).
 
 ---
@@ -1750,6 +1750,8 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.19.2 | 2026-12-11 | `GET /fx/rates` (#256): the USD to USD identity rate is dated (newest observation used, or the newest stored FX observation when it is the only quote) instead of a null `date`/`as_of` and no `dates` entry. Same fields. |
+| 1.19.1 | 2026-12-11 | Corporate actions `history` and `python -m app.actions check` (#249): zero-volume bars are skipped when comparing closes around a split ex-date. A flat placeholder bar on the ex-date (TMAS 2023-05-23) no longer reads as `unadjusted`. Same fields. |
 | 1.19.0 | 2026-12-11 | `GET /market/regime` (#255): without `start` the history is now the last 365 calendar days (up to `end` or the latest stored day) instead of the full history since 2015 (about 411 KB); pass `start` for more. `SP500`/`NDX` before onboarding answer `404` with "not onboarded yet" instead of "unknown index". Same fields. |
 | 1.18.2 | 2026-12-11 | `GET /fx/rates` (#247): `quote` is accepted as an alias of `quotes` (it was silently ignored, so all pairs came back), and `date` without a requested date is now the newest observation used instead of `null`. Same fields. |
 | 1.18.1 | 2026-12-10 | Data health `stale_bars`: tickers with zero volume on their last 20 bars (suspended-like) are no longer counted, only named in `detail`. On prod, 74 of the 87 IDX tickers behind on 2026-12-10 were such names, whose flat filler bars the source posts a day late. Response shape unchanged. |

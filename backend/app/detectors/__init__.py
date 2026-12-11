@@ -9,6 +9,7 @@ from app.detectors import (  # noqa: F401  (registers non-default v1.1.0, #187)
 )
 from app.detectors import (  # noqa: F401  (registers plugin, #150)
     mean_reversion as _mean_reversion,
+    pocket_pivot as _pocket_pivot,
 )
 from app.detectors import triangle as _triangle  # noqa: F401  (registers plugin)
 from app.detectors import (  # noqa: F401  (registers plugin, #150)

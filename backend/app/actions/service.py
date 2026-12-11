@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -85,7 +85,14 @@ class SplitCheck:
 
 
 def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
-    """One check per stored split that falls inside the ticker's stored price history."""
+    """One check per stored split that falls inside the ticker's stored price history.
+
+    Bars with zero volume are skipped on both sides: they are no traded session (suspension
+    filler, or a placeholder bar the source posts on the ex-date, like TMAS 2023-05-23 at about
+    1/7 of the real price, #249), so the check compares the last traded close before the
+    ex-date with the first traded close on or after it. Bars without a volume count as traded.
+    """
+    traded = or_(DailyPrice.volume.is_(None), DailyPrice.volume > 0)
     by_id = {t.id: t for t in tickers}
     if not by_id:
         return []
@@ -101,13 +108,21 @@ def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
     for split in splits:
         before = db.execute(
             select(DailyPrice.close)
-            .where(DailyPrice.ticker_id == split.ticker_id, DailyPrice.date < split.ex_date)
+            .where(
+                DailyPrice.ticker_id == split.ticker_id,
+                DailyPrice.date < split.ex_date,
+                traded,
+            )
             .order_by(DailyPrice.date.desc())
             .limit(1)
         ).scalar()
         after = db.execute(
             select(DailyPrice.close)
-            .where(DailyPrice.ticker_id == split.ticker_id, DailyPrice.date >= split.ex_date)
+            .where(
+                DailyPrice.ticker_id == split.ticker_id,
+                DailyPrice.date >= split.ex_date,
+                traded,
+            )
             .order_by(DailyPrice.date.asc())
             .limit(1)
         ).scalar()
