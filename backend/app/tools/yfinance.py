@@ -11,7 +11,8 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from datetime import date, datetime
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
 from typing import Any, Optional, TypeVar
 
 import pandas as pd
@@ -244,6 +245,53 @@ def download_stock_data(
     end = _parse_history_datetime(end_date, datetime.now())
     data = yahoo_call(lambda: ticker.history(start=start, end=end), what=full_symbol)
     return _clean_history(data)
+
+
+@dataclass(frozen=True)
+class YahooIntraday:
+    """Yahoo's last regular-session quote and hourly closes for one symbol (#254).
+
+    ``market_time`` and the hourly timestamps are timezone-aware.
+    """
+
+    market_price: Optional[float] = None
+    market_time: Optional[datetime] = None
+    hourly: tuple[tuple[datetime, float], ...] = ()
+
+
+def fetch_intraday(symbol: str, start: str, end: str) -> YahooIntraday:
+    """Hourly closes for ``[start, end)`` plus ``history_metadata``'s regular-market quote.
+
+    One request: the hourly ``history`` call also fills the ticker's history metadata. Used to
+    recover the newest daily close when Yahoo blanks it overnight (#254).
+    """
+    configure_cache()
+    ticker = yf.Ticker(symbol, session=get_session())
+    frame = yahoo_call(
+        lambda: ticker.history(start=start, end=end, interval="1h"), what=f"{symbol} 1h"
+    )
+    hourly: list[tuple[datetime, float]] = []
+    if frame is not None and not frame.empty and "Close" in frame.columns:
+        for ts, close in zip(frame.index, frame["Close"]):
+            if pd.notna(close) and math.isfinite(float(close)) and getattr(ts, "tzinfo", None):
+                hourly.append((pd.Timestamp(ts).to_pydatetime(), float(close)))
+    meta = ticker.get_history_metadata() or {}
+    price = meta.get("regularMarketPrice")
+    raw_time = meta.get("regularMarketTime")
+    market_time: Optional[datetime] = None
+    if isinstance(raw_time, datetime) and raw_time.tzinfo is not None:
+        market_time = pd.Timestamp(raw_time).to_pydatetime()
+    elif isinstance(raw_time, (int, float)) and not isinstance(raw_time, bool):
+        market_time = datetime.fromtimestamp(raw_time, tz=timezone.utc)
+    market_price: Optional[float] = None
+    if isinstance(price, (int, float)) and not isinstance(price, bool):
+        if math.isfinite(float(price)) and price > 0:
+            market_price = float(price)
+    return YahooIntraday(
+        market_price=market_price,
+        market_time=market_time,
+        hourly=tuple(hourly),
+    )
 
 
 def _clean_history(data: pd.DataFrame) -> pd.DataFrame:

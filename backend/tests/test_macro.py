@@ -22,6 +22,7 @@ from app.macro.service import MacroSyncService
 from app.main import app
 from app.models import MacroObservation, MacroSeries
 from app.tools.fred import parse_fred_csv
+from app.tools.yfinance import YahooIntraday
 
 NY = ZoneInfo("America/New_York")
 TODAY = date(2026, 11, 16)  # Monday
@@ -68,6 +69,8 @@ class FakeSources:
         self.fred: dict[str, list[tuple[date, float]]] = {}
         self.yahoo_calls: list[tuple[str, str, str]] = []
         self.fred_calls: list[tuple[str, str]] = []
+        self.intraday: dict[str, YahooIntraday] = {}
+        self.intraday_calls: list[tuple[str, str, str]] = []
 
     def fetch_yahoo(self, symbol: str, start: str, end: str) -> pd.DataFrame:
         self.yahoo_calls.append((symbol, start, end))
@@ -76,6 +79,10 @@ class FakeSources:
             raise value
         s, e = date.fromisoformat(start), date.fromisoformat(end)
         return value[(value["Date"] >= s) & (value["Date"] < e)].copy()
+
+    def fetch_intraday(self, symbol: str, start: str, end: str) -> YahooIntraday:
+        self.intraday_calls.append((symbol, start, end))
+        return self.intraday.get(symbol, YahooIntraday())
 
     def fetch_fred(self, series_id: str, start: str) -> list[tuple[date, float]]:
         self.fred_calls.append((series_id, start))
@@ -95,7 +102,11 @@ def db_session(migrated_url: str) -> Iterator[Session]:
 
 def service(db: Session, src: FakeSources, now: datetime) -> MacroSyncService:
     return MacroSyncService(
-        db, fetch_yahoo=src.fetch_yahoo, fetch_fred=src.fetch_fred, now=lambda: now
+        db,
+        fetch_yahoo=src.fetch_yahoo,
+        fetch_fred=src.fetch_fred,
+        fetch_intraday=src.fetch_intraday,
+        now=lambda: now,
     )
 
 
@@ -177,6 +188,154 @@ def test_one_failing_series_never_stops_the_others(db_session: Session) -> None:
     again = {r.code for r in service(db_session, src, now).sync_all()}
     assert "ETH" not in again
     assert [r.code for r in service(db_session, src, now).sync_all(["eth"])] == ["ETH"]
+
+
+# --- #254: Yahoo blanks the newest daily close overnight ------------------------------------
+
+WIB = ZoneInfo("Asia/Jakarta")
+FRI = date(2026, 12, 11)
+THU = date(2026, 12, 10)
+SAT_0630 = datetime(2026, 12, 12, 6, 30, tzinfo=WIB)  # the prod macro sync slot
+
+
+def jkse(*, blank: tuple[date, ...] = (), end: date = FRI) -> pd.DataFrame:
+    frame = daily(end, 30, 5000.0)
+    frame.loc[frame["Date"].isin(blank), "Close"] = float("nan")
+    return frame
+
+
+def fill_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "app.macro.service"]
+
+
+def test_blank_newest_close_is_filled_from_regular_market_price(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    src = FakeSources()
+    src.yahoo["^JKSE"] = jkse(blank=(FRI,))
+    src.intraday["^JKSE"] = YahooIntraday(
+        market_price=5194.49,
+        market_time=datetime(2026, 12, 11, 16, 0, 4, tzinfo=WIB),
+        hourly=((datetime(2026, 12, 11, 16, 0, tzinfo=WIB), 5190.0),),
+    )
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, SAT_0630).sync_series("JKSE", start="2026-01-01")
+    assert r.error is None and r.latest_date == FRI
+    assert stored(db_session, "JKSE")[FRI] == 5194.49
+    assert stored(db_session, "JKSE")[THU] == 5000.0 + 28
+    assert src.intraday_calls == [("^JKSE", "2026-12-07", "2026-12-12")]
+    assert any("filled 5194.49 from regularMarketPrice" in m for m in fill_warnings(caplog))
+
+
+def test_dropped_newest_row_is_filled_too(db_session: Session) -> None:
+    # Prod's history() call (auto_adjust=True) drops the blank row instead of returning NaN.
+    src = FakeSources()
+    src.yahoo["^JKSE"] = jkse(end=THU)
+    src.intraday["^JKSE"] = YahooIntraday(
+        market_price=5194.49, market_time=datetime(2026, 12, 11, 16, 0, 4, tzinfo=WIB)
+    )
+    r = service(db_session, src, SAT_0630).sync_series("JKSE", start="2026-01-01")
+    assert r.latest_date == FRI and stored(db_session, "JKSE")[FRI] == 5194.49
+
+
+def test_quote_from_another_date_falls_back_to_the_last_hourly_close(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    src = FakeSources()
+    src.yahoo["^JKSE"] = jkse(blank=(FRI,))
+    src.intraday["^JKSE"] = YahooIntraday(
+        market_price=5312.35,
+        market_time=datetime(2026, 12, 10, 16, 0, 2, tzinfo=WIB),  # Thursday: mismatch
+        hourly=(
+            (datetime(2026, 12, 10, 16, 0, tzinfo=WIB), 5312.35),
+            (datetime(2026, 12, 11, 16, 0, tzinfo=WIB), 5194.49),
+            (datetime(2026, 12, 11, 15, 0, tzinfo=WIB), 5201.13),
+        ),
+    )
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, SAT_0630).sync_series("JKSE", start="2026-01-01")
+    assert r.latest_date == FRI and stored(db_session, "JKSE")[FRI] == 5194.49
+    assert any("filled 5194.49 from last 1h close" in m for m in fill_warnings(caplog))
+
+
+def test_date_mismatch_without_hourly_bars_skips_the_bar(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    src = FakeSources()
+    src.yahoo["^JKSE"] = jkse(blank=(FRI,))
+    src.intraday["^JKSE"] = YahooIntraday(
+        market_price=5312.35,
+        market_time=datetime(2026, 12, 10, 16, 0, 2, tzinfo=WIB),
+        hourly=((datetime(2026, 12, 10, 16, 0, tzinfo=WIB), 5312.35),),
+    )
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, SAT_0630).sync_series("JKSE", start="2026-01-01")
+    assert r.error is None and r.latest_date == THU
+    assert FRI not in stored(db_session, "JKSE")
+    assert any("2026-12-11 has no close" in m and "skipped" in m for m in fill_warnings(caplog))
+
+
+def test_older_blank_bar_is_skipped_with_a_warning(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    src = FakeSources()
+    src.yahoo["^JKSE"] = jkse(blank=(date(2026, 12, 9),))
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, SAT_0630).sync_series("JKSE", start="2026-01-01")
+    assert r.latest_date == FRI
+    assert date(2026, 12, 9) not in stored(db_session, "JKSE")
+    assert src.intraday_calls == []  # the newest bar is fine: no extra request
+    assert any("2026-12-09 has no close" in m for m in fill_warnings(caplog))
+
+
+def test_unfinished_or_holiday_bars_are_not_filled(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    src = FakeSources()
+    src.yahoo["^JKSE"] = jkse(blank=(FRI,))
+    src.intraday["^JKSE"] = YahooIntraday(
+        market_price=5201.0, market_time=datetime(2026, 12, 11, 15, 0, tzinfo=WIB)
+    )
+    intraday = datetime(2026, 12, 11, 15, 30, tzinfo=WIB)  # before the 17:00 cutoff
+    r = service(db_session, src, intraday).sync_series("JKSE", start="2026-01-01")
+    assert r.latest_date == THU and src.intraday_calls == []
+
+    # Friday a holiday: no row, and Yahoo's last quote is Thursday's. Nothing is invented.
+    src.yahoo["^JKSE"] = jkse(end=THU)
+    src.intraday["^JKSE"] = YahooIntraday(
+        market_price=5028.0, market_time=datetime(2026, 12, 10, 16, 0, tzinfo=WIB)
+    )
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, SAT_0630).sync_series("JKSE")
+    assert r.latest_date == THU and FRI not in stored(db_session, "JKSE")
+    assert len(src.intraday_calls) == 1 and fill_warnings(caplog) == []
+
+
+def test_quotes_after_the_cutoff_are_not_that_days_close(db_session: Session) -> None:
+    # COMEX gold reopens at 18:00 New York under the same calendar date; that quote belongs to
+    # the next session, so the fallback takes the last hourly close before the cutoff.
+    src = FakeSources()
+    src.yahoo["GC=F"] = daily(THU, 30, 2600.0)
+    src.intraday["GC=F"] = YahooIntraday(
+        market_price=2700.0,
+        market_time=datetime(2026, 12, 11, 19, 30, tzinfo=NY),
+        hourly=(
+            (datetime(2026, 12, 11, 16, 0, tzinfo=NY), 2650.0),
+            (datetime(2026, 12, 11, 19, 0, tzinfo=NY), 2700.0),
+        ),
+    )
+    now = datetime(2026, 12, 11, 20, 0, tzinfo=NY)
+    r = service(db_session, src, now).sync_series("GOLD", start="2026-01-01")
+    assert r.latest_date == FRI and stored(db_session, "GOLD")[FRI] == 2650.0
+
+
+def test_round_the_clock_series_never_ask_for_intraday(db_session: Session) -> None:
+    src = FakeSources()
+    frame = daily(FRI, 30, 16000.0, weekdays_only=False)
+    frame.loc[frame["Date"] == FRI, "Close"] = float("nan")
+    src.yahoo["IDR=X"] = frame
+    r = service(db_session, src, SAT_0630).sync_series("USDIDR", start="2026-01-01")
+    assert r.latest_date == THU and src.intraday_calls == []
 
 
 # --- API -------------------------------------------------------------------------------------
