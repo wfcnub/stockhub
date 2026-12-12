@@ -58,7 +58,9 @@ def _ticker(db: Session, symbol: str, idx: Index, exchange: str = "IDX") -> Tick
 # --------------------------------------------------------------------------- read path (#318)
 
 
-def _stat_row(scope: str, ci: tuple[float, float]) -> SignalBucketStats:
+def _stat_row(
+    scope: str, ci: tuple[float, float], expectancy: float | None = None
+) -> SignalBucketStats:
     det = get_detector("divergence")
     return SignalBucketStats(
         detector_id=det.id,
@@ -69,6 +71,7 @@ def _stat_row(scope: str, ci: tuple[float, float]) -> SignalBucketStats:
         bucket={"strategy": STRATEGY},
         n=500,
         low_sample=False,
+        expectancy_pct=expectancy,
         baseline_excess_pct=(ci[0] + ci[1]) / 2,
         baseline_excess_ci_low=ci[0],
         baseline_excess_ci_high=ci[1],
@@ -161,6 +164,36 @@ def test_idx_label_ignores_us_rows_in_all_and_falls_back_to_all(db_session: Sess
     after = _labels(db, bbca, spy, jci, us)
     assert after["BBCA"] == before["BBCA"] == (EDGE, EDGE, EDGE)
     assert after["SPY"] == (NO_EDGE, NO_EDGE, NO_EDGE)  # its own home scope now
+
+
+def test_screener_expectancy_comes_from_the_same_row_as_the_badge(db_session: Session) -> None:
+    """#324: the row's ``expectancy_pct`` and ``edge_status`` share one home-scope row."""
+    db = db_session
+    jci, us = _index(db, "JCI"), _index(db, "US_ETF")
+    _ticker(db, "BBCA", jci)
+    _ticker(db, "SPY", us, exchange="US")
+    db.add_all(
+        [
+            _stat_row("JCI", (0.2, 1.5), expectancy=1.25),
+            _stat_row(SCOPE_ALL, (-1.5, -0.2), expectancy=-3.0),  # pooled: must not leak
+        ]
+    )
+    db.commit()
+    rows: list[dict] = [
+        {"exchange": "IDX", "symbol": "BBCA", "strategy_type": STRATEGY},
+        {"exchange": "US", "symbol": "SPY", "strategy_type": STRATEGY},  # no US_ETF row
+        {"exchange": "IDX", "symbol": "BBCA", "strategy_type": None},  # not gradable
+    ]
+    annotate_screener_rows(db, "divergence", rows, lambda r: r.get("strategy_type"))
+    assert [(r["edge_status"], r["expectancy_pct"]) for r in rows] == [
+        (EDGE, 1.25),
+        (UNPROVEN, None),
+        (UNPROVEN, None),
+    ]
+
+    unknown = [{"symbol": "BBCA", "strategy_type": STRATEGY}]
+    annotate_screener_rows(db, "no_such_detector", unknown, lambda r: r.get("strategy_type"))
+    assert unknown[0]["expectancy_pct"] is None
 
 
 def test_home_scope_without_row_is_unproven_not_all(db_session: Session) -> None:

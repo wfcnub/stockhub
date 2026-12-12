@@ -377,3 +377,14 @@ def test_screener_rows_carry_edge_status_end_to_end(db_session: Session, monkeyp
         "E": NO_EDGE,
         "F": UNPROVEN,  # potential triangles are not graded
     }
+    # #324: the row carries the expectancy of the same stats row as its badge.
+    assert {r["symbol"]: r["expectancy_pct"] for r in div.json()["results"]} == {
+        "A": 0.1,
+        "B": 0.1,
+        "C": 0.1,
+    }
+    assert {r["symbol"]: r["expectancy_pct"] for r in tri.json()["results"]} == {
+        "D": 0.1,
+        "E": 0.1,
+        "F": None,
+    }

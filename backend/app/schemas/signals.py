@@ -38,6 +38,13 @@ class DivergenceScreenerEvent(DivergenceEvent):
     asset_class: str = Field("equity")
     avg_traded_value_20d: float | None = None
     edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
+    expectancy_pct: float | None = Field(
+        None,
+        description=(
+            "Net expectancy (%) of the row's strategy at the detector's default horizon (20 "
+            "bars), from the same home-index stats row as edge_status; null without one (#324)."
+        ),
+    )
 
 
 class TickerDivergencesResponse(BaseModel):
@@ -91,6 +98,13 @@ class TriangleScreenerEvent(TriangleEvent):
     asset_class: str = Field("equity")
     avg_traded_value_20d: float | None = None
     edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
+    expectancy_pct: float | None = Field(
+        None,
+        description=(
+            "Net expectancy (%) of the row's strategy at the detector's default horizon (20 "
+            "bars), from the same home-index stats row as edge_status; null without one (#324)."
+        ),
+    )
 
 
 class TickerTrianglesResponse(BaseModel):

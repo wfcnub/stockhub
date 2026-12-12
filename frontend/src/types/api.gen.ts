@@ -1341,7 +1341,7 @@ export interface components {
             event_id: number;
             /**
              * Expectancy Pct
-             * @description Absolute net expectancy (%) of the strategy bucket at the default horizon, market-wide; shown next to edge_status (#302).
+             * @description Absolute net expectancy (%) of the strategy bucket at the default horizon, from the same home-index stats row as edge_status (#302, #318).
              */
             expectancy_pct?: number | null;
             /** Half Edge Bars */
@@ -1622,6 +1622,11 @@ export interface components {
              * @default IDX
              */
             exchange: string;
+            /**
+             * Expectancy Pct
+             * @description Net expectancy (%) of the row's strategy at the detector's default horizon (20 bars), from the same home-index stats row as edge_status; null without one (#324).
+             */
+            expectancy_pct?: number | null;
             /**
              * Grade
              * @enum {string}
@@ -3445,6 +3450,11 @@ export interface components {
              * @default IDX
              */
             exchange: string;
+            /**
+             * Expectancy Pct
+             * @description Net expectancy (%) of the row's strategy at the detector's default horizon (20 bars), from the same home-index stats row as edge_status; null without one (#324).
+             */
+            expectancy_pct?: number | null;
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
             /** Invalidation Level */

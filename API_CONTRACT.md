@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.27.3)
+# StockHub API Contract (v1.28.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -687,6 +687,7 @@ Returns recent divergence signals across market.
       "name": "Bank Central Asia Tbk",
       "avg_traded_value_20d": 512000000000.0,
       "edge_status": "no_edge",
+      "expectancy_pct": -0.42,
       "is_invalidated": false,
       "strategy_type": "BULLISH_AGGRESSIVE",
       "type": "regular",
@@ -718,6 +719,8 @@ Returns recent divergence signals across market.
 `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; `symbol` alone can repeat across exchanges, and prices are in `currency`.
 
 `edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, from the ticker's home index scope only, `unproven` when it has no row (v1.27.3, #318; see section 12). Rows are never filtered by the backend.
+
+`expectancy_pct` (v1.28.0, #324): net expectancy (%) of the same 20-bar home-scope stats row that sets `edge_status`, so the badge and its number always share one scope. `null` when there is no home-scope row. It is present even when `edge_status` is `unproven` because of `low_sample`.
 
 ---
 
@@ -818,6 +821,7 @@ Returns recent triangle signals across market.
       "name": "Bank Central Asia Tbk",
       "avg_traded_value_20d": 512000000000.0,
       "edge_status": "unproven",
+      "expectancy_pct": 0.35,
       "triangle_type": "symmetrical",
       "state": "breakout",
       "breakout_direction": "bullish",
@@ -862,6 +866,7 @@ Detection notes:
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
 - `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; prices are in `currency`.
 - `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, from the ticker's home index scope only, `unproven` when it has no row (v1.27.3, #318; see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
+- `expectancy_pct` (v1.28.0, #324): net expectancy (%) of the same 20-bar home-scope stats row that sets `edge_status`; `null` without a home-scope row and on `potential` rows.
 
 Possible errors:
 - `404`: `Index not found` when `index_code` is unknown/inactive
@@ -1893,6 +1898,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.28.0 | 2026-12-12 | Additive (#324): every row of `GET /screener/divergences` and `GET /screener/triangles` adds `expectancy_pct`, the net expectancy of the same 20-bar home-index stats row that sets its `edge_status` (`null` without one), so the badge and its "avg" come from one scope. The confluence `signals[].expectancy_pct` description now says home index, as it has been since v1.27.3. |
 | 1.27.3 | 2026-12-12 | Stricter home scope (#318, quant review of #320): a ticker whose home index scope has no stats row is now `unproven` in screener rows, confluence and alerts, and gets empty similar-bucket stats in the ticker signal history, instead of borrowing the pooled `ALL` row. `ALL` is read only for a listing without a home index. The on-the-fly bootstraps in the ticker signal history and partial-bucket summaries use the per-group seed of v1.27.2. No field changes. |
 | 1.27.2 | 2026-12-12 | Edge labels per home index (#318) with a per-row bootstrap seed (#319). Screener rows, confluence signals and alerts take `edge_status` (and the confluence CI low, expectancy and decay clock) from the ticker's home index scope, falling back to `scope="ALL"` only when that scope has no row; the ticker signal history already did. Each `signal_bucket_stats` row now bootstraps from its own seed (detector, version, bucket, horizon), so identical events give identical CIs across runs and scopes. CI values change at the next stats rebuild; no field changes. |
 | 1.27.1 | 2026-12-12 | US ETFs holding rates, credit or commodities (TLT, IEF, HYG, GLD, SLV, USO; `ETF_UNDERLYING` in `app/markets.py`) are measured against no equity index (#142, Mirabel's review of #316): `rs_breakout` gets no index close for them so it emits no signal; `POST /lab/audit` returns `benchmark: null` (and `null` excess) when any taken trade is one of them; `GET /lab/shadow` gives their trades no index return. Equity ETFs keep the S&P 500. No field changes. |

@@ -222,7 +222,7 @@ class ConfluenceSignalResponse(BaseModel):
         default=None,
         description=(
             "Absolute net expectancy (%) of the strategy bucket at the default horizon, "
-            "market-wide; shown next to edge_status (#302)."
+            "from the same home-index stats row as edge_status (#302, #318)."
         ),
     )
     edge_window_bars: int | None
