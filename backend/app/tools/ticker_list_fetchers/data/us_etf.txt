@@ -1,8 +1,28 @@
 # Curated US ETF list (#142). No live source: this file IS the list; removing a line deactivates the ETF on the next sync.
-# Create the index with exchange US and asset_class etf.
+# Create the index with `python -m app.sync init-index --index US_ETF` (exchange US, asset_class etf).
+# Pilot set (~20, within CT 202 limits): broad US, Indonesia and regions, sectors, rates and credit, commodities.
+# US broad market
 SPY
 QQQ
+IWM
+DIA
+# Indonesia and other regions
 EIDO
-GLD
-USO
+EEM
+VWO
+EFA
+FXI
+EWJ
+# US sectors
+XLK
+XLF
+XLE
+SMH
+# Rates and credit
 TLT
+IEF
+HYG
+# Commodities
+GLD
+SLV
+USO

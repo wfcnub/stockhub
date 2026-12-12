@@ -180,11 +180,14 @@ export function mergeMarkers(...groups: SeriesMarker<Time>[][]): SeriesMarker<Ti
 /** Indexes with a stored regime (API section 19). */
 export const REGIME_INDEXES = new Set(['JCI', 'SP500', 'NDX']);
 
+// Mirrors the backend's EXCHANGE_BROAD_INDEX; `US` is the composite exchange of SP500/NDX/US_ETF (#142).
 const REGIME_INDEX_BY_EXCHANGE: Record<string, string> = {
   IDX: 'JCI',
+  US: 'SP500',
   NASDAQ: 'SP500',
   NYSE: 'SP500',
   NYSEARCA: 'SP500',
+  BATS: 'SP500',
   AMEX: 'SP500',
 };
 

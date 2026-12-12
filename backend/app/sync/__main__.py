@@ -3,11 +3,15 @@
     uv run python -m app.sync run --index JCI          # new job for an index (timer / compose)
     uv run python -m app.sync run --sync-id <id>       # run a pending job created by the API
     uv run python -m app.sync recover                  # mark abandoned jobs as failed
+    uv run python -m app.sync init-index --index US_ETF  # create a known index row (#142)
 
 Options for `run`: --start-date YYYY-MM-DD (first sync only), --workers N, --batch-size N,
 --skip-ticker-list, --full (rewrite all indicator rows).
 
-Exit codes: 0 completed or cancelled, 1 failed, 2 completed with some ticker failures,
+`init-index` exits 0 when the row was created or already matches its preset, 1 for an index
+without a preset, 2 when an existing row differs from the preset (it is never changed).
+
+Exit codes of `run`: 0 completed or cancelled, 1 failed, 2 completed with some ticker failures,
 3 another sync for the index is already running.
 """
 
@@ -53,6 +57,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub.add_parser("recover", help="mark sync jobs without a live worker as failed")
+    init = sub.add_parser(
+        "init-index", help="create a known index row (JCI, SP500, NDX, US_ETF) if missing"
+    )
+    init.add_argument("--index", dest="index_code", required=True, help="index code, e.g. US_ETF")
     return parser
 
 
@@ -64,6 +72,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     from app.db.database import SessionLocal
     from app.sync.runner import recover_stale_jobs, run_job
+
+    if args.command == "init-index":
+        return _init_index(SessionLocal, args.index_code)
 
     if args.command == "recover":
         recovered = recover_stale_jobs(SessionLocal)
@@ -90,6 +101,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _run_post_sync_signals(SessionLocal, index_code=args.index_code, sync_id=outcome.sync_id)
         _run_post_sync_alerts(SessionLocal)
     return outcome.exit_code
+
+
+def _init_index(session_factory, code: str) -> int:
+    from app.sync.index_presets import ensure_index
+
+    try:
+        with session_factory() as db:
+            result = ensure_index(db, code)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if result.created:
+        print(f"created index {result.code}")
+        return 0
+    if result.mismatches:
+        print(
+            f"index {result.code} exists but differs from its preset (not changed): "
+            + "; ".join(result.mismatches),
+            file=sys.stderr,
+        )
+        return 2
+    print(f"index {result.code} exists")
+    return 0
 
 
 def _run_post_sync_signals(

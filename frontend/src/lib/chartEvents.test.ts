@@ -119,6 +119,7 @@ describe('regimeIndexFor', () => {
     expect(regimeIndexFor({ index: 'LQ45', exchange: 'IDX' })).toBe('JCI');
     expect(regimeIndexFor({ index: 'NDX', exchange: 'NASDAQ' })).toBe('NDX');
     expect(regimeIndexFor({ index: null, exchange: 'NASDAQ' })).toBe('SP500');
+    expect(regimeIndexFor({ index: 'US_ETF', exchange: 'US' })).toBe('SP500');
     expect(regimeIndexFor({ index: null, exchange: 'HKEX' })).toBeNull();
     expect(regimeIndexFor(null)).toBeNull();
   });
