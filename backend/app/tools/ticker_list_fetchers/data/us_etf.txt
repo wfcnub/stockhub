@@ -18,11 +18,12 @@ XLK
 XLF
 XLE
 SMH
-# Rates and credit
+# Rates and credit (ETF_UNDERLYING in app/markets.py: no S&P 500 benchmark, no RS breakout)
 TLT
 IEF
 HYG
-# Commodities
+# Commodities (same: no equity benchmark). USO holds rolling oil futures: roll costs make it
+# lag spot crude over long holds, so its long-horizon returns are not the oil price.
 GLD
 SLV
 USO

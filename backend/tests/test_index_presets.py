@@ -102,3 +102,22 @@ def test_us_composite_exchange_falls_back_to_the_sp500_level() -> None:
     assert index_level_series_for("US_ETF", "BATS") == "SPX"
     assert index_level_series_for("NDX", "US") == "NDX100"
     assert index_level_series_for(None, "HKEX") is None
+
+
+def test_non_equity_etfs_are_in_the_list_and_need_the_etf_flag() -> None:
+    from app.markets import ETF_UNDERLYING, has_equity_benchmark, underlying
+
+    etfs = set(get_ticker_list_fetcher("US_ETF").fetch_tickers())
+    assert set(ETF_UNDERLYING) <= etfs
+    assert {s for s in etfs if not has_equity_benchmark(s, "US", "etf")} == {
+        "TLT",
+        "IEF",
+        "HYG",
+        "GLD",
+        "SLV",
+        "USO",
+    }
+    assert underlying("USO", "US", "etf") == "commodity"
+    # Only a US ETF: a same-named equity or a listing elsewhere stays equity.
+    assert underlying("GLD", "US", "equity") == "equity"
+    assert underlying("GLD", "IDX", "etf") == "equity"

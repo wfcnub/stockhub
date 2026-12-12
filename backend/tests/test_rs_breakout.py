@@ -252,3 +252,49 @@ def test_loader_lq45_home_falls_back_to_exchange_index(migrated_url: str) -> Non
             assert all("index_close" not in b.indicators for b in zzzz.bars)
     finally:
         engine.dispose()
+
+
+def test_loader_gives_no_index_close_to_a_commodity_etf(migrated_url: str) -> None:
+    """#142 (Mirabel): GLD gets no S&P 500 level (rs_breakout cannot fire); SPY keeps it."""
+    engine = create_engine(migrated_url)
+    factory = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+    start = date(2025, 3, 3)
+    try:
+        with factory() as db:
+            etf = Index(code="US_ETF", name="US ETFs", exchange="US", asset_class="etf")
+            db.add(etf)
+            db.flush()
+            ms = MacroSeries(
+                code="SPX", name="S&P 500", source="yahoo", source_symbol="^GSPC", unit="points"
+            )
+            db.add(ms)
+            tickers = [
+                Ticker(symbol=s, index_id=etf.id, is_active=True, exchange="US", asset_class="etf")
+                for s in ("SPY", "GLD")
+            ]
+            db.add_all(tickers)
+            db.flush()
+            for i in range(3):
+                d = start + timedelta(days=i)
+                db.add(MacroObservation(series_id=ms.id, date=d, value=6000.0 + i))
+                for t in tickers:
+                    db.add(
+                        DailyPrice(
+                            ticker_id=t.id, date=d, open=1, high=2, low=0.5, close=1.5, volume=10
+                        )
+                    )
+            db.commit()
+        with factory() as db:
+            inputs = {"ohlcv", "index_close"}
+            got = {
+                b.symbol: b
+                for b in stream_ticker_bars(db, index_code="US_ETF", required_inputs=inputs)
+            }
+            assert [b.indicators.get("index_close") for b in got["SPY"].bars] == [
+                6000.0,
+                6001.0,
+                6002.0,
+            ]
+            assert all("index_close" not in b.indicators for b in got["GLD"].bars)
+    finally:
+        engine.dispose()

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.detectors.base import MarketBar
 from app.evaluation.loader import _normalize_requested_symbols
 from app.macro.series import index_level_series_for
+from app.markets import has_equity_benchmark
 from app.models import DailyPrice, Index, TechnicalIndicator, Ticker, in_index
 from app.models.macro import MacroObservation, MacroSeries
 from app.services.divergence_detector import RSI_WINDOW_PERIOD
@@ -143,7 +144,12 @@ def stream_ticker_bars(
         else:
             rows = base_q.order_by(DailyPrice.date.asc()).all()
 
-        levels = _index_levels(db, idx_code, index_cache, exchange) if need_index else {}
+        # A rates, credit or commodity ETF gets no equity index level: no RS line (#142).
+        levels = (
+            _index_levels(db, idx_code, index_cache, exchange)
+            if need_index and has_equity_benchmark(symbol, exchange, asset_class)
+            else {}
+        )
         bars: list[MarketBar] = []
         for row in rows:
             if row.high is None or row.low is None or row.close is None:
