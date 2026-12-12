@@ -28,7 +28,7 @@ import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chart
 import { Amount } from '@/components/screener/AmountCurrency';
 import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatPrice } from '@/lib/format';
-import { resolveEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
+import { resolveTickerEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
   MAX_RIGHT_WINDOW,
@@ -225,12 +225,7 @@ export function DivergenceScreener({
           <EdgeCell
             symbol={row.original.symbol}
             stats={resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20)}
-            edgeStatus={resolveEdgeStatus(
-              detectors,
-              'divergence',
-              row.original.strategy_type,
-              row.original.edge_status,
-            )}
+            edgeStatus={resolveTickerEdgeStatus(row.original.edge_status)}
             expanded={row.getIsExpanded()}
             onToggle={row.getToggleExpandedHandler()}
           />
@@ -259,7 +254,7 @@ export function DivergenceScreener({
           detectorId="divergence"
           strategyLabel={strategyLabel}
           maturity={maturity}
-          edgeStatus={resolveEdgeStatus(detectors, 'divergence', item.strategy_type, item.edge_status)}
+          edgeStatus={resolveTickerEdgeStatus(item.edge_status)}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'divergence',

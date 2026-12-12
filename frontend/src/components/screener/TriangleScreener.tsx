@@ -29,7 +29,7 @@ import { formatDecimal, formatNumber } from '@/lib/format';
 import {
   getTriangleConfidenceTier,
   getTriangleVolumeTier,
-  resolveEdgeStatus,
+  resolveTickerEdgeStatus,
   resolveStrategyMaturity,
   resolveStrategyTrackRecord,
 } from '@/lib/signalAudit';
@@ -238,7 +238,7 @@ export function TriangleScreener({
             <EdgeCell
               symbol={row.original.symbol}
               stats={resolveStrategyTrackRecord(detectors, 'triangle', strategyId, 20)}
-              edgeStatus={resolveEdgeStatus(detectors, 'triangle', strategyId, row.original.edge_status)}
+              edgeStatus={resolveTickerEdgeStatus(row.original.edge_status)}
               expanded={row.getIsExpanded()}
               onToggle={row.getToggleExpandedHandler()}
             />
@@ -267,7 +267,7 @@ export function TriangleScreener({
           detectorId="triangle"
           strategyLabel={`${formatTriangleType(item.triangle_type)} ${item.state}`}
           maturity={maturity}
-          edgeStatus={resolveEdgeStatus(detectors, 'triangle', strategyId, item.edge_status)}
+          edgeStatus={resolveTickerEdgeStatus(item.edge_status)}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'triangle',

@@ -230,7 +230,8 @@ describe('SignalAuditPanel', () => {
       />,
     );
 
-    expect(screen.getAllByText('No edge').length).toBe(2);
+    // Detector-level labels from GET /detectors are pooled across markets, so they say so.
+    expect(screen.getAllByText('No edge · all markets').length).toBe(2);
     expect(screen.getByTestId('audit-no-edge-divergence')).toHaveTextContent(/Bullish Aggressive, Bullish Emerging/i);
   });
 
@@ -317,5 +318,31 @@ describe('SignalAuditPanel', () => {
     await user.click(screen.getByRole('tab', { name: 'Similar setups' }));
     expect(screen.getByText('48.9%')).toBeInTheDocument();
     expect(screen.getByText('sub_type: hidden')).toBeInTheDocument();
+  });
+
+  it('says which scope each number comes from (#323)', async () => {
+    const user = userEvent.setup();
+    render(
+      <SignalAuditPanel
+        symbol="BBNI"
+        homeIndex="jci"
+        detectors={HYDRATED_DETECTORS}
+        histLayers={['divergence']}
+        horizon={20}
+        selectedSignalId={null}
+        history={LOW_SAMPLE_HISTORY}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    // GET /detectors track record is pooled across markets.
+    expect(screen.getByText(/^Track record \(\+20d, all markets\):/)).toBeInTheDocument();
+    // "This ticker" summaries are the ticker's own signals.
+    expect(document.querySelector('[data-stats-scope="ticker"]')).toHaveTextContent('This ticker');
+    // Similar-setup summaries come from the ticker's home index.
+    await user.click(screen.getByRole('tab', { name: 'Similar setups' }));
+    expect(document.querySelector('[data-stats-scope="index"]')).toHaveTextContent('JCI only');
   });
 });

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
+import { HOME_INDEX_SCOPE } from '@/lib/signalAudit';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -53,7 +54,7 @@ function SignalList({ item, direction }: { item: ConfluenceItem; direction: stri
               opposite, {signal.direction}
             </Badge>
           ) : null}
-          <EdgeStatusBadge status={signal.edge_status} />
+          <EdgeStatusBadge status={signal.edge_status} scope={HOME_INDEX_SCOPE} />
           <span className="text-muted-foreground">{describeSignalTiming(signal)}</span>
         </li>
       ))}

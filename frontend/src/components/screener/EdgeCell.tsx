@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { Button } from '@/components/ui/button';
-import { formatCompactEdgeCell } from '@/lib/signalAudit';
+import { HOME_INDEX_SCOPE, formatCompactEdgeCell } from '@/lib/signalAudit';
 import type { AuditStats, EdgeStatus } from '@/types';
 
 export interface EdgeCellProps {
@@ -49,7 +49,7 @@ export function EdgeCell({ symbol, stats, edgeStatus, expanded, onToggle }: Edge
           <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
         </span>
       </Button>
-      <EdgeStatusBadge status={edgeStatus} expectancyPct={stats?.expectancy_pct} />
+      <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={stats?.expectancy_pct} />
     </div>
   );
 }
