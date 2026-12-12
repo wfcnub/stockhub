@@ -3,7 +3,9 @@ import type { AuditStats, SignalHistoryEvent } from '@/types';
 import type { DetectorRegistryEntry } from '@/lib/chartPageState';
 import { CHART_DETECTOR_REGISTRY } from '@/lib/chartPageState';
 import {
+  EDGE_STATUS_COPY,
   STATS_NUMBER_LOCALE,
+  formatEdgeExpectancy,
   formatRatePct,
   formatStatCount,
   applyEdgeGate,
@@ -238,6 +240,20 @@ describe('edge gate (#186)', () => {
     const open = applyEdgeGate(rows, true, (row) => row.status);
     expect(open.visible.map((row) => row.id)).toEqual(['a', 'b', 'c', 'd']);
     expect(open.hiddenCount).toBe(0);
+  });
+});
+
+describe('edge label and absolute expectancy (#302)', () => {
+  it('calls a passing gate "Beats random entry"', () => {
+    expect(EDGE_STATUS_COPY.edge.label).toBe('Beats random entry');
+    expect(EDGE_STATUS_COPY.no_edge.label).toBe('No edge');
+  });
+
+  it('writes the expectancy next to the label, or nothing when unknown', () => {
+    expect(formatEdgeExpectancy(0.84)).toBe('avg +0.84%');
+    expect(formatEdgeExpectancy(-1.5)).toBe('avg -1.50%');
+    expect(formatEdgeExpectancy(null)).toBeNull();
+    expect(formatEdgeExpectancy(Number.NaN)).toBeNull();
   });
 });
 

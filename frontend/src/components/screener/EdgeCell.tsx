@@ -49,7 +49,7 @@ export function EdgeCell({ symbol, stats, edgeStatus, expanded, onToggle }: Edge
           <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
         </span>
       </Button>
-      <EdgeStatusBadge status={edgeStatus} />
+      <EdgeStatusBadge status={edgeStatus} expectancyPct={stats?.expectancy_pct} />
     </div>
   );
 }

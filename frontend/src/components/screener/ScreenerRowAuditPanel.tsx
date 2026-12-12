@@ -74,7 +74,7 @@ export function ScreenerRowAuditPanel({
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-foreground">Similar setups · {strategyLabel}</span>
           <MaturityBadge maturity={maturity} />
-          <EdgeStatusBadge status={edgeStatus} />
+          <EdgeStatusBadge status={edgeStatus} expectancyPct={bucketStats?.expectancy_pct} />
           {Object.entries(bucketKeys).map(([k, v]) => (
             <Badge key={k} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
               {k}: {v}

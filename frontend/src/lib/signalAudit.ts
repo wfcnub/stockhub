@@ -198,9 +198,10 @@ export interface EdgeStatusCopy {
 
 export const EDGE_STATUS_COPY: Record<EdgeStatus, EdgeStatusCopy> = {
   edge: {
-    label: 'Edge',
+    // #302: says what the gate measures, the excess over a random entry, not a promise of profit.
+    label: 'Beats random entry',
     description:
-      'Beat a random entry after costs: the 95% CI of the excess return is above zero at the default horizon.',
+      'Beat a random entry on the same tickers after costs: the 95% CI of the excess return is above zero at the default horizon. The average return shown next to it is the absolute expectancy, which can still be small or negative.',
   },
   no_edge: {
     label: 'No edge',
@@ -212,6 +213,14 @@ export const EDGE_STATUS_COPY: Record<EdgeStatus, EdgeStatusCopy> = {
     description: 'Not enough evidence either way yet: the 95% CI crosses zero or the sample is too small.',
   },
 };
+
+/** Absolute expectancy shown next to an edge label (#302): `avg +0.84%`. */
+export function formatEdgeExpectancy(expectancyPct: number | null | undefined): string | null {
+  if (expectancyPct === null || expectancyPct === undefined || !Number.isFinite(expectancyPct)) return null;
+  return `avg ${formatSignedPct(expectancyPct)}`;
+}
+
+export const EDGE_EXPECTANCY_HINT = 'Absolute expectancy: average net return per signal at this horizon, after costs.';
 
 /**
  * Resolves a strategy's maturity from the hydrated detector registry (never hardcoded).
