@@ -71,27 +71,28 @@ class _OutcomeRow:
     mae_pct: float | None
 
 
-# Past-only random-entry baseline (#302). For a signal on day D the baseline is the median of
-# the ticker's H-bar close-to-close returns whose *end* bar is dated before D, over the last
-# BASELINE_WINDOW_BARS such returns. The median is invariant to the log transform, so the median
-# log return and the median simple return give the same baseline.
+# Past-only random-entry baseline (#302). For a signal on day D the baseline is the arithmetic
+# mean of the ticker's H-bar simple close-to-close returns whose *end* bar is dated before D,
+# over the last BASELINE_WINDOW_BARS such returns. It is a mean, like the signal leg
+# (expectancy_pct): a median sits below the mean for right-skewed returns and would hand every
+# long a free excess and every short a penalty (Mirabel, #302 reopen).
 BASELINE_WINDOW_BARS: int = 504  # about two trading years
 BASELINE_MIN_RETURNS: int = 60  # fewer past returns -> no baseline for that signal
 
 
 class PastBaseline:
-    """Per-(ticker, horizon) rolling medians of past H-bar returns, looked up by signal date.
+    """Per-(ticker, horizon) rolling means of past H-bar returns, looked up by signal date.
 
-    Holds one int32 date array per ticker and one float32 median array per (ticker, horizon),
+    Holds one int32 date array per ticker and one float32 mean array per (ticker, horizon),
     so a full IDX universe is a few tens of MB. ``get`` uses no bar dated on or after the
     signal date.
     """
 
-    __slots__ = ("_dates", "_medians")
+    __slots__ = ("_dates", "_means")
 
     def __init__(self) -> None:
         self._dates: dict[int, np.ndarray] = {}
-        self._medians: dict[tuple[int, int], np.ndarray] = {}
+        self._means: dict[tuple[int, int], np.ndarray] = {}
 
     def add_ticker(
         self,
@@ -109,32 +110,32 @@ class PastBaseline:
         for h in sorted(set(horizons)):
             if n <= h:
                 continue
-            med = np.full(n, np.nan, dtype=np.float32)
+            avg = np.full(n, np.nan, dtype=np.float32)
             rets = pd.Series(((arr[h:] - arr[:-h]) / arr[:-h]) * 100.0)
-            # med[j] = median of the returns ending at bars j-W+1..j (return ending at j uses
+            # avg[j] = mean of the returns ending at bars j-W+1..j (return ending at j uses
             # closes j-h..j).
-            med[h:] = (
+            avg[h:] = (
                 rets.rolling(BASELINE_WINDOW_BARS, min_periods=BASELINE_MIN_RETURNS)
-                .median()
+                .mean()
                 .to_numpy(dtype=np.float32)
             )
-            self._medians[(ticker_id, h)] = med
+            self._means[(ticker_id, h)] = avg
 
     def get(self, ticker_id: int, horizon: int, signal_date: date) -> float | None:
         """Raw bullish baseline in percent for a signal on ``signal_date``, or None."""
-        med = self._medians.get((ticker_id, horizon))
-        if med is None:
+        avg = self._means.get((ticker_id, horizon))
+        if avg is None:
             return None
         dates = self._dates[ticker_id]
         # Index of the last bar strictly before the signal date.
         last = int(np.searchsorted(dates, signal_date.toordinal(), side="left")) - 1
         if last < 0:
             return None
-        value = med[last]
+        value = avg[last]
         return None if np.isnan(value) else float(value)
 
     def __len__(self) -> int:
-        return len(self._medians)
+        return len(self._means)
 
 
 def compute_past_baselines(

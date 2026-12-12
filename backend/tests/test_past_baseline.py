@@ -7,10 +7,12 @@ changing every close from D on and checking that the baseline does not move, bot
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterator
 from datetime import date, timedelta
 
 import numpy as np
+import pandas as pd
 import pytest
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
@@ -31,6 +33,20 @@ from app.signals.stats import (
 D0 = date(2022, 1, 3)
 
 
+def skewed_closes(n: int, seed: int = 0) -> tuple[list[date], np.ndarray]:
+    """Right-skewed random walk: rare +35% jumps, drift set so simple returns average ~0.
+
+    The H-bar returns' median sits well below their mean, like IDX small caps (BUMI, ANTM).
+    """
+    rng = np.random.default_rng(seed)
+    days, _ = bars(n)
+    sigma, p_jump, jump = 0.03, 0.01, np.log(1.35)
+    # E[exp(log-return)] = 1 -> no drift in simple returns.
+    mu = -0.5 * sigma**2 - np.log(1.0 + p_jump * (np.exp(jump) - 1.0))
+    logret = rng.normal(mu, sigma, n) + jump * (rng.random(n) < p_jump)
+    return days, 100.0 * np.exp(np.cumsum(logret))
+
+
 def bars(n: int, seed: int = 0) -> tuple[list[date], np.ndarray]:
     """``n`` weekday bars of a random walk (weekends skipped, like a real exchange)."""
     rng = np.random.default_rng(seed)
@@ -45,12 +61,12 @@ def bars(n: int, seed: int = 0) -> tuple[list[date], np.ndarray]:
 
 
 def expected(closes: np.ndarray, last: int, h: int) -> float | None:
-    """Reference: median of the h-bar returns ending at bars <= ``last``, window-capped."""
+    """Reference: mean of the h-bar returns ending at bars <= ``last``, window-capped."""
     ends = np.arange(h, last + 1)[-BASELINE_WINDOW_BARS:]
     if len(ends) < BASELINE_MIN_RETURNS:
         return None
     rets = (closes[ends] - closes[ends - h]) / closes[ends - h] * 100.0
-    return float(np.median(rets))
+    return float(np.mean(rets))
 
 
 def build(days: list[date], closes: np.ndarray, horizons=(5, 20)) -> PastBaseline:
@@ -107,14 +123,13 @@ def test_only_the_last_window_of_returns_counts() -> None:
     assert build(days, closes).get(1, 5, days[sig]) == build(days, early).get(1, 5, days[sig])
 
 
-def test_median_is_robust_to_one_bad_tick() -> None:
-    days, closes = bars(400)
-    spiked = closes.copy()
-    spiked[200] *= 20.0
-    clean = build(days, closes).get(1, 5, days[399])
-    noisy = build(days, spiked).get(1, 5, days[399])
-    assert clean is not None and noisy is not None
-    assert abs(noisy - clean) < 0.5  # the arithmetic mean moves by tens of percent
+def test_baseline_is_the_mean_not_the_median_of_skewed_returns() -> None:
+    days, closes = skewed_closes(600, seed=3)
+    rets = (closes[20:500] - closes[:480]) / closes[:480] * 100.0
+    window = rets[-BASELINE_WINDOW_BARS:]
+    got = build(days, closes, [20]).get(1, 20, days[500])
+    assert got == pytest.approx(float(np.mean(window)), rel=1e-5)
+    assert float(np.mean(window)) - float(np.median(window)) > 1.0  # the skew is real
 
 
 def test_bearish_signals_negate_and_both_pay_the_fee() -> None:
@@ -127,7 +142,9 @@ def test_bearish_signals_negate_and_both_pay_the_fee() -> None:
     assert signed_baseline(b, 1, 20, D0, "bullish", 40.0) is None
 
 
-def _row(tid: int, d: date, exit_ret: float, h: int = 20) -> _OutcomeRow:
+def _row(
+    tid: int, d: date, exit_ret: float, h: int = 20, direction: str = "bullish"
+) -> _OutcomeRow:
     return _OutcomeRow(
         ticker_id=tid,
         symbol=f"T{tid}",
@@ -135,7 +152,7 @@ def _row(tid: int, d: date, exit_ret: float, h: int = 20) -> _OutcomeRow:
         detector_id="divergence",
         detector_version="1.0.0",
         signal_date=d,
-        direction="bullish",
+        direction=direction,
         sub_type="regular",
         context={},
         bucket={},
@@ -163,6 +180,73 @@ def test_signals_without_a_baseline_only_drop_out_of_the_excess() -> None:
 
     none = _aggregate_group(early, b, n_bootstrap=200, rng=np.random.default_rng(0))
     assert none["baseline_excess_pct"] is None and none["baseline_excess_ci_low"] is None
+
+
+class _MedianBaseline:
+    """Control only: the rejected v1.19.0 rule (rolling median), to show the placebo bites."""
+
+    def __init__(self) -> None:
+        self._dates: dict[int, list[date]] = {}
+        self._vals: dict[tuple[int, int], np.ndarray] = {}
+
+    def add_ticker(self, tid: int, days: list[date], closes: np.ndarray, h: int) -> None:
+        self._dates[tid] = days
+        rets = (closes[h:] - closes[:-h]) / closes[:-h] * 100.0
+        med = np.full(len(closes), np.nan)
+        med[h:] = (
+            pd.Series(rets)
+            .rolling(BASELINE_WINDOW_BARS, min_periods=BASELINE_MIN_RETURNS)
+            .median()
+            .to_numpy()
+        )
+        self._vals[(tid, h)] = med
+
+    def get(self, tid: int, h: int, d: date) -> float | None:
+        last = bisect_left(self._dates[tid], d) - 1
+        v = self._vals[(tid, h)][last]
+        return None if last < 0 or np.isnan(v) else float(v)
+
+
+def _placebo(direction: str) -> tuple[list[_OutcomeRow], PastBaseline, _MedianBaseline]:
+    """Random entry dates on skewed tickers, scored like real signals (fee 0)."""
+    h, n_tickers, n_bars, per_ticker = 20, 40, 1500, 60
+    rng = np.random.default_rng(11 if direction == "bullish" else 12)
+    mean_b, med_b = PastBaseline(), _MedianBaseline()
+    rows: list[_OutcomeRow] = []
+    for tid in range(n_tickers):
+        days, closes = skewed_closes(n_bars, seed=1000 + tid)
+        mean_b.add_ticker(tid, days, list(closes), [h])
+        med_b.add_ticker(tid, days, closes, h)
+        for i in rng.choice(np.arange(h + BASELINE_MIN_RETURNS, n_bars - h), per_ticker, False):
+            ret = (closes[i + h] - closes[i]) / closes[i] * 100.0
+            rows.append(_row(tid, days[i], ret if direction == "bullish" else -ret, h, direction))
+    return rows, mean_b, med_b
+
+
+@pytest.mark.parametrize("direction", ["bullish", "bearish"])
+def test_placebo_random_entries_show_no_edge(direction: str) -> None:
+    """Random entries must score excess ~0 with a CI that straddles 0, long and short.
+
+    The series are right-skewed (mean - median of the 20-bar returns is several pp), so the
+    old median baseline fails this test: longs get a positive edge and shorts a negative one.
+    """
+    rows, mean_b, med_b = _placebo(direction)
+    agg = _aggregate_group(rows, mean_b, n_bootstrap=500, rng=np.random.default_rng(0))
+    exc, lo, hi = (
+        agg["baseline_excess_pct"],
+        agg["baseline_excess_ci_low"],
+        agg["baseline_excess_ci_high"],
+    )
+    assert exc is not None and lo is not None and hi is not None
+    assert lo < 0.0 < hi
+    assert abs(exc) < 1.0
+
+    # Control: the median rule on the same entries shows a fake edge (long) / fake loss (short).
+    bad = _aggregate_group(rows, med_b, n_bootstrap=500, rng=np.random.default_rng(0))  # type: ignore[arg-type]
+    if direction == "bullish":
+        assert bad["baseline_excess_ci_low"] > 0.0  # type: ignore[operator]
+    else:
+        assert bad["baseline_excess_ci_high"] < 0.0  # type: ignore[operator]
 
 
 # --- through the database --------------------------------------------------------------------
