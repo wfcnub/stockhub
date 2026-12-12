@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import settings
 from app.db.database import get_db
 from app.health import __main__ as cli
-from app.health.checks import SUSPENDED_BARS, missed_trading_days, prune_revisions, run_data_checks
+from app.health.checks import (
+    SUSPENDED_BARS,
+    find_spikes,
+    missed_trading_days,
+    prune_revisions,
+    run_data_checks,
+)
 from app.main import app
 from app.models import DailyPrice, Index, PriceRevision, SyncJob, Ticker
 from app.services.data_sync import DataSyncService
@@ -121,6 +127,7 @@ def test_checks_find_each_problem_and_skip_holidays(
         "missing_sessions",
         "zero_null_ohlc",
         "history_rewrites",
+        "price_spikes",
         "sync_missed",
     ]
     assert checks["stale_bars"]["sample_tickers"] == ["STAL"]
@@ -130,6 +137,8 @@ def test_checks_find_each_problem_and_skip_holidays(
     assert checks["zero_null_ohlc"]["sample_tickers"] == ["ZERO"]
     assert checks["history_rewrites"]["count"] == 0
     assert checks["history_rewrites"]["status"] == "ok"
+    assert checks["price_spikes"]["count"] == 0
+    assert checks["price_spikes"]["status"] == "ok"
     # JCI last synced Wed 9 Dec 17:37 WIB; Thu 10 Dec is missed (the #226 case).
     assert checks["sync_missed"]["count"] == 1
     assert checks["sync_missed"]["status"] == "warn"
@@ -281,7 +290,7 @@ def test_endpoint_empty_database(client: TestClient) -> None:
     body = client.get(URL).json()
     assert body["status"] == "ok"
     assert body["last_run_at"] is None
-    assert [c["count"] for c in body["checks"]] == [0, 0, 0, 0, 0]
+    assert [c["count"] for c in body["checks"]] == [0, 0, 0, 0, 0, 0]
 
 
 def test_cli(
@@ -300,3 +309,55 @@ def test_cli(
     assert cli.main(["check", "--format", "kv", "--strict"]) in (1, 2)
     assert "pruned_revisions=0" in capsys.readouterr().out
     assert cli.main(["latest", "--index", "NOPE"]) == cli.EXIT_UNKNOWN_INDEX
+
+
+# --- price_spikes (#247) ---------------------------------------------------------------------
+
+
+def _series(*closes: float) -> list[tuple[date, float]]:
+    return [(date(2023, 5, 15) + timedelta(days=i), c) for i, c in enumerate(closes)]
+
+
+def test_spike_finds_the_tmas_placeholder_bar() -> None:
+    # #249: 2023-05-22 265.5, 2023-05-23 38.6 (zero-volume placeholder), 2023-05-24 254.8.
+    got = find_spikes(_series(270.0, 265.5, 38.6, 254.8, 250.0))
+    assert [(d, round(m, 1)) for d, m in got] == [(date(2023, 5, 17), -85.5)]
+
+
+def test_spike_up_that_reverses_is_found() -> None:
+    assert [d for d, _ in find_spikes(_series(100.0, 100.0, 160.0, 101.0))] == [date(2023, 5, 17)]
+
+
+@pytest.mark.parametrize(
+    "closes",
+    [
+        (265.5, 26.6, 27.0, 26.8),  # unadjusted 1:10 split: no reversal (actions check's job)
+        (100.0, 135.0, 100.0),  # IDX auto-rejection size move: under 40%
+        (100.0, 160.0, 150.0, 155.0),  # big move, small give-back (< half): a real gap
+        (100.0, 100.0, 15.0),  # newest bar: no next bar yet, judged on the next run
+    ],
+)
+def test_spike_ignores_real_moves(closes: tuple[float, ...]) -> None:
+    assert find_spikes(_series(*closes)) == []
+
+
+def test_price_spikes_check_and_endpoint(
+    db_session: Session, seeded: dict[str, Ticker], client: TestClient
+) -> None:
+    bar = db_session.scalar(
+        select(DailyPrice).where(
+            DailyPrice.ticker_id == seeded["AAAA"].id, DailyPrice.date == date(2026, 12, 3)
+        )
+    )
+    assert bar is not None
+    bar.close = 10.0  # 100 -> 10 -> 100 around 3 Dec
+    db_session.flush()
+    jci = db_session.scalar(select(Index).where(Index.code == "JCI"))
+    spikes = _checks(run_data_checks(db_session, jci, NOW))["price_spikes"]
+    assert spikes["count"] == 1
+    assert spikes["status"] == "warn"
+    assert spikes["sample_tickers"] == ["AAAA"]
+    assert "AAAA 2026-12-03 -90.0%" in spikes["detail"]
+
+    body = client.get(URL, params={"index": "jci"}).json()
+    assert "price_spikes" in {c["id"] for c in body["checks"]}

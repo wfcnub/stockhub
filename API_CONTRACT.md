@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.26.1)
+# StockHub API Contract (v1.27.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1656,6 +1656,8 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
      "sample_tickers": [], "detail": null},
     {"id": "history_rewrites", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 10},
      "sample_tickers": [], "detail": null},
+    {"id": "price_spikes", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 5},
+     "sample_tickers": [], "detail": null},
     {"id": "sync_missed", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 2},
      "sample_tickers": ["JCI"], "detail": "Trading days missed: JCI 1 (last 2026-12-09T10:37:00+00:00)."}
   ]
@@ -1668,6 +1670,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 | `missing_sessions` | tickers | A session of its market missing between the ticker's first and last bar in the lookback window |
 | `zero_null_ohlc` | tickers | A bar in the window with a null or non-positive open/high/low/close, or high < low |
 | `history_rewrites` | tickers | A stored close changed by more than `DATA_HEALTH_REWRITE_PCT` (default 1%) within the window (from `price_revisions`) |
+| `price_spikes` | tickers | A bar in the window whose close moved more than 40% in one day and the next bar gave at least half of that move back (log terms): a bad print or placeholder bar (#247, like TMAS 2023-05-23 in #249). An unadjusted split does not reverse and is left to `python -m app.actions check`. The newest bar has no next bar yet and is judged on the next run. `detail` names the largest move |
 | `sync_missed` | trading days | The most trading days one active index missed: days whose bar cutoff plus `DATA_HEALTH_SYNC_GRACE_MINUTES` (default 60) passed with no `completed` sync job finishing after that cutoff. Samples are index codes; an index that never synced is listed with a `warn`. Capped at 10 days |
 
 - `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
@@ -1886,6 +1889,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.27.0 | 2026-12-12 | `GET /health/data`, additive (#247): new `price_spikes` check (one-day close move over 40% that the next bar reverses by at least half; warn 1, fail 5), listed after `history_rewrites`. Clients already show unknown check ids as they are. |
 | 1.26.1 | 2026-12-12 | Edge gate baseline is a past-only rolling **mean** (#302 reopen): the arithmetic mean of the ticker's H-bar simple returns ending before the signal date, same 504-return window, at least 60, same strictly-before-D lookup. The v1.26.0 median sat below the mean on right-skewed IDX returns, so longs got a free excess and shorts a penalty. `baseline_excess_pct`, its CI and `edge_status` change at the next stats rebuild; no field changes. |
 | 1.26.0 | 2026-12-12 | Edge gate baseline without look-ahead (#302). `baseline_excess_pct` and its CI (so `edge_status`) now measure each signal against the median of that ticker's H-bar returns that end before the signal date, over the last 504 returns with at least 60 required. Before, the baseline was the full-history arithmetic mean. Values change at the next stats rebuild; no field is renamed or removed. `GET /signals/confluence`: new `signals[].expectancy_pct`, the absolute net expectancy of the strategy bucket at the default horizon, shown next to `edge_status`. Additive. |
 | 1.25.0 | 2026-12-11 | `GET /calendar/events` (#282): earnings dates per ticker and FOMC, BoJ and BI meeting dates, with `as_of` replay so past calendars have no look-ahead. Additive. Written after 1.24.0 (#284). |

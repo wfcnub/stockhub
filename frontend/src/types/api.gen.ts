@@ -1395,7 +1395,7 @@ export interface components {
             detail?: string | null;
             /**
              * Id
-             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | sync_missed; clients should show unknown ids as they are
+             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed; clients should show unknown ids as they are
              */
             id: string;
             /**

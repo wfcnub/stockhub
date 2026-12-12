@@ -30,6 +30,10 @@ export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
     label: 'History rewrites',
     description: 'Stored closes the data provider changed after the fact by more than the allowed share.',
   },
+  price_spikes: {
+    label: 'Price spikes',
+    description: 'One-day moves over 40% that reverse on the next bar, a sign of a bad price print.',
+  },
   sync_missed: {
     label: 'Missed syncs',
     description: 'Trading days on which the scheduled sync did not run.',
