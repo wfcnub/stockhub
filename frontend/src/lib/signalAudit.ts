@@ -29,6 +29,21 @@ export function getOutcomeAtHorizon(event: SignalHistoryEvent, horizon: SignalAu
   return event.outcomes[String(horizon)] ?? null;
 }
 
+/**
+ * Statistics on the Lab and Versions pages use one number locale, en (#303): `20,556` and `44.9%`.
+ * The percentage helpers below already write "." decimals without grouping.
+ */
+export const STATS_NUMBER_LOCALE = 'en-US';
+const statsCountFormat = new Intl.NumberFormat(STATS_NUMBER_LOCALE, { maximumFractionDigits: 0 });
+
+/** A whole count in the stats locale: 20,556. */
+export function formatStatCount(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  return statsCountFormat.format(Math.round(value));
+}
+
 export function formatSignedPct(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';

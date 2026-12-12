@@ -1,8 +1,14 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { formatInteger } from '@/lib/format';
-import { EDGE_STATUS_COPY, formatRatePct, formatSignedPct, isLowSample, toEdgeStatus } from '@/lib/signalAudit';
+import {
+  EDGE_STATUS_COPY,
+  formatRatePct,
+  formatSignedPct,
+  formatStatCount,
+  isLowSample,
+  toEdgeStatus,
+} from '@/lib/signalAudit';
 import { compareVerdict, formatCiRange, formatPctDiff, formatPpDiff, type CompareVerdict } from '@/lib/versionCompare';
 import { cn } from '@/lib/utils';
 import type { AuditStats, VersionCompareHorizon } from '@/types';
@@ -76,14 +82,14 @@ function SampleCell({ stats }: { stats: AuditStats }) {
   const low = isLowSample(stats);
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
-      <span className="tabular-nums">{formatInteger(stats.n)}</span>
+      <span className="tabular-nums">{formatStatCount(stats.n)}</span>
       {low ? (
         <Badge variant="secondary" className="text-[10px]">
           Low sample
         </Badge>
       ) : null}
       {stats.pending > 0 ? (
-        <span className="w-full text-[11px] text-muted-foreground">{formatInteger(stats.pending)} pending</span>
+        <span className="w-full text-[11px] text-muted-foreground">{formatStatCount(stats.pending)} pending</span>
       ) : null}
     </div>
   );
@@ -186,7 +192,7 @@ function HorizonCard({ row, versionA, versionB }: { row: VersionCompareHorizon; 
 
 function formatSignedCount(value: number): string {
   if (value === 0) return '0';
-  return `${value > 0 ? '+' : '−'}${formatInteger(Math.abs(value))}`;
+  return `${value > 0 ? '+' : '−'}${formatStatCount(Math.abs(value))}`;
 }
 
 export function VersionCompareTable({

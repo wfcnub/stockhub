@@ -160,6 +160,19 @@ describe('StrategyLabPage', () => {
     expect(within(rule).getByRole('combobox', { name: 'Direction' })).toHaveTextContent('Bullish only');
     expect(screen.getByRole('combobox', { name: 'Universe' })).toHaveTextContent('JCI');
     expect(screen.getByTestId('lab-intro')).toHaveTextContent(LAB_DISCLAIMER);
+    expect(screen.getByTestId('lab-rules-note')).toHaveTextContent('(a signal from any rule is a buy)');
+  });
+
+  it('writes counts in en, the same as the Versions page (#303)', async () => {
+    const base = response();
+    api.runLabAudit.mockResolvedValue(response({ matched: 20556, taken: { ...base.taken, n: 1234 } }));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    const results = await screen.findByTestId('lab-results');
+    expect(results).toHaveTextContent('20,556 signals matched, 1,234 taken');
+    expect(results).not.toHaveTextContent('20.556');
   });
 
   it('runs the audit and shows the result with labels, edge status and warnings', async () => {

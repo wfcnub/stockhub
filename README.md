@@ -196,7 +196,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Universe (JCI by default), dates, horizon, exit (invalidation or horizon), max positions, one per ticker, liquidity tiers and the seed of the same-day tie-break
 - Results: total return next to the index buy and hold over the same dates and the excess over it (labelled "vs long index" when a rule can short), CAGR, realised drawdown (understates intra-trade), realised equity curve with the index line, per-rule stats (including signals skipped for full slots) with each rule's edge status from the signal stats, monthly returns and the latest trades; a note when short losses were capped at the slot
 - Dev/test split toggle (#289): also runs signals up to 2023-12-31 ("dev (in-sample)") and from 2024-01-01 ("test (held out)") as separate portfolios, shown side by side with total return, index buy and hold, excess, win rate and trades; a half the dates leave out says so
-- Every result says "Historical, in-sample, not validated" and that entries are at the signal-day close; rules default to bullish only, and a note appears when over 20% of signals were skipped for full slots
+- Every result says "Historical, in-sample, not validated" and that entries are at the signal-day close; a note appears when over 20% of signals were skipped for full slots
+- Defaults (#303): a fresh Lab is a long-only IDX audit (the first detector with bullish signals, "Bullish only", JCI universe); the note by the Rules heading follows the direction setting ("a signal from any rule is a buy", "... is a short sale", or both), and Lab and Versions statistics share one number format, en (`20,556` / `44.9%`)
 
 ## Technical Indicators
 

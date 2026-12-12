@@ -1,5 +1,5 @@
-import { formatDate, formatInteger } from '@/lib/format';
-import { formatRatePct, formatSignedPct } from '@/lib/signalAudit';
+import { formatDate } from '@/lib/format';
+import { formatRatePct, formatSignedPct, formatStatCount } from '@/lib/signalAudit';
 import type { LabAuditCore, LabSplit } from '@/types';
 
 /** Labels asked for in #289. */
@@ -52,7 +52,7 @@ function Half({ label, period, half, emptyReason, hasShortRule, testId }: HalfPr
           <Row label="Win rate (taken)" value={formatRatePct(half.taken.win_rate)} />
           <Row
             label="Trades taken"
-            value={`${formatInteger(half.taken.n)} of ${formatInteger(half.matched)} matched`}
+            value={`${formatStatCount(half.taken.n)} of ${formatStatCount(half.matched)} matched`}
           />
         </dl>
       ) : (
