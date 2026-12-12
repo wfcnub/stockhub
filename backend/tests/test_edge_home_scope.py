@@ -19,7 +19,7 @@ from app.alerts.service import _audit_by_event
 from app.detectors import get_detector
 from app.models import DailyPrice, Index, SignalBucketStats, SignalEvent, SignalOutcome, Ticker
 from app.signals.confluence import PendingSignal, _attach_stats
-from app.signals.edge import EDGE, NO_EDGE, annotate_screener_rows
+from app.signals.edge import EDGE, NO_EDGE, UNPROVEN, annotate_screener_rows
 from app.signals.stats import (
     SCOPE_ALL,
     compute_strategy_bucket_hash,
@@ -148,7 +148,8 @@ def test_idx_label_ignores_us_rows_in_all_and_falls_back_to_all(db_session: Sess
     db.commit()
     before = _labels(db, bbca, spy, jci, us)
     assert before["BBCA"] == (EDGE, EDGE, EDGE)
-    assert before["SPY"] == (EDGE, EDGE, EDGE)  # no US_ETF row yet: the ALL fallback
+    # No US_ETF row yet: unproven, never the pooled ALL row, which is mostly IDX (review of #320).
+    assert before["SPY"] == (UNPROVEN, UNPROVEN, UNPROVEN)
 
     # US outcomes arrive: ALL flips to no_edge and a US_ETF row appears.
     all_row = db.scalars(
@@ -162,7 +163,7 @@ def test_idx_label_ignores_us_rows_in_all_and_falls_back_to_all(db_session: Sess
     assert after["SPY"] == (NO_EDGE, NO_EDGE, NO_EDGE)  # its own home scope now
 
 
-def test_ticker_without_home_row_uses_all(db_session: Session) -> None:
+def test_home_scope_without_row_is_unproven_not_all(db_session: Session) -> None:
     db = db_session
     jci, us = _index(db, "JCI"), _index(db, "US_ETF")
     bbca = _ticker(db, "BBCA", jci)
@@ -170,8 +171,18 @@ def test_ticker_without_home_row_uses_all(db_session: Session) -> None:
     db.add(_stat_row(SCOPE_ALL, (-1.5, -0.2)))
     db.commit()
     labels = _labels(db, bbca, spy, jci, us)
-    assert labels["BBCA"] == (NO_EDGE, NO_EDGE, NO_EDGE)
-    assert labels["SPY"] == (NO_EDGE, NO_EDGE, NO_EDGE)
+    assert labels["BBCA"] == (UNPROVEN, UNPROVEN, UNPROVEN)
+    assert labels["SPY"] == (UNPROVEN, UNPROVEN, UNPROVEN)
+
+
+def test_listing_without_home_index_uses_all(db_session: Session) -> None:
+    # tickers.index_id is NOT NULL, so only a row whose listing is unknown has no home index.
+    db = db_session
+    db.add(_stat_row(SCOPE_ALL, (-1.5, -0.2)))
+    db.commit()
+    rows = [{"exchange": "IDX", "symbol": "NOPE", "strategy_type": STRATEGY}]
+    annotate_screener_rows(db, "divergence", rows, lambda r: r.get("strategy_type"))
+    assert rows[0]["edge_status"] == NO_EDGE
 
 
 # --------------------------------------------------------------------------- rebuild (#319)

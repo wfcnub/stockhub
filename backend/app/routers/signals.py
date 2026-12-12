@@ -6,7 +6,6 @@ from collections import defaultdict
 from datetime import date
 from typing import Any, Literal
 
-import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -42,6 +41,7 @@ from app.signals.stats import (
     compute_past_baselines,
     compute_strategy_bucket_hash,
     extract_strategy_id,
+    group_rng,
 )
 
 router = APIRouter(tags=["signals"])
@@ -417,7 +417,6 @@ def get_ticker_signal_history(
 
         latest_event_by_det[ev.detector_id] = ev
 
-    rng = np.random.default_rng(DEFAULT_BOOTSTRAP_SEED)
     ticker_summary: dict[str, dict[str, Any]] = {}
     view_summary: dict[str, dict[str, Any]] = {}
     similar_summary: dict[str, dict[str, Any]] = {}
@@ -429,7 +428,7 @@ def get_ticker_signal_history(
                 full_rows,
                 baseline_means,
                 n_bootstrap=_ON_THE_FLY_BOOTSTRAP_SAMPLES,
-                rng=rng,
+                rng=group_rng(DEFAULT_BOOTSTRAP_SEED, det.id, det.version, "ticker", horizon),
             )
             ticker_summary[det.id] = _agg_to_dict(agg, horizon)
         else:
@@ -441,13 +440,14 @@ def get_ticker_signal_history(
                 v_rows,
                 baseline_means,
                 n_bootstrap=_ON_THE_FLY_BOOTSTRAP_SAMPLES,
-                rng=rng,
+                rng=group_rng(DEFAULT_BOOTSTRAP_SEED, det.id, det.version, "view", horizon),
             )
             view_summary[det.id] = _agg_to_dict(agg_v, horizon)
         else:
             view_summary[det.id] = _empty_audit_stats(horizon)
 
-        # Look up similar bucket stats in signal_bucket_stats (prefer index scope, fallback ALL).
+        # Similar bucket stats from the ticker's home index scope only (#318 review): a ticker
+        # with a home index never borrows the pooled ALL row; ALL only without a home index.
         latest_ev = latest_event_by_det.get(det.id)
         matched_keys: dict[str, str] = (
             {str(k): str(v) for k, v in latest_ev.bucket.items()}
@@ -459,7 +459,7 @@ def get_ticker_signal_history(
             if matched_keys
             else [ALL_BUCKET_HASH]
         )
-        candidate_scopes = [index_code, SCOPE_ALL] if index_code else [SCOPE_ALL]
+        candidate_scopes = [index_code] if index_code else [SCOPE_ALL]
 
         found_stat: SignalBucketStats | None = None
         used_keys: dict[str, str] = {}
@@ -710,12 +710,17 @@ def get_signals_summary(
     ]
     tids = sorted({r.ticker_id for r in outcome_rows})
     baseline_means = compute_past_baselines(db, tids, [horizon])
-    rng = np.random.default_rng(DEFAULT_BOOTSTRAP_SEED)
     agg = _aggregate_group(
         outcome_rows,
         baseline_means,
         n_bootstrap=_ON_THE_FLY_BOOTSTRAP_SAMPLES,
-        rng=rng,
+        rng=group_rng(
+            DEFAULT_BOOTSTRAP_SEED,
+            detector.id,
+            detector.version,
+            compute_bucket_hash(bucket_filters) if bucket_filters else ALL_BUCKET_HASH,
+            horizon,
+        ),
     )
     return {
         "detector_id": detector.id,

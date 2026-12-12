@@ -375,8 +375,8 @@ def drop_stale_and_duplicates(
 def _attach_stats(db: Session, signals: Sequence[PendingSignal]) -> None:
     """Edge status, CI low and decay clock per signal from its home index's strategy stats.
 
-    The home index scope is used when it has the default-horizon row, else the combined
-    ``ALL`` scope (#318); all horizons of one signal come from the same scope.
+    Only the home index scope counts (#318): without its rows the signal is ``unproven``;
+    the pooled ``ALL`` scope is used only for a ticker without a home index.
     """
     wanted = {(s.detector.id, s.detector.version, s.strategy_id) for s in signals}
     if not wanted:
@@ -401,9 +401,7 @@ def _attach_stats(db: Session, signals: Sequence[PendingSignal]) -> None:
     for s in signals:
         key = (s.detector.id, s.detector.version, hash_of[s.strategy_id])
         home = code_of.get(s.index_id)
-        per_h = by_key.get((*key, home), {}) if home else {}
-        if DEFAULT_HORIZON not in per_h:
-            per_h = by_key.get((*key, SCOPE_ALL), {})
+        per_h = by_key.get((*key, home or SCOPE_ALL), {})
         default_row = per_h.get(DEFAULT_HORIZON)
         s.edge_status = edge_status_of_row(default_row)
         s.low_sample = default_row is None or bool(default_row.low_sample)

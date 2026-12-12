@@ -34,7 +34,7 @@ from app.signals.confluence import (
     percentile_rank,
     score_ticker,
 )
-from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash
+from app.signals.stats import compute_strategy_bucket_hash
 
 # ----------------------------------------------------------------------------- pure
 
@@ -201,7 +201,7 @@ def _stats(db: Session, strategy: str, horizon: int, *, excess: float, ci=(0.0, 
             detector_version=next(d.version for d in list_detectors() if d.id == "divergence"),
             bucket_hash=compute_strategy_bucket_hash(strategy),
             horizon_bars=horizon,
-            scope=SCOPE_ALL,
+            scope="JCI",  # the tickers' home index (#318)
             bucket={},
             n=10 if low else 400,
             hits=200,
