@@ -29,7 +29,7 @@ import { formatDecimal, formatNumber } from '@/lib/format';
 import {
   getTriangleConfidenceTier,
   getTriangleVolumeTier,
-  resolveEdgeStatus,
+  resolveEdgeVerdict,
   resolveStrategyMaturity,
   resolveStrategyTrackRecord,
 } from '@/lib/signalAudit';
@@ -234,11 +234,13 @@ export function TriangleScreener({
         header: 'Edge (+20d)',
         cell: ({ row }) => {
           const strategyId = triangleStrategyId(row.original);
+          const verdict = resolveEdgeVerdict(detectors, 'triangle', strategyId, row.original.edge_status);
           return (
             <EdgeCell
               symbol={row.original.symbol}
               stats={resolveStrategyTrackRecord(detectors, 'triangle', strategyId, 20)}
-              edgeStatus={resolveEdgeStatus(detectors, 'triangle', strategyId, row.original.edge_status)}
+              edgeStatus={verdict.status}
+              edgeAllMarkets={verdict.allMarkets}
               expanded={row.getIsExpanded()}
               onToggle={row.getToggleExpandedHandler()}
             />
@@ -259,6 +261,7 @@ export function TriangleScreener({
       const strategyId = triangleStrategyId(item);
       const maturity = resolveStrategyMaturity(detectors, 'triangle', strategyId);
       const trackRecord = resolveStrategyTrackRecord(detectors, 'triangle', strategyId, 20);
+      const verdict = resolveEdgeVerdict(detectors, 'triangle', strategyId, item.edge_status);
       const baseHref = getTickerHref(item.symbol);
       const sep = baseHref.includes('?') ? '&' : '?';
       return (
@@ -267,7 +270,8 @@ export function TriangleScreener({
           detectorId="triangle"
           strategyLabel={`${formatTriangleType(item.triangle_type)} ${item.state}`}
           maturity={maturity}
-          edgeStatus={resolveEdgeStatus(detectors, 'triangle', strategyId, item.edge_status)}
+          edgeStatus={verdict.status}
+          edgeAllMarkets={verdict.allMarkets}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'triangle',

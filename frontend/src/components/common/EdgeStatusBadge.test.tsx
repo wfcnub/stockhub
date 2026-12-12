@@ -22,4 +22,11 @@ describe('EdgeStatusBadge (#302)', () => {
     rerender(<EdgeStatusBadge status={null} expectancyPct={1} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('labels a pooled detector status "all markets" in the badge and its description', () => {
+    render(<EdgeStatusBadge status="edge" allMarkets />);
+    expect(screen.getByText('Beats random entry · all markets')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pooled across all markets \(IDX and US ETFs\)/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-edge-scope="all"]')).not.toBeNull();
+  });
 });

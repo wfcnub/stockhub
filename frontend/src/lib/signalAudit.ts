@@ -145,9 +145,46 @@ export function toEdgeStatus(value: unknown): EdgeStatus | null {
 }
 
 /**
- * Resolves the edge-gate verdict for a screener row or chart layer.
- * Most specific wins: the row's own bucket status, then the strategy's, then the detector version's.
- * Returns null when the backend has not reported any status (pre-v1.4.0), which never hides a row.
+ * Detector and strategy labels from `GET /detectors` read the pooled `scope="ALL"` stats, which mix IDX and
+ * US ETF outcomes (API_CONTRACT v1.27.3). Per-ticker labels come from the ticker's home index instead.
+ */
+export const EDGE_ALL_MARKETS_LABEL = 'all markets';
+export const EDGE_ALL_MARKETS_HINT =
+  "Pooled across all markets (IDX and US ETFs), not measured on this ticker's home index alone.";
+
+export interface EdgeVerdict {
+  status: EdgeStatus | null;
+  /** True when the status fell back to the pooled detector or strategy label (all markets). */
+  allMarkets: boolean;
+}
+
+/**
+ * Resolves the edge-gate verdict for a screener row or chart layer, and where it came from.
+ * Most specific wins: the row's own status (home index), then the strategy's, then the detector version's
+ * (both pooled across all markets). Status is null when the backend has not reported any (pre-v1.4.0).
+ */
+export function resolveEdgeVerdict(
+  registry: readonly DetectorRegistryEntry[],
+  detectorId: string,
+  strategyId?: string | null,
+  rowStatus?: unknown,
+): EdgeVerdict {
+  const fromRow = toEdgeStatus(rowStatus);
+  if (fromRow) return { status: fromRow, allMarkets: false };
+  const detector = registry.find((item) => item.id === detectorId);
+  if (!detector) return { status: null, allMarkets: false };
+  if (strategyId) {
+    const strategy = detector.strategies.find((item) => item.id === strategyId);
+    const fromStrategy = toEdgeStatus(strategy?.edge_status);
+    if (fromStrategy) return { status: fromStrategy, allMarkets: true };
+  }
+  const fromDetector = toEdgeStatus(detector.edgeStatus);
+  return { status: fromDetector, allMarkets: fromDetector !== null };
+}
+
+/**
+ * Resolves the edge-gate verdict for a screener row or chart layer (status only; see `resolveEdgeVerdict`).
+ * Returns null when the backend has not reported any status, which never hides a row.
  */
 export function resolveEdgeStatus(
   registry: readonly DetectorRegistryEntry[],
@@ -155,16 +192,7 @@ export function resolveEdgeStatus(
   strategyId?: string | null,
   rowStatus?: unknown,
 ): EdgeStatus | null {
-  const fromRow = toEdgeStatus(rowStatus);
-  if (fromRow) return fromRow;
-  const detector = registry.find((item) => item.id === detectorId);
-  if (!detector) return null;
-  if (strategyId) {
-    const strategy = detector.strategies.find((item) => item.id === strategyId);
-    const fromStrategy = toEdgeStatus(strategy?.edge_status);
-    if (fromStrategy) return fromStrategy;
-  }
-  return toEdgeStatus(detector.edgeStatus);
+  return resolveEdgeVerdict(registry, detectorId, strategyId, rowStatus).status;
 }
 
 /** Whether the edge gate hides a row by default: only a proven `no_edge` verdict does. */

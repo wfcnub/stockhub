@@ -430,7 +430,11 @@ export function SignalAuditPanel({
                       {detector.label}
                     </Label>
                     <MaturityBadge maturity={detector.maturity} />
-                    <EdgeStatusBadge status={detector.edgeStatus} expectancyPct={trackHorizonStats?.expectancy_pct} />
+                    <EdgeStatusBadge
+                      status={detector.edgeStatus}
+                      allMarkets
+                      expectancyPct={trackHorizonStats?.expectancy_pct}
+                    />
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-snug">{detector.description}</p>
                 </div>
@@ -446,7 +450,7 @@ export function SignalAuditPanel({
                   className="flex flex-wrap items-center gap-1.5 pl-0.5"
                   data-testid={`audit-no-edge-${detector.id}`}
                 >
-                  <EdgeStatusBadge status="no_edge" />
+                  <EdgeStatusBadge status="no_edge" allMarkets />
                   <span className="text-[10px] text-muted-foreground">
                     {noEdgeStrategies.map((s) => formatStrategyLabel(s.id)).join(', ')}
                   </span>

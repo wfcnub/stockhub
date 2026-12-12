@@ -3,7 +3,13 @@
 import { CircleHelp, FlaskConical, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { EdgeStatus } from '@/types';
-import { EDGE_EXPECTANCY_HINT, EDGE_STATUS_COPY, formatEdgeExpectancy } from '@/lib/signalAudit';
+import {
+  EDGE_ALL_MARKETS_HINT,
+  EDGE_ALL_MARKETS_LABEL,
+  EDGE_EXPECTANCY_HINT,
+  EDGE_STATUS_COPY,
+  formatEdgeExpectancy,
+} from '@/lib/signalAudit';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -28,13 +34,21 @@ export interface EdgeStatusBadgeProps {
   className?: string;
   /** Absolute expectancy (average net return per signal, %) shown next to the label (#302). */
   expectancyPct?: number | null;
+  /** The label is pooled across all markets (`GET /detectors`), not the ticker's home index. */
+  allMarkets?: boolean;
 }
 
 /**
  * Edge-gate verdict badge (#186) for the screener edge column and chart signal layers.
  * Renders nothing when the backend has not reported a status.
  */
-export function EdgeStatusBadge({ status, interactive = true, className, expectancyPct }: EdgeStatusBadgeProps) {
+export function EdgeStatusBadge({
+  status,
+  interactive = true,
+  className,
+  expectancyPct,
+  allMarkets = false,
+}: EdgeStatusBadgeProps) {
   if (!status) {
     return null;
   }
@@ -55,11 +69,22 @@ export function EdgeStatusBadge({ status, interactive = true, className, expecta
       node
     );
 
-  const copy = EDGE_STATUS_COPY[status];
+  const baseCopy = EDGE_STATUS_COPY[status];
+  const copy = allMarkets
+    ? {
+        label: `${baseCopy.label} · ${EDGE_ALL_MARKETS_LABEL}`,
+        description: `${baseCopy.description} ${EDGE_ALL_MARKETS_HINT}`,
+      }
+    : baseCopy;
   const Icon = STATUS_ICONS[status];
   const badgeClasses = cn('gap-1 text-[10px] font-semibold', STATUS_CLASSES[status], className);
   const badge = (
-    <Badge variant="outline" className={badgeClasses} data-edge-status={status}>
+    <Badge
+      variant="outline"
+      className={badgeClasses}
+      data-edge-status={status}
+      data-edge-scope={allMarkets ? 'all' : undefined}
+    >
       <Icon className="size-2.5 shrink-0" aria-hidden="true" />
       {copy.label}
     </Badge>

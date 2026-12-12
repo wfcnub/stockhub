@@ -28,7 +28,7 @@ import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chart
 import { Amount } from '@/components/screener/AmountCurrency';
 import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatPrice } from '@/lib/format';
-import { resolveEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
+import { resolveEdgeVerdict, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
   MAX_RIGHT_WINDOW,
@@ -221,20 +221,24 @@ export function DivergenceScreener({
       {
         id: 'edge',
         header: 'Edge (+20d)',
-        cell: ({ row }) => (
-          <EdgeCell
-            symbol={row.original.symbol}
-            stats={resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20)}
-            edgeStatus={resolveEdgeStatus(
-              detectors,
-              'divergence',
-              row.original.strategy_type,
-              row.original.edge_status,
-            )}
-            expanded={row.getIsExpanded()}
-            onToggle={row.getToggleExpandedHandler()}
-          />
-        ),
+        cell: ({ row }) => {
+          const verdict = resolveEdgeVerdict(
+            detectors,
+            'divergence',
+            row.original.strategy_type,
+            row.original.edge_status,
+          );
+          return (
+            <EdgeCell
+              symbol={row.original.symbol}
+              stats={resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20)}
+              edgeStatus={verdict.status}
+              edgeAllMarkets={verdict.allMarkets}
+              expanded={row.getIsExpanded()}
+              onToggle={row.getToggleExpandedHandler()}
+            />
+          );
+        },
       },
     ],
     [detectors, getTickerHref],
@@ -245,6 +249,7 @@ export function DivergenceScreener({
       const grade = normalizeGrade(item.grade) ?? 'neutral';
       const maturity = resolveStrategyMaturity(detectors, 'divergence', item.strategy_type);
       const trackRecord = resolveStrategyTrackRecord(detectors, 'divergence', item.strategy_type, 20);
+      const verdict = resolveEdgeVerdict(detectors, 'divergence', item.strategy_type, item.edge_status);
       const strategyLabel =
         item.strategy_type === 'BULLISH_AGGRESSIVE'
           ? 'Bullish aggressive'
@@ -259,7 +264,8 @@ export function DivergenceScreener({
           detectorId="divergence"
           strategyLabel={strategyLabel}
           maturity={maturity}
-          edgeStatus={resolveEdgeStatus(detectors, 'divergence', item.strategy_type, item.edge_status)}
+          edgeStatus={verdict.status}
+          edgeAllMarkets={verdict.allMarkets}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'divergence',

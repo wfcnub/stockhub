@@ -11,6 +11,7 @@ import {
   applyEdgeGate,
   isEdgeGated,
   resolveEdgeStatus,
+  resolveEdgeVerdict,
   toEdgeStatus,
   buildSignalMarkers,
   describeTrackRecordEdge,
@@ -218,6 +219,22 @@ describe('edge gate (#186)', () => {
     // Strategy without a status falls back to the detector version.
     expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_EMERGING')).toBe('no_edge');
     expect(resolveEdgeStatus(registry, 'triangle', 'BREAKOUT_BULLISH')).toBe('edge');
+  });
+
+  it('marks strategy and detector fallbacks as pooled across all markets, never the row status', () => {
+    expect(resolveEdgeVerdict(registry, 'divergence', 'BULLISH_AGGRESSIVE', 'edge')).toEqual({
+      status: 'edge',
+      allMarkets: false,
+    });
+    expect(resolveEdgeVerdict(registry, 'divergence', 'BULLISH_AGGRESSIVE')).toEqual({
+      status: 'no_edge',
+      allMarkets: true,
+    });
+    expect(resolveEdgeVerdict(registry, 'divergence', 'BULLISH_EMERGING')).toEqual({
+      status: 'no_edge',
+      allMarkets: true,
+    });
+    expect(resolveEdgeVerdict(registry, 'unknown_detector', null)).toEqual({ status: null, allMarkets: false });
   });
 
   it('returns null when no backend status exists (pre-v1.4.0), so nothing is hidden', () => {

@@ -230,7 +230,8 @@ describe('SignalAuditPanel', () => {
       />,
     );
 
-    expect(screen.getAllByText('No edge').length).toBe(2);
+    // Detector-level labels from GET /detectors are pooled across markets, so they say so.
+    expect(screen.getAllByText('No edge · all markets').length).toBe(2);
     expect(screen.getByTestId('audit-no-edge-divergence')).toHaveTextContent(/Bullish Aggressive, Bullish Emerging/i);
   });
 

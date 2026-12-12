@@ -26,6 +26,8 @@ export interface ScreenerRowAuditPanelProps {
   maturity: DetectorMaturity;
   /** Edge-gate verdict of this row (#186); null when the backend has not reported one. */
   edgeStatus?: EdgeStatus | null;
+  /** The status is the pooled all-markets label, not this ticker's home index. */
+  edgeAllMarkets?: boolean;
   strategyTrackRecord: AuditStats | null;
   summaryParams: Omit<SignalSummaryParams, 'horizon'>;
   auditHref: string;
@@ -52,6 +54,7 @@ export function ScreenerRowAuditPanel({
   strategyLabel,
   maturity,
   edgeStatus = null,
+  edgeAllMarkets = false,
   strategyTrackRecord,
   summaryParams,
   auditHref,
@@ -74,7 +77,11 @@ export function ScreenerRowAuditPanel({
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-foreground">Similar setups · {strategyLabel}</span>
           <MaturityBadge maturity={maturity} />
-          <EdgeStatusBadge status={edgeStatus} expectancyPct={bucketStats?.expectancy_pct} />
+          <EdgeStatusBadge
+            status={edgeStatus}
+            allMarkets={edgeAllMarkets}
+            expectancyPct={bucketStats?.expectancy_pct}
+          />
           {Object.entries(bucketKeys).map(([k, v]) => (
             <Badge key={k} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
               {k}: {v}
