@@ -40,6 +40,22 @@ SCOPE_ALL: str = "ALL"
 STRATEGY_HASH_PREFIX: str = "strat:"
 
 
+def group_rng(
+    seed: int, detector_id: str, detector_version: str, bucket_hash: str, horizon_bars: int
+) -> np.random.Generator:
+    """Bootstrap generator of one stats group, seeded from the group's own key (#319).
+
+    Each group gets its own stream, so a group's CI does not depend on which other groups
+    exist or in which order they are finalized: adding events to one scope or bucket cannot
+    move another bucket's CI or label. The scope is left out on purpose: the same events in
+    JCI and ALL give the same CI, so the two only differ when their samples differ.
+    """
+    digest = hashlib.sha256(
+        f"{detector_id}|{detector_version}|{bucket_hash}|{horizon_bars}".encode()
+    ).digest()
+    return np.random.default_rng([int(seed), int.from_bytes(digest[:8], "little")])
+
+
 def compute_strategy_bucket_hash(strategy_id: str) -> str:
     """Deterministic <=32-char hash for per-strategy rollups in ``signal_bucket_stats``."""
     digest = hashlib.sha256(strategy_id.encode("utf-8")).hexdigest()[:16]
@@ -287,8 +303,11 @@ def rebuild_bucket_stats(
 
     Memory (#277): one detector at a time, rows streamed in batches of ``STREAM_BATCH`` and
     folded straight into compact per-group arrays (``_GroupAcc``), so no event or outcome
-    object list is held. Detectors run in sorted order on one RNG, so the result is the same
-    as the old all-in-memory build.
+    object list is held.
+
+    Bootstrap (#319): every group draws from its own generator (``group_rng``), seeded from
+    ``seed`` plus its detector, version, bucket and horizon, so the same inputs give the same
+    CIs on every run, in every scope, whatever else is in the table.
     """
     base = (
         select(
@@ -339,7 +358,6 @@ def rebuild_bucket_stats(
         db, sorted({int(t) for t, _ in pairs}), sorted({int(h) for _, h in pairs})
     )
 
-    rng = np.random.default_rng(seed)
     now = datetime.now(timezone.utc)
     inserted = 0
     for det in detectors:
@@ -401,7 +419,11 @@ def rebuild_bucket_stats(
         added: list[SignalBucketStats] = []
         for key in sorted(groups.keys()):
             det_id, det_ver, b_hash, horizon, scope = key
-            agg = _finalize_group(groups.pop(key), n_bootstrap=n_bootstrap, rng=rng)
+            agg = _finalize_group(
+                groups.pop(key),
+                n_bootstrap=n_bootstrap,
+                rng=group_rng(seed, det_id, det_ver, b_hash, horizon),
+            )
             row = SignalBucketStats(
                 detector_id=det_id,
                 detector_version=det_ver,
