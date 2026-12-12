@@ -222,3 +222,26 @@ def test_shadow_index_return_falls_back_to_exchange_index(
     pp = {x["detector_id"]: x for x in r.json()["detectors"]}["pocket_pivot"]
     assert pp["window_index_trades"] == 1
     assert pp["window_index_return_pct"] == pytest.approx((1150 / 1050 - 1) * 100, abs=1e-4)
+
+
+@pytest.mark.parametrize(("symbol", "benchmarked"), [("SPY", True), ("GLD", False)])
+def test_shadow_non_equity_etf_gets_no_index_return(
+    client: TestClient, db_session: Session, days: list[date], symbol: str, benchmarked: bool
+) -> None:
+    """#142 (Mirabel): a commodity ETF gets no S&P 500 return; an equity ETF keeps it."""
+    idx = db_session.execute(select(Index).where(Index.code == "JCI")).scalar_one()
+    idx.code, idx.exchange = "US_ETF", "US"
+    t = db_session.execute(select(Ticker).where(Ticker.symbol == "AAAA")).scalar_one()
+    t.symbol, t.exchange, t.asset_class = symbol, "US", "etf"
+    ms = db_session.execute(select(MacroSeries).where(MacroSeries.code == "JKSE")).scalar_one()
+    ms.code = "SPX"
+    db_session.commit()
+    r = client.get("/api/v1/lab/shadow", params={"as_of": days[-1].isoformat(), "min_trades": 1})
+    assert r.status_code == 200, r.text
+    pp = {x["detector_id"]: x for x in r.json()["detectors"]}["pocket_pivot"]
+    if benchmarked:
+        assert pp["window_index_trades"] == 1
+        assert pp["window_index_return_pct"] == pytest.approx((1150 / 1050 - 1) * 100, abs=1e-4)
+    else:
+        assert pp["window_index_trades"] == 0
+        assert pp["window_index_return_pct"] is None and pp["window_excess_pct"] is None

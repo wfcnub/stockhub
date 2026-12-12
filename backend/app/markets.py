@@ -106,6 +106,34 @@ def market_code(exchange: str | None, asset_class: str | None = "equity") -> str
     return ex
 
 
+# What a US ETF holds when it is not equities (#142, Mirabel's review of #316). All US ETFs share
+# asset_class ``etf``; these are measured against no equity index: no relative strength vs the
+# S&P 500 (rs_breakout skips them) and no index benchmark in the lab or the live leaderboard.
+# Every other ETF (and every non-ETF listing) counts as ``equity``.
+ETF_UNDERLYING: Final[Mapping[str, str]] = {
+    "TLT": "rates",
+    "IEF": "rates",
+    "HYG": "credit",
+    "GLD": "commodity",
+    "SLV": "commodity",
+    "USO": "commodity",
+}
+
+
+def underlying(symbol: str | None, exchange: str | None, asset_class: str | None) -> str:
+    """``equity`` unless the listing is a US ETF in ``ETF_UNDERLYING``."""
+    if (asset_class or "").lower() != "etf":
+        return "equity"
+    if (exchange or "").strip().upper() not in US_EXCHANGES:
+        return "equity"
+    return ETF_UNDERLYING.get((symbol or "").strip().upper(), "equity")
+
+
+def has_equity_benchmark(symbol: str | None, exchange: str | None, asset_class: str | None) -> bool:
+    """Whether an equity index level is a fair benchmark for this listing."""
+    return underlying(symbol, exchange, asset_class) == "equity"
+
+
 def validate_fee_overrides(overrides: Mapping[str, str]) -> dict[str, str]:
     """Check a ``{market: profile}`` override map against the known profiles."""
     out: dict[str, str] = {}

@@ -50,6 +50,7 @@ from sqlalchemy.orm import Session
 from app.detectors import list_detectors
 from app.lab.engine import START_EQUITY, Candidate, simulate, trade_stats
 from app.macro.series import index_level_series_for
+from app.markets import has_equity_benchmark
 from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 
@@ -161,6 +162,8 @@ def load_live_trades(db: Session, *, horizon: int | None, index_code: str | None
                 SignalEvent.ticker_id,
                 Ticker.symbol,
                 Ticker.timezone,
+                Ticker.exchange.label("ticker_exchange"),
+                Ticker.asset_class.label("ticker_asset_class"),
                 SignalEvent.detector_id,
                 SignalEvent.sub_type,
                 SignalEvent.direction,
@@ -232,7 +235,12 @@ def load_live_trades(db: Session, *, horizon: int | None, index_code: str | None
         ret = live_return_pct(
             str(r.direction), bars[entry_pos][1], bars[exit_pos][2], float(r.fee_bps)
         )
-        lv = levels.get(str(r.index_code or ""))
+        # No index return for a rates, credit or commodity ETF (#142): excess stays None.
+        lv = (
+            levels.get(str(r.index_code or ""))
+            if has_equity_benchmark(str(r.symbol), r.ticker_exchange, r.ticker_asset_class)
+            else None
+        )
         trades[str(r.detector_id)].append(
             LiveTrade(
                 candidate=Candidate(

@@ -22,6 +22,7 @@ from app.lab.engine import (
     trade_stats,
 )
 from app.macro.series import index_level_series_for
+from app.markets import has_equity_benchmark
 from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 from app.models.signal import SignalEvent, SignalOutcome
 from app.schemas.lab import LabAuditRequest
@@ -53,6 +54,7 @@ class _Row:
     exit_bar: int | None
     liquidity_tier: str | None
     index_code: str | None
+    equity_benchmark: bool = True  # False for a rates, credit or commodity ETF (#142)
 
 
 def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Row]]:
@@ -93,6 +95,8 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
             exit_bar.label("exit_bar"),
             SignalEvent.liquidity_tier,
             Index.code.label("index_code"),
+            Ticker.exchange.label("ticker_exchange"),
+            Ticker.asset_class.label("ticker_asset_class"),
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
@@ -135,6 +139,9 @@ def _rule_rows(db: Session, req: LabAuditRequest, k: int) -> tuple[str, list[_Ro
             exit_bar=None if r.exit_bar is None else int(r.exit_bar),
             liquidity_tier=r.liquidity_tier,
             index_code=r.index_code,
+            equity_benchmark=has_equity_benchmark(
+                r.symbol, r.ticker_exchange, r.ticker_asset_class
+            ),
         )
         for r in db.execute(stmt.limit(MAX_MATCHED + 1)).all()
     ]
@@ -321,12 +328,19 @@ def _audit(db: Session, req: LabAuditRequest) -> dict[str, Any]:
     last_exit = sim.equity[-1][0] if sim.equity else None
     trades_out = taken[-MAX_TRADES_OUT:]
     total_return = round((sim.final_equity / START_EQUITY - 1.0) * 100.0, 4)
-    bench = _benchmark(
-        db,
-        _benchmark_index(req, taken, {r.event_id: r.index_code for r in rows}),
-        first_entry,
-        last_exit,
-        [d for d, _, _ in sim.equity],
+    # An equity index is no fair benchmark for a portfolio holding a rates, credit or commodity
+    # ETF (#142): such a run gets no benchmark and no excess return.
+    non_equity = {r.event_id for r in rows if not r.equity_benchmark}
+    bench = (
+        None
+        if any(c.event_id in non_equity for c in taken)
+        else _benchmark(
+            db,
+            _benchmark_index(req, taken, {r.event_id: r.index_code for r in rows}),
+            first_entry,
+            last_exit,
+            [d for d, _, _ in sim.equity],
+        )
     )
     return {
         "horizon": req.horizon,

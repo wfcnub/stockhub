@@ -471,3 +471,29 @@ def test_audit_benchmark_falls_back_to_exchange_index(
         assert r.status_code == 200, r.text
         b = r.json()["benchmark"]
         assert b is not None and (b["index_code"], b["series"]) == ("LQ45", "JKSE")
+
+
+@pytest.mark.parametrize(("symbol", "benchmarked"), [("SPY", True), ("TLT", False)])
+def test_audit_no_equity_benchmark_for_a_rates_etf(
+    client: TestClient, db_session: Session, stored: list[date], symbol: str, benchmarked: bool
+) -> None:
+    """#142 (Mirabel): a run holding a rates ETF has no S&P 500 benchmark; equity ETFs keep it."""
+    idx = db_session.execute(select(Index).where(Index.code == "JCI")).scalar_one()
+    idx.code, idx.exchange = "US_ETF", "US"
+    for t in db_session.execute(select(Ticker)).scalars():
+        t.exchange, t.asset_class = "US", "etf"
+        if t.symbol == "AAAA":
+            t.symbol = symbol
+    ms = MacroSeries(code="SPX", name="S&P 500", source="yahoo", source_symbol="^GSPC", unit="pts")
+    db_session.add(ms)
+    db_session.flush()
+    for k, d in enumerate(stored):
+        db_session.add(MacroObservation(series_id=ms.id, date=d, value=1000.0 + 10 * k))
+    db_session.commit()
+    body = {"rules": [{"detector_id": "pocket_pivot"}], "max_positions": 1}
+    j = client.post("/api/v1/lab/audit", json=body).json()
+    assert symbol in {t["symbol"] for t in j["trades"]}
+    if benchmarked:
+        assert j["benchmark"] is not None and j["benchmark"]["series"] == "SPX"
+    else:
+        assert j["benchmark"] is None and j["portfolio"]["excess_total_return_pct"] is None
