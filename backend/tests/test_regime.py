@@ -431,8 +431,8 @@ def test_signal_excess_pairs_each_closed_signal_with_its_baseline(db_session: Se
     event(stray.id, "d", "bullish", "hit", 9.0)  # other index: not counted
     db_session.commit()
 
-    # #302: the median of the 20-bar returns that end before the signal bar (ends 20..149).
+    # #302: the mean of the 20-bar returns that end before the signal bar (ends 20..149).
     closes = np.linspace(100, 150, 200)
-    med20 = float(np.median((closes[20:150] - closes[:130]) / closes[:130] * 100.0))
+    med20 = float(np.mean((closes[20:150] - closes[:130]) / closes[:130] * 100.0))
     got = sorted(x.excess_pct for x in _signal_excess(db_session, index, 20))
     assert got == pytest.approx(sorted([5.0 - (med20 - 0.4), -1.0 - (-med20 - 0.4)]), rel=1e-5)

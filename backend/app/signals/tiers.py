@@ -191,7 +191,7 @@ def tier_breakdown(
     lines: list[str] = [
         f"Horizon {horizon} bars, net of fees, scope {index_code.upper() if index_code else 'ALL'}."
         f" Groups with n < {MIN_REPORT_N} are suppressed. Excess = signal minus the same"
-        " ticker's past-only median H-bar return (#302), 95% cluster-bootstrap CI.",
+        " ticker's past-only mean H-bar return (#302), 95% cluster-bootstrap CI.",
         "",
     ]
     for det_id in detector_ids:

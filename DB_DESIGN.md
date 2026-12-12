@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.16.0)
+# StockHub Database Design (v1.16.1)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -317,7 +317,7 @@ Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_ve
 | avg_mfe_pct | DOUBLE PRECISION | NULL |
 | avg_mae_pct | DOUBLE PRECISION | NULL |
 | invalidation_rate | DOUBLE PRECISION | NULL |
-| baseline_excess_pct | DOUBLE PRECISION | NULL (mean of exit return minus each signal's past-only baseline: median H-bar return of the ticker over the last 504 returns ending before the signal date, at least 60; #302) |
+| baseline_excess_pct | DOUBLE PRECISION | NULL (mean of exit return minus each signal's past-only baseline: mean H-bar return of the ticker over the last 504 returns ending before the signal date, at least 60; #302) |
 | baseline_excess_ci_low | DOUBLE PRECISION | NULL (95% cluster-bootstrap CI of `baseline_excess_pct`, #186) |
 | baseline_excess_ci_high | DOUBLE PRECISION | NULL |
 | low_sample | BOOLEAN | NOT NULL, DEFAULT true |
@@ -976,6 +976,7 @@ CREATE INDEX ix_calendar_events_ticker_id_event_date ON calendar_events (ticker_
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.16.1 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_*` use a past-only rolling **mean** baseline instead of the v1.16.0 median (#302 reopen): the arithmetic mean of the ticker's H-bar simple returns ending before the signal date, last 504, at least 60. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.16.0 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_pct` / `_ci_low` / `_ci_high` are now computed against a past-only baseline (#302): the median of the ticker's H-bar returns ending before each signal date, over the last 504 returns, with at least 60 required. Before, it was the full-history arithmetic mean, which used look-ahead. The median of log returns equals the log of the median simple return, so the two choices agree. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.15.0 | 2026-12-11 | Revision `0014` (calendar events, #282), expand-only: new `calendar_events` table (earnings and central-bank meeting dates, append-only with `superseded_at`). Chained onto `0013`. |
 | 1.14.0 | 2026-12-10 | Revision `0013` (market regime, #144), expand-only: new `market_regimes` table. Chained onto `0012` (#192, DB 1.13.0), which merged first. |
