@@ -147,6 +147,12 @@ export const LOG_TRADE_PARAMS = {
   stopPrice: 'stop_price',
   targetPrice: 'target_price',
   signalEventId: 'signal_event_id',
+  // Paper trade (#305): the journal page fills the entry from the next open after the signal.
+  paper: 'paper',
+  detector: 'detector',
+  subType: 'sub_type',
+  signalDate: 'signal_date',
+  horizon: 'horizon',
 } as const;
 
 export function hasLogTradePrefill(get: (key: string) => string | null): boolean {
@@ -416,6 +422,106 @@ export function buildLogTradeHref(
   if (event.target_level !== null) params.set(LOG_TRADE_PARAMS.targetPrice, String(event.target_level));
   params.set(LOG_TRADE_PARAMS.signalEventId, String(event.id));
   return `${JOURNAL_PATH}?${params.toString()}`;
+}
+
+// ============ Paper trade (#305) ============
+
+/** Shown wherever a paper trade is logged: no broker connection, no order, no real-money path. */
+export const PAPER_TRADE_NOTE =
+  'Paper trade: nothing goes to a broker and no order is placed. It only fills the journal so live results can be compared with the graded expectancy.';
+
+/** What a signal or screener row hands to the journal for a paper trade. */
+export interface PaperTradeSignal {
+  symbol: string;
+  /** Human detector name, e.g. "RSI divergence". */
+  detector: string;
+  subType?: string | null;
+  /** YYYY-MM-DD of the signal bar. */
+  signalDate: string;
+  direction: 'bullish' | 'bearish';
+  horizon: number;
+  stopPrice?: number | null;
+  targetPrice?: number | null;
+  signalEventId?: number | null;
+}
+
+export interface PaperTradeInfo {
+  detector: string;
+  subType: string | null;
+  signalDate: string;
+  horizon: number;
+}
+
+/**
+ * "Log as paper trade" link: prefills symbol, side, invalidation stop, target, signal event and a
+ * thesis with the detector, signal date and horizon. The entry is left to the journal page, which
+ * takes the next open after the signal (the first executable fill after the evening scan).
+ */
+export function buildPaperTradeHref(signal: PaperTradeSignal): string {
+  const params = new URLSearchParams();
+  params.set(LOG_TRADE_PARAMS.open, '1');
+  params.set(LOG_TRADE_PARAMS.paper, '1');
+  params.set(LOG_TRADE_PARAMS.symbol, signal.symbol);
+  params.set(LOG_TRADE_PARAMS.side, signal.direction === 'bearish' ? 'short' : 'long');
+  if (signal.stopPrice !== null && signal.stopPrice !== undefined) {
+    params.set(LOG_TRADE_PARAMS.stopPrice, String(signal.stopPrice));
+  }
+  if (signal.targetPrice !== null && signal.targetPrice !== undefined) {
+    params.set(LOG_TRADE_PARAMS.targetPrice, String(signal.targetPrice));
+  }
+  if (signal.signalEventId) params.set(LOG_TRADE_PARAMS.signalEventId, String(signal.signalEventId));
+  params.set(LOG_TRADE_PARAMS.detector, signal.detector);
+  if (signal.subType) params.set(LOG_TRADE_PARAMS.subType, signal.subType);
+  params.set(LOG_TRADE_PARAMS.signalDate, signal.signalDate);
+  params.set(LOG_TRADE_PARAMS.horizon, String(signal.horizon));
+  return `${JOURNAL_PATH}?${params.toString()}`;
+}
+
+/** The paper-trade part of a prefill link, or null when it is not a paper trade or is malformed. */
+export function readPaperTradeInfo(get: (key: string) => string | null): PaperTradeInfo | null {
+  if (get(LOG_TRADE_PARAMS.paper) !== '1') return null;
+  const signalDate = get(LOG_TRADE_PARAMS.signalDate) ?? '';
+  const horizon = Number(get(LOG_TRADE_PARAMS.horizon));
+  const detector = (get(LOG_TRADE_PARAMS.detector) ?? '').trim().slice(0, 80);
+  if (!isIsoDate(signalDate) || !Number.isInteger(horizon) || horizon < 1 || horizon > 500 || !detector) return null;
+  const subType = (get(LOG_TRADE_PARAMS.subType) ?? '').trim().slice(0, 40) || null;
+  return { detector, subType, signalDate, horizon };
+}
+
+/** The thesis a paper trade starts with; the user can edit it. */
+export function paperTradeThesis(info: PaperTradeInfo, formatDay: (iso: string) => string): string {
+  const what = info.subType ? `${info.detector} (${info.subType})` : info.detector;
+  return `Paper trade, no real money. ${what} signal on ${formatDay(info.signalDate)}, +${info.horizon}d horizon, entry at the next open.`;
+}
+
+/**
+ * The next open after the signal bar: the first bar dated after `signalDate`, at its open (the close
+ * when the open is missing, as the live leaderboard does). Null when that bar is not stored yet.
+ */
+export function nextOpenAfter(
+  points: readonly { date: string; open?: number | null; close: number }[],
+  signalDate: string,
+): { date: string; price: number } | null {
+  const next = points.filter((p) => p.date.slice(0, 10) > signalDate).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!next) return null;
+  const price = next.open ?? next.close;
+  return Number.isFinite(price) && price > 0
+    ? { date: next.date.slice(0, 10), price: Math.round(price * 100) / 100 }
+    : null;
+}
+
+/** The shortest chart range that still reaches back to the signal date. */
+export function chartRangeSince(signalDate: string, today: string): '3M' | '1Y' | '5Y' | 'ALL' {
+  const days = daysBetween(signalDate, today);
+  if (days <= 80) return '3M';
+  if (days <= 350) return '1Y';
+  if (days <= 1800) return '5Y';
+  return 'ALL';
+}
+
+/** Unix seconds of a screener row's signal bar as YYYY-MM-DD (UTC, like the stored bar dates). */
+export function isoDateFromUnix(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().slice(0, 10);
 }
 
 // ============ List URL state ============

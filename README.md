@@ -171,8 +171,12 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
   date count, entered at the open of the first bar after they were seen (T+1 open)
 - Per detector: live trades in the rolling window (open ones, and signals that resolved before entry, too), live
   expectancy next to the graded expectancy of the same trades, the lag cost between them, the home index return over
-  the same holding periods and the excess over it, win rate, average lag in bars, and a shadow paper portfolio
+  the same holding periods and the excess over it, win rate, detection lag, and a shadow paper portfolio
   (return, max drawdown, equity sparkline)
+- Detection lag (#304): the share of live signals already resolved before the live entry
+  (`resolved_before_entry / live_signals`) and the average bars from the signal to the entry (`avg_lag_bars`); a
+  detector with at least 10 live signals and half or more gone before entry is flagged "Mostly too late" in its row and
+  in a note above the table
 - Status badges in neutral wording: below zero (live), above zero (live), low sample (under 30 trades by default), no
   live data. They give the sign of the mean, not a significance test: paper, in-sample results and not a validated
   edge; detectors below zero are also listed in a note above the table
@@ -190,7 +194,7 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Manual bookkeeping of trades placed with your broker: StockHub has no broker connection and places no orders
 - Log, close, edit and delete trades; P&L, R multiple and holding days per trade, with the backend's formulas
 - Summary (win rate, average R, average net return, signal agreement) and a breakdown by detector
-- "Log trade" on a pinned signal in a ticker's signal history opens the form prefilled and linked to that signal
+- "Log as paper trade" on a pinned signal in a ticker's signal history, or on an expanded screener row, opens a paper-trade form: symbol, side, invalidation stop, target, linked signal, and a thesis with the detector, signal date and horizon. The entry is the next open after the signal (blank until that bar is stored). Paper only: nothing goes to a broker and no order is placed
 - `NEXT_PUBLIC_JOURNAL_WRITES=disabled` (build time) hides the write actions and keeps the journal read-only
 
 ### Strategy lab (`/lab`)
@@ -199,7 +203,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Universe (JCI by default), dates, horizon, exit (invalidation or horizon), max positions, one per ticker, liquidity tiers and the seed of the same-day tie-break
 - Results: total return next to the index buy and hold over the same dates and the excess over it (labelled "vs long index" when a rule can short), CAGR, realised drawdown (understates intra-trade), realised equity curve with the index line, per-rule stats (including signals skipped for full slots) with each rule's edge status from the signal stats, monthly returns and the latest trades; a note when short losses were capped at the slot
 - Dev/test split toggle (#289): also runs signals up to 2023-12-31 ("dev (in-sample)") and from 2024-01-01 ("test (held out)") as separate portfolios, shown side by side with total return, index buy and hold, excess, win rate and trades; a half the dates leave out says so
-- Every result says "Historical, in-sample, not validated" and that entries are at the signal-day close; rules default to bullish only, and a note appears when over 20% of signals were skipped for full slots
+- Every result says "Historical, in-sample, not validated" and that entries are at the signal-day close; a note appears when over 20% of signals were skipped for full slots
+- Defaults (#303): a fresh Lab is a long-only IDX audit (the first detector with bullish signals, "Bullish only", JCI universe); the note by the Rules heading follows the direction setting ("a signal from any rule is a buy", "... is a short sale", or both), and Lab and Versions statistics share one number format, en (`20,556` / `44.9%`)
 
 ## Technical Indicators
 

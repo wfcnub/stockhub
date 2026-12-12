@@ -23,7 +23,9 @@ import {
   MAX_RULES,
   defaultDraft,
   labErrorMessage,
+  defaultDetector,
   newRule,
+  rulesHeadingNote,
   toLabRequest,
   validateDraft,
   type LabDraft,
@@ -97,14 +99,19 @@ export default function StrategyLabPage() {
             <div className="flex items-center justify-between gap-2">
               <h2 id="lab-rules-title" className="text-base font-semibold">
                 Rules{' '}
-                <span className="text-sm font-normal text-muted-foreground">(a signal from any rule is a buy)</span>
+                <span className="text-sm font-normal text-muted-foreground" data-testid="lab-rules-note">
+                  ({rulesHeadingNote(draft.rules, detectors)})
+                </span>
               </h2>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 disabled={draft.rules.length >= MAX_RULES || detectors.length === 0}
-                onClick={() => update({ rules: [...draft.rules, newRule(detectors[0])] })}
+                onClick={() => {
+                  const detector = defaultDetector(detectors);
+                  if (detector) update({ rules: [...draft.rules, newRule(detector)] });
+                }}
               >
                 <Plus aria-hidden="true" /> Add rule
               </Button>

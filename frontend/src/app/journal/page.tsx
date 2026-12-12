@@ -33,12 +33,16 @@ import {
   JOURNAL_PATH,
   JOURNAL_STATUS_FILTERS,
   buildJournalSearchParams,
+  chartRangeSince,
   emptyJournalForm,
   hasLogTradePrefill,
   journalCloseForm,
   journalFormFromPrefill,
   journalFormFromTrade,
+  nextOpenAfter,
+  paperTradeThesis,
   parseJournalUrlState,
+  readPaperTradeInfo,
   toCreateBody,
   toJournalTradesParams,
   toUpdateBody,
@@ -47,8 +51,9 @@ import {
   type JournalStatusFilter,
   type JournalUrlState,
   type NormalizedJournalTrade,
+  type PaperTradeInfo,
 } from '@/lib/journal';
-import { journalSummaryQuery, journalTradesQuery } from '@/lib/queries';
+import { chartQuery, journalSummaryQuery, journalTradesQuery } from '@/lib/queries';
 import type { JournalTrade } from '@/types';
 
 const TITLE = 'Trade journal';
@@ -60,6 +65,13 @@ interface DialogState {
   mode: JournalDialogMode;
   values: JournalFormValues;
   trade: JournalTrade | null;
+  /** Set for "Log as paper trade" (#305); `entryFound` is false when the next bar is not stored yet. */
+  paper?: { entryFound: boolean };
+}
+
+interface PendingPaperTrade {
+  info: PaperTradeInfo;
+  values: JournalFormValues;
 }
 
 function JournalContent() {
@@ -75,11 +87,51 @@ function JournalContent() {
 
   // "Log trade" on a signal links here with the trade prefilled; the form opens once on arrival.
   const prefill = hasLogTradePrefill((key) => searchParams.get(key));
-  const [dialog, setDialog] = useState<DialogState | null>(() =>
-    prefill && JOURNAL_WRITES_ENABLED
+  // "Log as paper trade" waits for the price history so the entry is the next open after the signal.
+  const [pendingPaper, setPendingPaper] = useState<PendingPaperTrade | null>(() => {
+    if (!prefill || !JOURNAL_WRITES_ENABLED) return null;
+    const get = (key: string) => searchParams.get(key);
+    const info = readPaperTradeInfo(get);
+    if (!info) return null;
+    const values = journalFormFromPrefill(get, todayIso());
+    if (!values.symbol) return null;
+    return { info, values: { ...values, thesis: paperTradeThesis(info, (iso) => formatDate(iso)) } };
+  });
+  const [dialogState, setDialogState] = useState<DialogState | null>(() =>
+    prefill && JOURNAL_WRITES_ENABLED && !pendingPaper
       ? { mode: 'create', values: journalFormFromPrefill((key) => searchParams.get(key), todayIso()), trade: null }
       : null,
   );
+  const paperChart = useQuery({
+    ...chartQuery(pendingPaper?.values.symbol ?? '', {
+      range: chartRangeSince(pendingPaper?.info.signalDate ?? todayIso(), todayIso()),
+    }),
+    enabled: pendingPaper !== null,
+  });
+  // The paper-trade form opens once the price history has loaded (or failed, leaving the entry blank).
+  const paperFill =
+    pendingPaper && paperChart.data
+      ? nextOpenAfter(
+          paperChart.data.data.map((point) => ({ date: point.date, ...point.price })),
+          pendingPaper.info.signalDate,
+        )
+      : null;
+  const paperDialog: DialogState | null =
+    pendingPaper && !paperChart.isPending
+      ? {
+          mode: 'create',
+          values: paperFill
+            ? { ...pendingPaper.values, entryDate: paperFill.date, entryPrice: String(paperFill.price) }
+            : pendingPaper.values,
+          trade: null,
+          paper: { entryFound: paperFill !== null },
+        }
+      : null;
+  const dialog = dialogState ?? paperDialog;
+  const setDialog = (next: DialogState | null) => {
+    setPendingPaper(null);
+    setDialogState(next);
+  };
   const [pendingDelete, setPendingDelete] = useState<JournalTrade | null>(null);
   const [tickerInput, setTickerInput] = useState(state.symbol);
 
@@ -285,6 +337,7 @@ function JournalContent() {
       <JournalTradeDialog
         open={dialog !== null}
         mode={dialog?.mode ?? 'create'}
+        paper={dialog?.paper}
         initialValues={dialog?.values ?? emptyJournalForm(todayIso())}
         onSubmit={save}
         onOpenChange={(open) => {

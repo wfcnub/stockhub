@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { formatDecimal, formatNumber, formatPrice } from '@/lib/format';
 import {
   JOURNAL_TEXT_MAX,
+  PAPER_TRADE_NOTE,
   previewJournalTrade,
   toneOf,
   validateJournalForm,
@@ -51,22 +52,40 @@ export interface JournalTradeDialogProps {
   open: boolean;
   mode: JournalDialogMode;
   initialValues: JournalFormValues;
+  /**
+   * A paper trade from "Log as paper trade" (#305): its own title and a notice that nothing reaches a
+   * broker. `entryFound` is false when the next open after the signal is not stored yet.
+   */
+  paper?: { entryFound: boolean };
   /** Saves the trade; a rejected promise shows its message in the dialog. */
   onSubmit: (trade: NormalizedJournalTrade) => Promise<void>;
   onOpenChange: (open: boolean) => void;
 }
 
-export function JournalTradeDialog({ open, mode, initialValues, onSubmit, onOpenChange }: JournalTradeDialogProps) {
+export function JournalTradeDialog({
+  open,
+  mode,
+  initialValues,
+  paper,
+  onSubmit,
+  onOpenChange,
+}: JournalTradeDialogProps) {
+  const isPaper = mode === 'create' && paper !== undefined;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {TITLES[mode]}
+            {isPaper ? 'Log a paper trade' : TITLES[mode]}
             {mode !== 'create' && initialValues.symbol ? ` · ${initialValues.symbol}` : ''}
           </DialogTitle>
-          <DialogDescription>{DESCRIPTIONS[mode]}</DialogDescription>
+          <DialogDescription>{isPaper ? PAPER_TRADE_NOTE : DESCRIPTIONS[mode]}</DialogDescription>
         </DialogHeader>
+        {isPaper && !paper.entryFound ? (
+          <p className="text-muted-foreground rounded-md border px-3 py-2 text-sm" data-testid="paper-entry-pending">
+            The next open after the signal is not stored yet. Enter it after the next session, or log your own price.
+          </p>
+        ) : null}
         {/* Remounting on open resets the form to the new initial values. */}
         {open ? (
           <JournalTradeForm
@@ -171,7 +190,7 @@ function JournalTradeForm({
         {field('signalEventId', 'Signal event', {
           numeric: true,
           placeholder: 'Optional',
-          hint: 'Filled in by "Log trade" on a signal.',
+          hint: 'Filled in by "Log as paper trade" on a signal.',
         })}
       </Section>
 

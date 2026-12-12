@@ -4,7 +4,7 @@ import { useQueries } from '@tanstack/react-query';
 import { AlertTriangle, Info } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { formatDate, formatInteger } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { signalSummaryQuery } from '@/lib/queries';
 import {
   EDGE_EXPECTANCY_HINT,
@@ -12,6 +12,7 @@ import {
   formatEdgeExpectancy,
   formatRatePct,
   formatSignedPct,
+  formatStatCount,
   toEdgeStatus,
 } from '@/lib/signalAudit';
 import {
@@ -69,7 +70,7 @@ function Metric({ label, value, hint, testId }: { label: string; value: string; 
 function statsCells(stats: LabTradeStats) {
   return (
     <>
-      <TableCell className="text-right tabular-nums">{formatInteger(stats.n)}</TableCell>
+      <TableCell className="text-right tabular-nums">{formatStatCount(stats.n)}</TableCell>
       <TableCell className="text-right tabular-nums">{formatRatePct(stats.win_rate)}</TableCell>
       <TableCell className="text-right tabular-nums">{formatSignedPct(stats.avg_return_pct)}</TableCell>
       <TableCell className="text-right tabular-nums">{formatRatio(stats.profit_factor)}</TableCell>
@@ -106,12 +107,12 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
     <section aria-labelledby="lab-results-title" className="space-y-6" data-testid="lab-results">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="lab-results-title" className="text-base font-semibold">
-          Result: {formatInteger(result.matched)} signals matched, {formatInteger(result.taken.n)} taken
+          Result: {formatStatCount(result.matched)} signals matched, {formatStatCount(result.taken.n)} taken
         </h2>
         <p className="text-xs text-muted-foreground">
           +{result.horizon} days · exit{' '}
           {result.exit === 'invalidation' ? 'at invalidation or the horizon' : 'at the horizon'}
-          {result.pending ? ` · ${formatInteger(result.pending)} still open, left out` : ''} · tie-break seed{' '}
+          {result.pending ? ` · ${formatStatCount(result.pending)} still open, left out` : ''} · tie-break seed{' '}
           {result.seed}
         </p>
       </div>
@@ -158,7 +159,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
         <div role="note" className="flex gap-3 rounded-lg border bg-muted/30 p-3 text-sm" data-testid="lab-capped-note">
           <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <p className="text-muted-foreground">
-            {formatInteger(portfolio.capped_trades)} short {portfolio.capped_trades === 1 ? 'trade' : 'trades'} lost
+            {formatStatCount(portfolio.capped_trades)} short {portfolio.capped_trades === 1 ? 'trade' : 'trades'} lost
             more than the whole slot and {portfolio.capped_trades === 1 ? 'was' : 'were'} counted as a total loss. A
             real short could have lost more.
           </p>
@@ -202,7 +203,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
         <Metric label="Profit factor (taken)" value={formatRatio(result.taken.profit_factor)} />
         <Metric
           label="Skipped"
-          value={`${formatInteger(portfolio.skipped_capacity)} + ${formatInteger(portfolio.skipped_same_ticker)}`}
+          value={`${formatStatCount(portfolio.skipped_capacity)} + ${formatStatCount(portfolio.skipped_same_ticker)}`}
           hint="Slots full + ticker already held."
         />
       </div>
@@ -279,7 +280,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                       <span className="text-xs text-muted-foreground">{pending ? 'Loading…' : 'Not reported'}</span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatInteger(ruleStats.matched)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatStatCount(ruleStats.matched)}</TableCell>
                   <TableCell
                     className={cn(
                       'text-right tabular-nums',
@@ -289,7 +290,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                     )}
                     data-testid="lab-rule-skipped"
                   >
-                    {formatInteger(ruleStats.skipped_capacity)}
+                    {formatStatCount(ruleStats.skipped_capacity)}
                   </TableCell>
                   {statsCells(ruleStats.taken)}
                 </TableRow>
@@ -298,8 +299,8 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
             <TableRow className="font-medium">
               <TableCell>All resolved signals</TableCell>
               <TableCell />
-              <TableCell className="text-right tabular-nums">{formatInteger(result.matched)}</TableCell>
-              <TableCell className="text-right tabular-nums">{formatInteger(portfolio.skipped_capacity)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatStatCount(result.matched)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatStatCount(portfolio.skipped_capacity)}</TableCell>
               {statsCells(result.all_signals)}
             </TableRow>
           </TableBody>
@@ -337,7 +338,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                         m !== null && m.return_pct > 0 && 'text-emerald-700 dark:text-emerald-400',
                         m !== null && m.return_pct < 0 && 'text-red-700 dark:text-red-400',
                       )}
-                      title={m ? `${formatInteger(m.trades)} exits` : undefined}
+                      title={m ? `${formatStatCount(m.trades)} exits` : undefined}
                     >
                       {m === null ? '·' : formatSignedPct(m.return_pct, 1)}
                     </TableCell>
@@ -375,7 +376,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                   </TableCell>
                   <TableCell className="tabular-nums">{formatDate(t.entry_date)}</TableCell>
                   <TableCell className="tabular-nums">{formatDate(t.exit_date)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatInteger(t.exit_bar)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatStatCount(t.exit_bar)}</TableCell>
                   <TableCell
                     className={cn(
                       'text-right tabular-nums',
@@ -390,7 +391,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
             </TableBody>
           </ScrollTable>
           <p className="text-xs text-muted-foreground">
-            Showing the latest {formatInteger(trades.length)} of {formatInteger(result.taken.n)} taken trades
+            Showing the latest {formatStatCount(trades.length)} of {formatStatCount(result.taken.n)} taken trades
             {result.trades_truncated ? ' (the server returns the last 2,000)' : ''}.
           </p>
         </div>

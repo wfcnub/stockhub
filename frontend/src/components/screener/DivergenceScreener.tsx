@@ -26,6 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
 import { Amount } from '@/components/screener/AmountCurrency';
+import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatPrice } from '@/lib/format';
 import { resolveEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
 import {
@@ -266,6 +267,14 @@ export function DivergenceScreener({
             grade,
           }}
           auditHref={`${baseHref}${sep}hist=divergence&horizon=20`}
+          paperTrade={{
+            symbol: item.symbol,
+            detector: 'Divergence',
+            subType: `${strategyLabel}, ${item.type}`,
+            signalDate: isoDateFromUnix(item.signal_timestamp),
+            direction: 'bullish',
+            stopPrice: item.invalidation_level,
+          }}
         />
       );
     },
