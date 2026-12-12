@@ -3,6 +3,9 @@ import type { AuditStats, SignalHistoryEvent } from '@/types';
 import type { DetectorRegistryEntry } from '@/lib/chartPageState';
 import { CHART_DETECTOR_REGISTRY } from '@/lib/chartPageState';
 import {
+  STATS_NUMBER_LOCALE,
+  formatRatePct,
+  formatStatCount,
   applyEdgeGate,
   isEdgeGated,
   resolveEdgeStatus,
@@ -235,5 +238,16 @@ describe('edge gate (#186)', () => {
     const open = applyEdgeGate(rows, true, (row) => row.status);
     expect(open.visible.map((row) => row.id)).toEqual(['a', 'b', 'c', 'd']);
     expect(open.hiddenCount).toBe(0);
+  });
+});
+
+describe('stats number locale (#303)', () => {
+  it('writes counts and percentages in en on the Lab and Versions pages', () => {
+    expect(STATS_NUMBER_LOCALE).toBe('en-US');
+    expect(formatStatCount(20556)).toBe('20,556');
+    expect(formatStatCount(1234567.4)).toBe('1,234,567');
+    expect(formatStatCount(null)).toBe('—');
+    expect(formatRatePct(0.449)).toBe('44.9%');
+    expect(formatSignedPct(12.345)).toBe('+12.35%');
   });
 });

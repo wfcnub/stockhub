@@ -4,12 +4,14 @@ import {
   LAB_DISCLAIMER,
   REALISED_DRAWDOWN_LABEL,
   capacitySkipShare,
+  defaultDetector,
   defaultDraft,
   describeRule,
   edgeStatsParams,
   labErrorMessage,
   monthlyGrid,
   newRule,
+  rulesHeadingNote,
   toLabRequest,
   validateDraft,
 } from './strategyLab';
@@ -160,5 +162,48 @@ describe('labErrorMessage', () => {
     expect(labErrorMessage(new ApiError('Server error (HTTP 500)', 500))).toBe('Server error (HTTP 500)');
     expect(labErrorMessage(new Error('boom'))).toBe('boom');
     expect(labErrorMessage('x')).toBe('The audit failed.');
+  });
+});
+
+describe('long-only defaults and the direction-aware heading (#303)', () => {
+  it('starts on the first detector with bullish signals, long only, on the IDX composite', () => {
+    const draft = defaultDraft([bearOnly, triangle, divergence]);
+    expect(draft.rules).toHaveLength(1);
+    expect(draft.rules[0]).toMatchObject({ detectorId: 'triangle', direction: 'bullish' });
+    expect(draft.index).toBe('JCI');
+    expect(toLabRequest(draft).rules[0].direction).toBe('bullish');
+  });
+
+  it('falls back to the first detector when none has bullish signals', () => {
+    expect(defaultDetector([bearOnly])?.id).toBe('bear');
+    expect(defaultDetector([])).toBeUndefined();
+  });
+
+  it('says a signal is a buy only when every rule is long', () => {
+    const detectors = [divergence, triangle, bearOnly];
+    expect(rulesHeadingNote([{ detectorId: 'triangle', direction: 'bullish' }], detectors)).toBe(
+      'a signal from any rule is a buy',
+    );
+    expect(rulesHeadingNote([{ detectorId: 'divergence', direction: null }], detectors)).toBe(
+      'a signal from any rule is a buy',
+    );
+    expect(rulesHeadingNote([{ detectorId: 'triangle', direction: 'bearish' }], detectors)).toBe(
+      'a signal from any rule is a short sale',
+    );
+    expect(rulesHeadingNote([{ detectorId: 'bear', direction: null }], detectors)).toBe(
+      'a signal from any rule is a short sale',
+    );
+    expect(rulesHeadingNote([{ detectorId: 'triangle', direction: null }], detectors)).toBe(
+      'a bullish signal from any rule is a buy, a bearish one is a short sale',
+    );
+    expect(
+      rulesHeadingNote(
+        [
+          { detectorId: 'divergence', direction: 'bullish' },
+          { detectorId: 'triangle', direction: 'bearish' },
+        ],
+        detectors,
+      ),
+    ).toBe('a bullish signal from any rule is a buy, a bearish one is a short sale');
   });
 });

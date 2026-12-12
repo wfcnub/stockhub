@@ -68,8 +68,42 @@ export function newRule(detector: Pick<DetectorRegistryItem, 'id' | 'directions'
   };
 }
 
+/**
+ * The detector a new rule starts with (#303): the first one that has bullish signals, so a fresh Lab
+ * runs a long-only audit, else the first detector.
+ */
+export function defaultDetector<T extends Pick<DetectorRegistryItem, 'directions'>>(
+  detectors: readonly T[],
+): T | undefined {
+  return detectors.find((d) => d.directions.includes('bullish')) ?? detectors[0];
+}
+
+/**
+ * The note next to the Rules heading (#303): what a signal does follows the direction setting. A rule
+ * on "both directions" counts as bearish when its detector has bearish signals.
+ */
+export function rulesHeadingNote(
+  rules: readonly Pick<LabRuleDraft, 'detectorId' | 'direction'>[],
+  detectors: readonly Pick<DetectorRegistryItem, 'id' | 'directions'>[],
+): string {
+  let long = false;
+  let short = false;
+  for (const rule of rules) {
+    const directions = detectors.find((d) => d.id === rule.detectorId)?.directions ?? [];
+    if (rule.direction === 'bullish') long = true;
+    else if (rule.direction === 'bearish') short = true;
+    else {
+      if (directions.includes('bullish') || directions.length === 0) long = true;
+      if (directions.includes('bearish')) short = true;
+    }
+  }
+  if (short && long) return 'a bullish signal from any rule is a buy, a bearish one is a short sale';
+  if (short) return 'a signal from any rule is a short sale';
+  return 'a signal from any rule is a buy';
+}
+
 export function defaultDraft(detectors: readonly Pick<DetectorRegistryItem, 'id' | 'directions'>[]): LabDraft {
-  const first = detectors[0];
+  const first = defaultDetector(detectors);
   return {
     rules: first ? [newRule(first)] : [],
     index: DEFAULT_INDEX,

@@ -7,6 +7,8 @@
  * decimals when whole, other currencies keep two, and FX and crypto keep four. Dates stay in English
  * (en-GB) so month names match the rest of the UI (02 Mar 2026). Use these helpers in tables, metrics,
  * tooltips and charts instead of calling toLocaleString, toLocaleDateString or toFixed directly.
+ * Exception (#303): the Lab and detector Versions pages write statistics in en (20,556 / 44.9%) with
+ * the helpers in signalAudit.ts.
  */
 
 export const NUMBER_LOCALE = 'id-ID';

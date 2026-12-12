@@ -135,6 +135,19 @@ describe('DetectorVersionComparePage', () => {
     expect(screen.getByText(/stats from 09 Dec 2026/)).toBeInTheDocument();
   });
 
+  it('writes counts in en, the same as the Lab (#303)', async () => {
+    api.getVersionCompare.mockResolvedValue({
+      ...COMPARE,
+      horizons: [{ ...COMPARE.horizons[0], a: stats(20, { n: 20556 }), b: stats(20, { n: 21790 }) }],
+    });
+    renderPage();
+    const h20 = await screen.findByRole('region', { name: '+20 trading days' });
+    const nRow = within(h20).getByRole('row', { name: /20,556/ });
+    expect(nRow).toHaveTextContent('21,790');
+    expect(nRow).toHaveTextContent('+1,234');
+    expect(h20).not.toHaveTextContent('20.556');
+  });
+
   it('keeps detector, versions and scope in the URL', async () => {
     const user = userEvent.setup();
     nav.search = 'detector=divergence&a=1.0.0&b=1.1.0';
