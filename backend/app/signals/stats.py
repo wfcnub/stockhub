@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from array import array
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 import numpy as np
+import pandas as pd
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -69,43 +71,111 @@ class _OutcomeRow:
     mae_pct: float | None
 
 
-def _compute_ticker_baseline_means(
+# Past-only random-entry baseline (#302). For a signal on day D the baseline is the median of
+# the ticker's H-bar close-to-close returns whose *end* bar is dated before D, over the last
+# BASELINE_WINDOW_BARS such returns. The median is invariant to the log transform, so the median
+# log return and the median simple return give the same baseline.
+BASELINE_WINDOW_BARS: int = 504  # about two trading years
+BASELINE_MIN_RETURNS: int = 60  # fewer past returns -> no baseline for that signal
+
+
+class PastBaseline:
+    """Per-(ticker, horizon) rolling medians of past H-bar returns, looked up by signal date.
+
+    Holds one int32 date array per ticker and one float32 median array per (ticker, horizon),
+    so a full IDX universe is a few tens of MB. ``get`` uses no bar dated on or after the
+    signal date.
+    """
+
+    __slots__ = ("_dates", "_medians")
+
+    def __init__(self) -> None:
+        self._dates: dict[int, np.ndarray] = {}
+        self._medians: dict[tuple[int, int], np.ndarray] = {}
+
+    def add_ticker(
+        self,
+        ticker_id: int,
+        dates: Sequence[date],
+        closes: Sequence[float],
+        horizons: Sequence[int],
+    ) -> None:
+        """Index one ticker's ascending ``dates`` / positive ``closes`` for ``horizons``."""
+        n = len(closes)
+        if n < 2:
+            return
+        self._dates[ticker_id] = np.fromiter((d.toordinal() for d in dates), np.int32, n)
+        arr = np.asarray(closes, dtype=np.float64)
+        for h in sorted(set(horizons)):
+            if n <= h:
+                continue
+            med = np.full(n, np.nan, dtype=np.float32)
+            rets = pd.Series(((arr[h:] - arr[:-h]) / arr[:-h]) * 100.0)
+            # med[j] = median of the returns ending at bars j-W+1..j (return ending at j uses
+            # closes j-h..j).
+            med[h:] = (
+                rets.rolling(BASELINE_WINDOW_BARS, min_periods=BASELINE_MIN_RETURNS)
+                .median()
+                .to_numpy(dtype=np.float32)
+            )
+            self._medians[(ticker_id, h)] = med
+
+    def get(self, ticker_id: int, horizon: int, signal_date: date) -> float | None:
+        """Raw bullish baseline in percent for a signal on ``signal_date``, or None."""
+        med = self._medians.get((ticker_id, horizon))
+        if med is None:
+            return None
+        dates = self._dates[ticker_id]
+        # Index of the last bar strictly before the signal date.
+        last = int(np.searchsorted(dates, signal_date.toordinal(), side="left")) - 1
+        if last < 0:
+            return None
+        value = med[last]
+        return None if np.isnan(value) else float(value)
+
+    def __len__(self) -> int:
+        return len(self._medians)
+
+
+def compute_past_baselines(
     db: Session,
     ticker_ids: Sequence[int],
     horizons: Sequence[int],
-) -> dict[tuple[int, int], float]:
-    """Compute per-(ticker_id, horizon) mean raw bullish H-bar return in percent.
+) -> PastBaseline:
+    """Build the past-only baseline (#302) for ``ticker_ids`` x ``horizons``.
 
-    Streams one ticker's close series at a time so memory stays O(max_bars_per_ticker).
-    Bearish signals negate the bullish mean return before subtracting fee_pct.
+    Streams one ticker's close series at a time; only the compact arrays are kept.
     """
+    out = PastBaseline()
     if not ticker_ids or not horizons:
-        return {}
-
+        return out
     unique_horizons = sorted(set(horizons))
-    means: dict[tuple[int, int], float] = {}
-
     for tid in sorted(set(ticker_ids)):
-        closes = [
-            float(c)
-            for (c,) in db.execute(
-                select(DailyPrice.close)
-                .where(DailyPrice.ticker_id == tid, DailyPrice.close.is_not(None))
-                .order_by(DailyPrice.date.asc())
-            ).all()
-            if c is not None and float(c) > 0.0
-        ]
-        n_bars = len(closes)
-        if n_bars < 2:
+        rows = db.execute(
+            select(DailyPrice.date, DailyPrice.close)
+            .where(DailyPrice.ticker_id == tid, DailyPrice.close.is_not(None))
+            .order_by(DailyPrice.date.asc())
+        ).all()
+        kept = [(d, float(c)) for d, c in rows if c is not None and float(c) > 0.0]
+        if len(kept) < 2:
             continue
-        arr = np.asarray(closes, dtype=np.float64)
-        for h in unique_horizons:
-            if n_bars <= h:
-                continue
-            rets = ((arr[h:] - arr[:-h]) / arr[:-h]) * 100.0
-            means[(tid, h)] = float(np.mean(rets))
+        out.add_ticker(tid, [d for d, _ in kept], [c for _, c in kept], unique_horizons)
+    return out
 
-    return means
+
+def signed_baseline(
+    baseline: PastBaseline,
+    ticker_id: int,
+    horizon: int,
+    signal_date: date,
+    direction: str,
+    fee_bps: float,
+) -> float | None:
+    """Fee-adjusted baseline in the signal's direction (bearish negates), or None."""
+    raw = baseline.get(ticker_id, horizon, signal_date)
+    if raw is None:
+        return None
+    return (raw if direction == "bullish" else -raw) - fee_bps / 100.0
 
 
 class _GroupAcc:
@@ -161,17 +231,13 @@ class _GroupAcc:
             self.mae_sum += float(mae_pct)
             self.mae_n += 1
         self.clusters.append(cluster)
-        if base_ret is not None:
-            self.base_rets.append(base_ret)
+        self.base_rets.append(base_ret if base_ret is not None else math.nan)
 
-    def add_row(self, row: _OutcomeRow, baseline_means: Mapping[tuple[int, int], float]) -> None:
+    def add_row(self, row: _OutcomeRow, baseline: PastBaseline) -> None:
         iso_year, iso_week, _ = row.signal_date.isocalendar()
-        base_raw = baseline_means.get((row.ticker_id, row.horizon_bars))
-        base_ret: float | None = None
-        if base_raw is not None:
-            base_ret = (base_raw if row.direction == "bullish" else -base_raw) - (
-                row.fee_bps / 100.0
-            )
+        base_ret = signed_baseline(
+            baseline, row.ticker_id, row.horizon_bars, row.signal_date, row.direction, row.fee_bps
+        )
         self.add(
             row.status,
             row.exit_return_pct,
@@ -184,7 +250,7 @@ class _GroupAcc:
 
 def _aggregate_group(
     rows: Sequence[_OutcomeRow],
-    baseline_means: Mapping[tuple[int, int], float],
+    baseline: PastBaseline,
     *,
     n_bootstrap: int,
     rng: np.random.Generator,
@@ -192,7 +258,7 @@ def _aggregate_group(
     """Compute AuditStats fields for one (detector, version, bucket, horizon, scope) group."""
     acc = _GroupAcc()
     for row in rows:
-        acc.add_row(row, baseline_means)
+        acc.add_row(row, baseline)
     return _finalize_group(acc, n_bootstrap=n_bootstrap, rng=rng)
 
 
@@ -231,24 +297,25 @@ def _finalize_group(
     avg_mfe_pct = acc.mfe_sum / acc.mfe_n if acc.mfe_n else None
     avg_mae_pct = acc.mae_sum / acc.mae_n if acc.mae_n else None
 
-    # The baseline is per-(ticker, horizon), so it is paired row by row with each
-    # signal. The excess CI resamples (signal - baseline) over the same
-    # (symbol, ISO week) clusters as the expectancy CI (#186 edge gate).
-    baseline_excess_pct: float | None = None
-    base_arr: np.ndarray | None = None
-    if len(acc.base_rets) == n:
-        base_arr = np.frombuffer(acc.base_rets, dtype=np.float64)
-        baseline_excess_pct = expectancy_pct - float(np.mean(base_arr))
-
+    # The baseline is per signal (past-only, #302), so it is paired row by row with each
+    # signal. The excess CI resamples (signal - baseline) over the same (symbol, ISO week)
+    # clusters as the expectancy CI (#186 edge gate). Signals without enough past bars for a
+    # baseline are left out of the excess only.
+    base_all = np.frombuffer(acc.base_rets, dtype=np.float64)
+    paired = ~np.isnan(base_all)
+    has_base = bool(paired.any())
     _, ret_ci, hit_ci, exc_ci, _ = _cluster_bootstrap(
         cluster_keys=acc.clusters,
         sig_rets=ret_arr,
         sig_hits=hit_arr,
-        base_rets=base_arr,
-        base_hits=np.zeros_like(hit_arr) if base_arr is not None else None,
+        base_rets=base_all if has_base else None,
+        base_hits=np.zeros_like(hit_arr) if has_base else None,
         n_bootstrap=n_bootstrap,
         rng=rng,
     )
+    baseline_excess_pct: float | None = None
+    if has_base:
+        baseline_excess_pct = float(np.mean(ret_arr[paired] - base_all[paired]))
 
     return {
         "n": n,
@@ -330,20 +397,22 @@ def rebuild_bucket_stats(
         det_stmt = det_stmt.where(SignalEvent.detector_id.in_(list(detector_ids)))
     detectors = sorted({str(d) for (d,) in db.execute(det_stmt.distinct()).all()})
 
+    # One past-only baseline for the whole rebuild (#302): every ticker and horizon any rebuilt
+    # detector graded. Compact arrays, about 20 MB for ~900 tickers x 1,500 bars x 4 horizons.
+    pair_stmt = select(SignalEvent.ticker_id, SignalOutcome.horizon_bars).join(
+        SignalOutcome, SignalOutcome.event_id == SignalEvent.id
+    )
+    if detector_ids:
+        pair_stmt = pair_stmt.where(SignalEvent.detector_id.in_(list(detector_ids)))
+    pairs = db.execute(pair_stmt.distinct()).all()
+    baseline = compute_past_baselines(
+        db, sorted({int(t) for t, _ in pairs}), sorted({int(h) for _, h in pairs})
+    )
+
     rng = np.random.default_rng(seed)
     now = datetime.now(timezone.utc)
     inserted = 0
     for det in detectors:
-        pairs = db.execute(
-            select(SignalEvent.ticker_id, SignalOutcome.horizon_bars)
-            .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
-            .where(SignalEvent.detector_id == det)
-            .distinct()
-        ).all()
-        baseline_means = _compute_ticker_baseline_means(
-            db, sorted({int(t) for t, _ in pairs}), sorted({int(h) for _, h in pairs})
-        )
-
         groups: dict[tuple[str, str, str, int, str], _GroupAcc] = {}
         bucket_payloads: dict[tuple[str, str, str], dict[str, Any]] = {}
         cluster_ids: dict[tuple[str, int, int], int] = {}
@@ -377,12 +446,9 @@ def rebuild_bucket_stats(
             s_hash = compute_strategy_bucket_hash(strategy_id)
             iso_year, iso_week, _ = r.signal_date.isocalendar()
             cluster = cluster_ids.setdefault((str(r.symbol), iso_year, iso_week), len(cluster_ids))
-            base_raw = baseline_means.get((int(r.ticker_id), horizon))
-            base_ret: float | None = None
-            if base_raw is not None:
-                base_ret = (base_raw if direction == "bullish" else -base_raw) - (
-                    float(r.fee_bps) / 100.0
-                )
+            base_ret = signed_baseline(
+                baseline, int(r.ticker_id), horizon, r.signal_date, direction, float(r.fee_bps)
+            )
             scopes = [SCOPE_ALL]
             if r.index_code:
                 scopes.append(str(r.index_code).upper())

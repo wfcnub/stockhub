@@ -319,6 +319,7 @@ def test_confluence_ranks_live_signals(client: TestClient, market) -> None:
     assert a["components"]["freshness"] == pytest.approx(1 - 2 / 20)
     assert [s["age_bars"] for s in b["signals"]] == [4]
     assert b["signals"][0]["edge_window_bars"] == 20
+    assert b["signals"][0]["expectancy_pct"] == pytest.approx(0.1)  # #302: absolute expectancy
     assert b["signals"][0]["half_edge_bars"] == pytest.approx(7.5)
     # unproven bucket: edge 0, no decay window (only a 20-bar row), still listed
     assert c["components"]["edge"] == 0.0

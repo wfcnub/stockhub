@@ -186,12 +186,12 @@ def tier_breakdown(
 ) -> str:
     """Markdown breakdown of resolved outcomes by liquidity and market-cap tier."""
     from app.detectors import get_detector
-    from app.signals.stats import _aggregate_group, _compute_ticker_baseline_means, _OutcomeRow
+    from app.signals.stats import _aggregate_group, _OutcomeRow, compute_past_baselines
 
     lines: list[str] = [
         f"Horizon {horizon} bars, net of fees, scope {index_code.upper() if index_code else 'ALL'}."
         f" Groups with n < {MIN_REPORT_N} are suppressed. Excess = signal minus the same"
-        " ticker's unconditional return, 95% cluster-bootstrap CI.",
+        " ticker's past-only median H-bar return (#302), 95% cluster-bootstrap CI.",
         "",
     ]
     for det_id in detector_ids:
@@ -223,9 +223,7 @@ def tier_breakdown(
         if index_code:
             stmt = stmt.where(Index.code == index_code.upper())
         raw = db.execute(stmt).all()
-        baseline = _compute_ticker_baseline_means(
-            db, sorted({int(r.ticker_id) for r in raw}), [horizon]
-        )
+        baseline = compute_past_baselines(db, sorted({int(r.ticker_id) for r in raw}), [horizon])
 
         groups: dict[tuple[str, str], list[_OutcomeRow]] = defaultdict(list)
         for r in raw:

@@ -25,6 +25,7 @@ from app.signals.edge import (
 from app.signals.grader import ALL_BUCKET_HASH
 from app.signals.stats import (
     SCOPE_ALL,
+    PastBaseline,
     _aggregate_group,
     _OutcomeRow,
     compute_strategy_bucket_hash,
@@ -78,8 +79,14 @@ def _rows(excess: list[float], *, base: float = 1.0, h: int = 20) -> list[_Outco
     return out
 
 
-def _baseline(base: float = 1.0, h: int = 20) -> dict[tuple[int, int], float]:
-    return {(tid, h): base for tid in range(1, 6)}
+def _baseline(base: float = 1.0, h: int = 20) -> PastBaseline:
+    """Every past h-bar return of tickers 1-5 is exactly ``base`` % (geometric closes)."""
+    out = PastBaseline()
+    days = [date(2022, 1, 3) + timedelta(days=i) for i in range(1500)]
+    closes = [100.0 * (1 + base / 100.0) ** (i / h) for i in range(1500)]
+    for tid in range(1, 6):
+        out.add_ticker(tid, days, closes, [h])
+    return out
 
 
 def test_aggregate_group_excess_ci_classifies_three_states():
@@ -108,7 +115,7 @@ def test_aggregate_group_low_sample_and_missing_baseline():
     small = _aggregate_group(_rows([5.0] * 10), _baseline(), n_bootstrap=200, rng=rng)
     assert small["low_sample"] is True
 
-    no_base = _aggregate_group(_rows([5.0] * 40), {}, n_bootstrap=200, rng=rng)
+    no_base = _aggregate_group(_rows([5.0] * 40), PastBaseline(), n_bootstrap=200, rng=rng)
     assert no_base["baseline_excess_pct"] is None
     assert no_base["baseline_excess_ci_low"] is None
     assert no_base["baseline_excess_ci_high"] is None

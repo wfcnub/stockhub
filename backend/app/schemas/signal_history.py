@@ -218,6 +218,13 @@ class ConfluenceSignalResponse(BaseModel):
     signal_date: str
     age_bars: int
     edge_status: EdgeStatusLiteral
+    expectancy_pct: float | None = Field(
+        default=None,
+        description=(
+            "Absolute net expectancy (%) of the strategy bucket at the default horizon, "
+            "market-wide; shown next to edge_status (#302)."
+        ),
+    )
     edge_window_bars: int | None
     half_edge_bars: float | None
 
