@@ -6,7 +6,14 @@ import { Badge } from '@/components/ui/badge';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatDate, formatInteger } from '@/lib/format';
 import { signalSummaryQuery } from '@/lib/queries';
-import { EDGE_STATUS_COPY, formatRatePct, formatSignedPct, toEdgeStatus } from '@/lib/signalAudit';
+import {
+  EDGE_EXPECTANCY_HINT,
+  EDGE_STATUS_COPY,
+  formatEdgeExpectancy,
+  formatRatePct,
+  formatSignedPct,
+  toEdgeStatus,
+} from '@/lib/signalAudit';
 import {
   CAPACITY_WARNING_SHARE,
   LAB_DISCLAIMER,
@@ -258,7 +265,17 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                       >
                         {EDGE_STATUS_COPY[edge].label}
                       </Badge>
-                    ) : (
+                    ) : null}
+                    {edge && formatEdgeExpectancy(edgeQueries[ruleStats.rule_index]?.data?.stats.expectancy_pct) ? (
+                      <div
+                        className="mt-0.5 text-[11px] tabular-nums text-muted-foreground"
+                        title={EDGE_EXPECTANCY_HINT}
+                        data-testid="edge-expectancy"
+                      >
+                        {formatEdgeExpectancy(edgeQueries[ruleStats.rule_index]?.data?.stats.expectancy_pct)}
+                      </div>
+                    ) : null}
+                    {edge ? null : (
                       <span className="text-xs text-muted-foreground">{pending ? 'Loading…' : 'Not reported'}</span>
                     )}
                   </TableCell>

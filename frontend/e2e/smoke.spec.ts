@@ -142,6 +142,7 @@ test.describe('confluence (#220)', () => {
     await expect(page).toHaveURL(/direction=bearish/);
     await expect(rows).toHaveCount(1);
     await expect(rows.first().locator('[data-edge-status="edge"]')).toBeVisible();
+    await expect(rows.first().locator('[data-edge-status="edge"]')).toContainText('Beats random entry');
     await expect(page.getByText(/every edge score is 0/)).toHaveCount(0);
 
     await page.goto('/confluence?min_traded_value=1000000000000');

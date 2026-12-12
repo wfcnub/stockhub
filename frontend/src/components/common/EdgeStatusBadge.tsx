@@ -1,8 +1,9 @@
 'use client';
 
 import { CircleHelp, FlaskConical, TrendingUp } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { EdgeStatus } from '@/types';
-import { EDGE_STATUS_COPY } from '@/lib/signalAudit';
+import { EDGE_EXPECTANCY_HINT, EDGE_STATUS_COPY, formatEdgeExpectancy } from '@/lib/signalAudit';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -25,16 +26,34 @@ export interface EdgeStatusBadgeProps {
   /** Set to false inside another interactive element (a button or tab) to avoid nested-interactive a11y errors. */
   interactive?: boolean;
   className?: string;
+  /** Absolute expectancy (average net return per signal, %) shown next to the label (#302). */
+  expectancyPct?: number | null;
 }
 
 /**
  * Edge-gate verdict badge (#186) for the screener edge column and chart signal layers.
  * Renders nothing when the backend has not reported a status.
  */
-export function EdgeStatusBadge({ status, interactive = true, className }: EdgeStatusBadgeProps) {
+export function EdgeStatusBadge({ status, interactive = true, className, expectancyPct }: EdgeStatusBadgeProps) {
   if (!status) {
     return null;
   }
+  const expectancy = formatEdgeExpectancy(expectancyPct);
+  const withExpectancy = (node: ReactNode) =>
+    expectancy ? (
+      <span className="inline-flex items-center gap-1.5">
+        {node}
+        <span
+          className="text-[10px] tabular-nums text-muted-foreground"
+          title={EDGE_EXPECTANCY_HINT}
+          data-testid="edge-expectancy"
+        >
+          {expectancy}
+        </span>
+      </span>
+    ) : (
+      node
+    );
 
   const copy = EDGE_STATUS_COPY[status];
   const Icon = STATUS_ICONS[status];
@@ -47,14 +66,14 @@ export function EdgeStatusBadge({ status, interactive = true, className }: EdgeS
   );
 
   if (!interactive) {
-    return (
+    return withExpectancy(
       <span title={copy.description} className="inline-flex">
         {badge}
-      </span>
+      </span>,
     );
   }
 
-  return (
+  return withExpectancy(
     <TooltipProvider delayDuration={200}>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -70,6 +89,6 @@ export function EdgeStatusBadge({ status, interactive = true, className }: EdgeS
           {copy.description}
         </TooltipContent>
       </Tooltip>
-    </TooltipProvider>
+    </TooltipProvider>,
   );
 }

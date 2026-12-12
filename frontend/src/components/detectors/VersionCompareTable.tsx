@@ -2,7 +2,15 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatInteger } from '@/lib/format';
-import { EDGE_STATUS_COPY, formatRatePct, formatSignedPct, isLowSample, toEdgeStatus } from '@/lib/signalAudit';
+import {
+  EDGE_EXPECTANCY_HINT,
+  EDGE_STATUS_COPY,
+  formatEdgeExpectancy,
+  formatRatePct,
+  formatSignedPct,
+  isLowSample,
+  toEdgeStatus,
+} from '@/lib/signalAudit';
 import { compareVerdict, formatCiRange, formatPctDiff, formatPpDiff, type CompareVerdict } from '@/lib/versionCompare';
 import { cn } from '@/lib/utils';
 import type { AuditStats, VersionCompareHorizon } from '@/types';
@@ -104,6 +112,11 @@ function EdgeCell({ stats }: { stats: AuditStats }) {
   return (
     <div className="text-right">
       {status ? <span title={EDGE_STATUS_COPY[status].description}>{EDGE_STATUS_COPY[status].label}</span> : '—'}
+      {status && formatEdgeExpectancy(stats.expectancy_pct) ? (
+        <div className="text-[11px] tabular-nums text-muted-foreground" title={EDGE_EXPECTANCY_HINT}>
+          {formatEdgeExpectancy(stats.expectancy_pct)}
+        </div>
+      ) : null}
     </div>
   );
 }

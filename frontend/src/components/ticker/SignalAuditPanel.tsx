@@ -416,7 +416,7 @@ export function SignalAuditPanel({
                       {detector.label}
                     </Label>
                     <MaturityBadge maturity={detector.maturity} />
-                    <EdgeStatusBadge status={detector.edgeStatus} />
+                    <EdgeStatusBadge status={detector.edgeStatus} expectancyPct={trackHorizonStats?.expectancy_pct} />
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-snug">{detector.description}</p>
                 </div>
