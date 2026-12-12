@@ -21,9 +21,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.detectors import get_detector
-from app.models import DailyPrice, Index, SignalBucketStats, SignalEvent, Ticker
-from app.signals.edge import edge_status_of_row
-from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash, extract_strategy_id
+from app.models import DailyPrice, Index, SignalEvent, Ticker
+from app.signals.edge import edge_status_of_row, home_or_all, load_scoped_stats
+from app.signals.stats import compute_strategy_bucket_hash, extract_strategy_id
 
 EdgeStatus = Literal["edge", "no_edge", "unproven"]
 EDGE_STATUSES: tuple[str, ...] = ("edge", "no_edge", "unproven")
@@ -107,28 +107,26 @@ def _audit_by_event(
         wanted[group].add(strategy)
         event_key[event.id] = (group, strategy)
 
-    stats: dict[tuple[tuple[str, str, int], str], SignalBucketStats] = {}
-    for (detector_id, version, horizon), strategies in wanted.items():
-        hashes = {compute_strategy_bucket_hash(s): s for s in strategies}
-        found = (
-            db.execute(
-                select(SignalBucketStats).where(
-                    SignalBucketStats.detector_id == detector_id,
-                    SignalBucketStats.detector_version == version,
-                    SignalBucketStats.horizon_bars == horizon,
-                    SignalBucketStats.scope == SCOPE_ALL,
-                    SignalBucketStats.bucket_hash.in_(list(hashes)),
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for found_row in found:
-            stats[((detector_id, version, horizon), hashes[found_row.bucket_hash])] = found_row
+    # Home index scope first, the combined ALL scope only as a fallback (#318).
+    home_of = {event.id: str(index.code).upper() for event, _ticker, index in rows if index}
+    stats = load_scoped_stats(
+        db,
+        detector_ids={g[0] for g in wanted},
+        bucket_hashes={compute_strategy_bucket_hash(s) for v in wanted.values() for s in v},
+        horizons={g[2] for g in wanted},
+        home_scopes=home_of.values(),
+    )
 
     result: dict[int, dict[str, Any]] = {}
     for event_id, (group, strategy) in event_key.items():
-        row = stats.get((group, strategy))
+        row = home_or_all(
+            stats,
+            group[0],
+            group[1],
+            compute_strategy_bucket_hash(strategy),
+            group[2],
+            home_of.get(event_id),
+        )
         horizon = group[2]
         if row is None:
             result[event_id] = {

@@ -10,6 +10,11 @@ return over the same horizon, both net of fee) lies entirely above zero.
   (n < 30), or no stats exist yet.
 
 The default horizon is the detector's ``default_horizon`` (20 bars).
+
+Scope (#318): a ticker's label comes from the stats of its own home index (``scope`` = the
+index code its events are counted under), and from the combined ``ALL`` scope only when the
+home scope has no row. ``ALL`` mixes markets (IDX and US ETF outcomes since the #142 pilot),
+so it must not decide an IDX ticker's label while a JCI row exists.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.detectors import SignalDetector, get_detector
-from app.models import SignalBucketStats
+from app.models import Index, SignalBucketStats, Ticker
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash
 
 EdgeStatus = Literal["edge", "no_edge", "unproven"]
@@ -64,6 +69,76 @@ def edge_status_of_row(row: SignalBucketStats | None) -> EdgeStatus:
         ci_low=row.baseline_excess_ci_low,
         ci_high=row.baseline_excess_ci_high,
     )
+
+
+StatsKey = tuple[str, str, str, int, str]  # detector, version, bucket hash, horizon, scope
+
+
+def load_scoped_stats(
+    db: Session,
+    *,
+    detector_ids: Iterable[str],
+    bucket_hashes: Iterable[str],
+    horizons: Iterable[int],
+    home_scopes: Iterable[str | None],
+) -> dict[StatsKey, SignalBucketStats]:
+    """Stats rows for the given home scopes plus ``ALL``, keyed by their primary key."""
+    scopes = {SCOPE_ALL} | {str(c).upper() for c in home_scopes if c}
+    dets, hashes, hs = set(detector_ids), set(bucket_hashes), {int(h) for h in horizons}
+    if not dets or not hashes or not hs:
+        return {}
+    rows = (
+        db.execute(
+            select(SignalBucketStats).where(
+                SignalBucketStats.detector_id.in_(dets),
+                SignalBucketStats.bucket_hash.in_(hashes),
+                SignalBucketStats.horizon_bars.in_(hs),
+                SignalBucketStats.scope.in_(scopes),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {
+        (r.detector_id, r.detector_version, r.bucket_hash, int(r.horizon_bars), r.scope): r
+        for r in rows
+    }
+
+
+def home_or_all(
+    stats: Mapping[StatsKey, SignalBucketStats],
+    detector_id: str,
+    version: str,
+    bucket_hash: str,
+    horizon: int,
+    home_scope: str | None,
+) -> SignalBucketStats | None:
+    """The home-scope row, else the ``ALL`` row (#318); ``None`` when neither exists."""
+    if home_scope:
+        row = stats.get((detector_id, version, bucket_hash, horizon, home_scope.upper()))
+        if row is not None:
+            return row
+    return stats.get((detector_id, version, bucket_hash, horizon, SCOPE_ALL))
+
+
+def home_scope_by_listing(
+    db: Session, listings: Iterable[tuple[str | None, str]]
+) -> dict[tuple[str, str], str]:
+    """Home index code per ``(exchange, symbol)``; listings without an index are left out."""
+    wanted = {((ex or "").upper(), sym.upper()) for ex, sym in listings if sym}
+    if not wanted:
+        return {}
+    rows = db.execute(
+        select(Ticker.exchange, Ticker.symbol, Index.code)
+        .join(Index, Index.id == Ticker.index_id)
+        .where(Ticker.symbol.in_({sym for _, sym in wanted}))
+    ).all()
+    out: dict[tuple[str, str], str] = {}
+    for ex, sym, code in rows:
+        key = (str(ex).upper(), str(sym).upper())
+        if key in wanted:
+            out[key] = str(code).upper()
+    return out
 
 
 def load_strategy_edge_statuses(
@@ -123,8 +198,28 @@ def annotate_screener_rows(
             row["edge_status"] = UNPROVEN
         return rows
     strategies = {s for s in (strategy_of(r) for r in rows) if s}
-    statuses = load_strategy_edge_statuses(db, detector, strategies)
+    h = detector.grading_config.default_horizon
+    hash_of = {sid: compute_strategy_bucket_hash(sid) for sid in strategies}
+
+    def listing(row: dict[str, Any]) -> tuple[str, str]:
+        return (str(row.get("exchange") or "IDX").upper(), str(row.get("symbol") or "").upper())
+
+    homes = home_scope_by_listing(db, {listing(r) for r in rows})
+    stats = load_scoped_stats(
+        db,
+        detector_ids=[detector.id],
+        bucket_hashes=hash_of.values(),
+        horizons=[h],
+        home_scopes=homes.values(),
+    )
     for row in rows:
         sid = strategy_of(row)
-        row["edge_status"] = statuses.get(sid, UNPROVEN) if sid else UNPROVEN
+        found = (
+            home_or_all(
+                stats, detector.id, detector.version, hash_of[sid], h, homes.get(listing(row))
+            )
+            if sid
+            else None
+        )
+        row["edge_status"] = edge_status_of_row(found) if sid else UNPROVEN
     return rows

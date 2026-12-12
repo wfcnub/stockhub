@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.16.1)
+# StockHub Database Design (v1.16.2)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -293,7 +293,7 @@ Forward outcome grades per `(event_id, horizon_bars)` over trading-bar horizons 
 Index: `ix_signal_outcomes_status_horizon (status, horizon_bars)`.
 
 ### 10. signal_bucket_stats
-Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_version, bucket_hash, horizon_bars, scope)`, rebuilt after each grading run.
+Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_version, bucket_hash, horizon_bars, scope)`, rebuilt after each grading run. Readers take a ticker's label from its home index scope and fall back to `ALL` only when that scope has no row (#318).
 
 | Column | Type | Constraints |
 |--------|------|-------------|
@@ -976,6 +976,7 @@ CREATE INDEX ix_calendar_events_ticker_id_event_date ON calendar_events (ticker_
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.16.2 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats` bootstrap CIs use one generator per row, seeded from the rebuild seed plus `(detector_id, detector_version, bucket_hash, horizon_bars)` (#319), instead of one generator shared by all rows in key order. Identical events now give identical CIs in every scope and run. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.16.1 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_*` use a past-only rolling **mean** baseline instead of the v1.16.0 median (#302 reopen): the arithmetic mean of the ticker's H-bar simple returns ending before the signal date, last 504, at least 60. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.16.0 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_pct` / `_ci_low` / `_ci_high` are now computed against a past-only baseline (#302): the median of the ticker's H-bar returns ending before each signal date, over the last 504 returns, with at least 60 required. Before, it was the full-history arithmetic mean, which used look-ahead. The median of log returns equals the log of the median simple return, so the two choices agree. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.15.0 | 2026-12-11 | Revision `0014` (calendar events, #282), expand-only: new `calendar_events` table (earnings and central-bank meeting dates, append-only with `superseded_at`). Chained onto `0013`. |

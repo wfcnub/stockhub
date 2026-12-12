@@ -55,7 +55,14 @@ from app.models import (
     Ticker,
 )
 from app.services.liquidity import fetch_ticker_median_traded_values
-from app.signals.edge import EDGE, NO_EDGE, UNPROVEN, EdgeStatus, edge_status_of_row
+from app.signals.edge import (
+    EDGE,
+    NO_EDGE,
+    UNPROVEN,
+    EdgeStatus,
+    edge_status_of_row,
+    load_scoped_stats,
+)
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash, extract_strategy_id
 
 COMPONENTS: tuple[str, ...] = ("edge", "agreement", "freshness", "liquidity", "fundamentals")
@@ -366,31 +373,37 @@ def drop_stale_and_duplicates(
 
 
 def _attach_stats(db: Session, signals: Sequence[PendingSignal]) -> None:
-    """Edge status, CI low and decay clock per signal from market-wide strategy stats."""
+    """Edge status, CI low and decay clock per signal from its home index's strategy stats.
+
+    The home index scope is used when it has the default-horizon row, else the combined
+    ``ALL`` scope (#318); all horizons of one signal come from the same scope.
+    """
     wanted = {(s.detector.id, s.detector.version, s.strategy_id) for s in signals}
     if not wanted:
         return
     hash_of = {sid: compute_strategy_bucket_hash(sid) for _, _, sid in wanted}
-    rows = (
-        db.execute(
-            select(SignalBucketStats).where(
-                SignalBucketStats.detector_id.in_({d for d, _, _ in wanted}),
-                SignalBucketStats.bucket_hash.in_(set(hash_of.values())),
-                SignalBucketStats.scope == SCOPE_ALL,
-                SignalBucketStats.horizon_bars.in_(list(DEFAULT_HORIZONS)),
-            )
-        )
-        .scalars()
-        .all()
+    index_ids = {s.index_id for s in signals}
+    code_of = {
+        int(i): str(c).upper()
+        for i, c in db.execute(select(Index.id, Index.code).where(Index.id.in_(index_ids))).all()
+    }
+    rows = load_scoped_stats(
+        db,
+        detector_ids={d for d, _, _ in wanted},
+        bucket_hashes=hash_of.values(),
+        horizons=DEFAULT_HORIZONS,
+        home_scopes=code_of.values(),
     )
-    by_key: dict[tuple[str, str, str], dict[int, SignalBucketStats]] = defaultdict(dict)
-    for row in rows:
-        by_key[(row.detector_id, row.detector_version, row.bucket_hash)][int(row.horizon_bars)] = (
-            row
-        )
+    by_key: dict[tuple[str, str, str, str], dict[int, SignalBucketStats]] = defaultdict(dict)
+    for (det, ver, b_hash, h, scope), row in rows.items():
+        by_key[(det, ver, b_hash, scope)][h] = row
 
     for s in signals:
-        per_h = by_key.get((s.detector.id, s.detector.version, hash_of[s.strategy_id]), {})
+        key = (s.detector.id, s.detector.version, hash_of[s.strategy_id])
+        home = code_of.get(s.index_id)
+        per_h = by_key.get((*key, home), {}) if home else {}
+        if DEFAULT_HORIZON not in per_h:
+            per_h = by_key.get((*key, SCOPE_ALL), {})
         default_row = per_h.get(DEFAULT_HORIZON)
         s.edge_status = edge_status_of_row(default_row)
         s.low_sample = default_row is None or bool(default_row.low_sample)
