@@ -18,6 +18,8 @@ import {
   WINDOW_OPTIONS,
   buildShadowLeaderboardSearchParams,
   parseShadowLeaderboardUrlState,
+  LATE_SHARE_FLAG,
+  detectionLag,
   summarizeShadow,
   toShadowLeaderboardParams,
   type ShadowLeaderboardUrlState,
@@ -50,6 +52,7 @@ function ShadowLeaderboardContent() {
   const data = result.data;
   const summary = data ? summarizeShadow(data.detectors) : null;
   const belowZero = data?.detectors.filter((r) => r.status === 'below_zero') ?? [];
+  const late = data?.detectors.filter((r) => detectionLag(r).late) ?? [];
 
   const error = result.error;
   const errorTitle =
@@ -142,6 +145,21 @@ function ShadowLeaderboardContent() {
                 Below zero (live): {belowZero.map((r) => detectorName(r.detector_id)).join(', ')}. Their average paper
                 return is below zero over at least {data.min_trades} live trades in this window. That is the sign of the
                 mean, not a significance test or a validated verdict on the detector.
+              </p>
+            </div>
+          ) : null}
+
+          {late.length > 0 ? (
+            <div
+              role="note"
+              className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
+              data-testid="shadow-late-note"
+            >
+              <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p>
+                Mostly too late to trade: {late.map((r) => detectorName(r.detector_id)).join(', ')}. At least{' '}
+                {Math.round(LATE_SHARE_FLAG * 100)}% of their live signals resolved before the live entry, so their
+                graded results overstate what could be traded.
               </p>
             </div>
           ) : null}

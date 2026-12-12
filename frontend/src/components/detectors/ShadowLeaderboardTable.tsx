@@ -1,8 +1,8 @@
 import { Badge } from '@/components/ui/badge';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { formatDecimal, formatInteger } from '@/lib/format';
+import { formatInteger } from '@/lib/format';
 import { formatRatePct, formatSignedPct } from '@/lib/signalAudit';
-import { lagCostPct, shadowStatusCopy, sparklinePoints } from '@/lib/shadowLeaderboard';
+import { detectionLag, formatLagBars, lagCostPct, shadowStatusCopy, sparklinePoints } from '@/lib/shadowLeaderboard';
 import { cn } from '@/lib/utils';
 import type { ShadowDetectorRow, ShadowPaper, ShadowStatus } from '@/types';
 
@@ -106,8 +106,11 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
               Excess
             </TableHead>
             <TableHead className="text-right">Win rate</TableHead>
-            <TableHead className="text-right" title="Average bars from the signal bar to the live entry.">
-              Avg lag
+            <TableHead
+              className="text-right"
+              title="Share of live signals that hit their exit before the live entry bar (no trade was possible), and the average bars from the signal bar to the live entry."
+            >
+              Detection lag
             </TableHead>
             <TableHead className="text-right">Paper portfolio</TableHead>
           </TableRow>
@@ -118,6 +121,7 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
             const name = detectorName(row.detector_id);
             const thin = row.status === 'low_sample' || row.status === 'no_live_data';
             const lag = lagCostPct(row);
+            const detection = detectionLag(row);
             return (
               <TableRow
                 key={row.detector_id}
@@ -142,14 +146,6 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                   <div>{formatInteger(row.window_trades)}</div>
                   {row.pending > 0 ? (
                     <div className="text-[11px] text-muted-foreground">{formatInteger(row.pending)} open</div>
-                  ) : null}
-                  {row.resolved_before_entry > 0 ? (
-                    <div
-                      className="text-[11px] text-muted-foreground"
-                      title="Signals that hit their exit before the live entry bar, so no trade was possible."
-                    >
-                      {formatInteger(row.resolved_before_entry)} gone before entry
-                    </div>
                   ) : null}
                 </TableCell>
                 <TableCell
@@ -190,8 +186,31 @@ export function ShadowLeaderboardTable({ rows, minTrades, detectorName }: Shadow
                 <TableCell className={cn('text-right tabular-nums', thin && 'text-muted-foreground')}>
                   {formatRatePct(row.window_win_rate)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {row.avg_lag_bars === null ? '—' : `${formatDecimal(row.avg_lag_bars, 1)} bars`}
+                <TableCell
+                  className="text-right tabular-nums"
+                  data-testid="shadow-detection-lag"
+                  data-late={detection.late}
+                >
+                  {detection.goneShare === null ? (
+                    <div className="text-muted-foreground">—</div>
+                  ) : (
+                    <div
+                      className={cn(detection.late && 'font-medium text-amber-800 dark:text-amber-300')}
+                      title={`${formatInteger(row.resolved_before_entry)} of ${formatInteger(row.live_signals)} live signals resolved before the live entry.`}
+                    >
+                      {formatRatePct(detection.goneShare, 0)} gone before entry
+                    </div>
+                  )}
+                  <div className="text-[11px] text-muted-foreground">{formatLagBars(row.avg_lag_bars)}</div>
+                  {detection.late ? (
+                    <Badge
+                      variant="outline"
+                      className={cn('mt-1 text-[11px]', STATUS_STYLE.below_zero)}
+                      title="Most live signals resolved before they could be entered, so the graded results are hard to trade."
+                    >
+                      Mostly too late
+                    </Badge>
+                  ) : null}
                 </TableCell>
                 <TableCell className="text-right">
                   <PaperCell row={row} name={name} />

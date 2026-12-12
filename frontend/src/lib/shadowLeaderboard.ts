@@ -73,6 +73,34 @@ export function lagCostPct(row: Pick<ShadowDetectorRow, 'window_expectancy_pct' 
   return graded - live;
 }
 
+/** A detector is flagged when at least this share of its live signals resolved before the live entry (#304). */
+export const LATE_SHARE_FLAG = 0.5;
+/** Fewer live signals than this are too few to flag: one late signal out of two says little. */
+export const LATE_MIN_SIGNALS = 10;
+
+export interface DetectionLag {
+  /** Share of live signals already resolved before the live entry bar (0-1), null without live signals. */
+  goneShare: number | null;
+  /** Most live signals arrive too late to trade. */
+  late: boolean;
+}
+
+/**
+ * Detection lag of a detector (#304): `resolved_before_entry / live_signals`, flagged as mostly too
+ * late from {@link LATE_SHARE_FLAG} with at least {@link LATE_MIN_SIGNALS} live signals.
+ */
+export function detectionLag(row: Pick<ShadowDetectorRow, 'live_signals' | 'resolved_before_entry'>): DetectionLag {
+  if (!row.live_signals || row.live_signals <= 0) return { goneShare: null, late: false };
+  const goneShare = Math.min(1, Math.max(0, row.resolved_before_entry / row.live_signals));
+  return { goneShare, late: row.live_signals >= LATE_MIN_SIGNALS && goneShare >= LATE_SHARE_FLAG };
+}
+
+/** Average bars from the signal bar to the live entry, in the same en style as the percentages: `1.2 bars`. */
+export function formatLagBars(bars: number | null | undefined): string {
+  if (bars === null || bars === undefined || !Number.isFinite(bars)) return 'no live entries';
+  return `avg ${bars.toFixed(1)} bars to entry`;
+}
+
 export interface ShadowSummary {
   detectors: number;
   belowZero: number;
