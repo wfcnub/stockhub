@@ -187,7 +187,7 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Manual bookkeeping of trades placed with your broker: StockHub has no broker connection and places no orders
 - Log, close, edit and delete trades; P&L, R multiple and holding days per trade, with the backend's formulas
 - Summary (win rate, average R, average net return, signal agreement) and a breakdown by detector
-- "Log trade" on a pinned signal in a ticker's signal history opens the form prefilled and linked to that signal
+- "Log as paper trade" on a pinned signal in a ticker's signal history, or on an expanded screener row, opens a paper-trade form: symbol, side, invalidation stop, target, linked signal, and a thesis with the detector, signal date and horizon. The entry is the next open after the signal (blank until that bar is stored). Paper only: nothing goes to a broker and no order is placed
 - `NEXT_PUBLIC_JOURNAL_WRITES=disabled` (build time) hides the write actions and keeps the journal read-only
 
 ### Strategy lab (`/lab`)

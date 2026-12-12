@@ -295,6 +295,8 @@ test.describe('screener', () => {
     await expect(page.getByText('Experimental').first()).toBeVisible();
     await page.getByRole('button', { name: /Inspect historical edge for BBCA/i }).click();
     await expect(page.getByTestId('screener-audit-row-BBCA')).toBeVisible();
+    // "Log as paper trade" carries the row's signal and the panel horizon to the journal (#305)
+    await expect(page.getByTestId('log-paper-trade-BBCA')).toHaveAttribute('href', /paper=1.*horizon=20/);
     expect(problems).toEqual([]);
   });
 
@@ -588,17 +590,18 @@ test.describe('trade journal (#191)', () => {
     expect(problems).toEqual([]);
   });
 
-  test('"Log trade" on a pinned signal opens the journal form prefilled', async ({ page, problems }) => {
+  test('"Log as paper trade" on a pinned signal opens the journal form prefilled', async ({ page, problems }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA?hist=divergence&horizon=20');
     await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
     await page
       .getByTestId('signal-inspector')
-      .getByRole('link', { name: /Log trade/ })
+      .getByRole('link', { name: /Log as paper trade/ })
       .click();
     await expect(page).toHaveURL(/\/journal$/);
-    const form = page.getByRole('dialog');
+    const form = page.getByRole('dialog', { name: 'Log a paper trade' });
     await expect(form.getByLabel('Ticker')).toHaveValue('BBCA');
+    await expect(form.getByLabel('Thesis')).toHaveValue(/^Paper trade, no real money\./);
     await expect(form.getByLabel('Signal event')).not.toHaveValue('');
     await page.keyboard.press('Escape');
     await expect(form).toBeHidden();

@@ -32,7 +32,7 @@ import {
 } from '@/lib/signalAudit';
 import { formatPrice } from '@/lib/format';
 import { JOURNAL_WRITES_ENABLED } from '@/lib/api';
-import { buildLogTradeHref } from '@/lib/journal';
+import { PAPER_TRADE_NOTE, buildPaperTradeHref } from '@/lib/journal';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
 import { Badge } from '@/components/ui/badge';
@@ -224,9 +224,23 @@ function PinnedSignalInspector({
         <div className="flex shrink-0 items-center gap-1">
           {JOURNAL_WRITES_ENABLED ? (
             <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2 text-[11px]">
-              <Link href={buildLogTradeHref(symbol, event)}>
+              <Link
+                href={buildPaperTradeHref({
+                  symbol,
+                  detector: detectorLabel,
+                  subType: event.sub_type,
+                  signalDate: event.signal_date.slice(0, 10),
+                  direction: event.direction,
+                  horizon,
+                  stopPrice: event.invalidation_level,
+                  targetPrice: event.target_level,
+                  signalEventId: event.id,
+                })}
+                title={PAPER_TRADE_NOTE}
+                data-testid="log-paper-trade"
+              >
                 <NotebookPen className="size-3" aria-hidden="true" />
-                Log trade
+                Log as paper trade
               </Link>
             </Button>
           ) : null}

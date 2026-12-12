@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   createJournalTrade: vi.fn(),
   updateJournalTrade: vi.fn(),
   deleteJournalTrade: vi.fn(),
+  getChartData: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
@@ -209,6 +210,45 @@ describe('JournalPage', () => {
     expect(within(dialog).getByLabelText('Stop')).toHaveValue('4300');
     expect(within(dialog).getByLabelText('Signal event')).toHaveValue('101');
     await waitFor(() => expect(lastReplacedUrl()).toBe('/journal'));
+  });
+
+  it('opens a paper trade with the next open after the signal as the entry (#305)', async () => {
+    api.getChartData.mockResolvedValue({
+      symbol: 'TLKM',
+      range: '3M',
+      macd_ma_type: 'ema',
+      data: [
+        { date: '2026-03-02', price: { open: 4000, close: 4050 }, indicators: {} },
+        { date: '2026-03-03', price: { open: 4060, close: 4100 }, indicators: {} },
+        { date: '2026-03-04', price: { open: 4120, close: 4080 }, indicators: {} },
+      ],
+    });
+    renderJournal(
+      'new=1&paper=1&symbol=TLKM&side=long&stop_price=3900&detector=Divergence&sub_type=hidden&signal_date=2026-03-02&horizon=10',
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Log a paper trade' });
+    expect(within(dialog).getByText(/nothing goes to a broker and no order is placed/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Entry date')).toHaveValue('2026-03-03');
+    expect(within(dialog).getByLabelText('Entry price')).toHaveValue('4060');
+    expect(within(dialog).getByLabelText('Stop')).toHaveValue('3900');
+    expect(String((within(dialog).getByLabelText('Thesis') as HTMLInputElement).value)).toMatch(
+      /^Paper trade, no real money\. Divergence \(hidden\) signal on .+, \+10d horizon, entry at the next open\.$/,
+    );
+    expect(within(dialog).queryByTestId('paper-entry-pending')).not.toBeInTheDocument();
+    await waitFor(() => expect(lastReplacedUrl()).toBe('/journal'));
+  });
+
+  it('leaves the paper entry blank when the next bar is not stored yet', async () => {
+    api.getChartData.mockResolvedValue({
+      symbol: 'TLKM',
+      range: '3M',
+      macd_ma_type: 'ema',
+      data: [{ date: '2026-03-02', price: { open: 4000, close: 4050 }, indicators: {} }],
+    });
+    renderJournal('new=1&paper=1&symbol=TLKM&side=long&detector=Triangle&signal_date=2026-03-02&horizon=20');
+    const dialog = await screen.findByRole('dialog', { name: 'Log a paper trade' });
+    expect(within(dialog).getByLabelText('Entry price')).toHaveValue('');
+    expect(within(dialog).getByTestId('paper-entry-pending')).toBeInTheDocument();
   });
 
   it('shows an empty state with a pointer to signals', async () => {

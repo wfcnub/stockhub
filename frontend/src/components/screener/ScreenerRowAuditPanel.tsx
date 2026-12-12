@@ -3,9 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, NotebookPen } from 'lucide-react';
 import type { AuditStats, DetectorMaturity, EdgeStatus, SignalSummaryParams } from '@/types';
 import { SIGNAL_AUDIT_HORIZONS, type SignalAuditHorizon } from '@/lib/chartPageState';
+import { JOURNAL_WRITES_ENABLED } from '@/lib/api';
+import { PAPER_TRADE_NOTE, buildPaperTradeHref, type PaperTradeSignal } from '@/lib/journal';
 import { signalSummaryQuery } from '@/lib/queries';
 import { describeTrackRecordEdge, formatRatePct, formatSignedPct, formatWinRateDisplay } from '@/lib/signalAudit';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
@@ -27,6 +29,11 @@ export interface ScreenerRowAuditPanelProps {
   strategyTrackRecord: AuditStats | null;
   summaryParams: Omit<SignalSummaryParams, 'horizon'>;
   auditHref: string;
+  /**
+   * The row's signal for "Log as paper trade" (#305); the horizon comes from the panel toggle. Omit it
+   * when the row has no direction yet (a triangle before its breakout).
+   */
+  paperTrade?: Omit<PaperTradeSignal, 'horizon'> | null;
 }
 
 function verdictClass(verdict: ReturnType<typeof describeTrackRecordEdge>['verdict']): string {
@@ -48,6 +55,7 @@ export function ScreenerRowAuditPanel({
   strategyTrackRecord,
   summaryParams,
   auditHref,
+  paperTrade = null,
 }: ScreenerRowAuditPanelProps) {
   const [horizon, setHorizon] = useState<SignalAuditHorizon>(20);
 
@@ -105,6 +113,19 @@ export function ScreenerRowAuditPanel({
               <ExternalLink className="size-3" aria-hidden="true" />
             </Link>
           </Button>
+
+          {paperTrade && JOURNAL_WRITES_ENABLED ? (
+            <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2.5 text-[11px]">
+              <Link
+                href={buildPaperTradeHref({ ...paperTrade, horizon })}
+                title={PAPER_TRADE_NOTE}
+                data-testid={`log-paper-trade-${symbol}`}
+              >
+                <NotebookPen className="size-3" aria-hidden="true" />
+                Log as paper trade
+              </Link>
+            </Button>
+          ) : null}
 
           <AddToWatchlist symbol={symbol} variant="compact" />
         </div>

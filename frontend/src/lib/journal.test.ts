@@ -5,6 +5,12 @@ import type { JournalLinkedSignal, JournalTrade } from '@/types';
 import {
   buildJournalSearchParams,
   buildLogTradeHref,
+  buildPaperTradeHref,
+  chartRangeSince,
+  isoDateFromUnix,
+  nextOpenAfter,
+  paperTradeThesis,
+  readPaperTradeInfo,
   computeJournalMath,
   describeSignalAgreement,
   emptyJournalForm,
@@ -300,6 +306,77 @@ describe('"Log trade" link', () => {
     );
     expect(values).toEqual(emptyJournalForm('2026-12-10'));
     expect(hasLogTradePrefill(getter('new=0'))).toBe(false);
+  });
+});
+
+describe('"Log as paper trade" (#305)', () => {
+  const signal = {
+    symbol: 'TLKM',
+    detector: 'Triangle',
+    subType: 'Ascending breakout',
+    signalDate: '2026-03-02',
+    direction: 'bearish' as const,
+    horizon: 10,
+    stopPrice: 4300,
+    targetPrice: null,
+    signalEventId: 55,
+  };
+
+  it('links to the journal with the signal and no entry price', () => {
+    const href = new URL(buildPaperTradeHref(signal), 'http://x');
+    expect(href.pathname).toBe('/journal');
+    const get = (k: string) => href.searchParams.get(k);
+    expect(get('paper')).toBe('1');
+    expect(get('side')).toBe('short');
+    expect(get('stop_price')).toBe('4300');
+    expect(get('target_price')).toBeNull();
+    expect(get('entry_price')).toBeNull();
+    expect(get('signal_event_id')).toBe('55');
+    expect(readPaperTradeInfo(get)).toEqual({
+      detector: 'Triangle',
+      subType: 'Ascending breakout',
+      signalDate: '2026-03-02',
+      horizon: 10,
+    });
+  });
+
+  it('ignores malformed or non-paper links', () => {
+    const from = (q: string) => {
+      const params = new URLSearchParams(q);
+      return readPaperTradeInfo((k) => params.get(k));
+    };
+    expect(from('new=1&symbol=TLKM')).toBeNull();
+    expect(from('paper=1&detector=X&signal_date=2026-02-30&horizon=10')).toBeNull();
+    expect(from('paper=1&detector=X&signal_date=2026-03-02&horizon=0')).toBeNull();
+    expect(from('paper=1&signal_date=2026-03-02&horizon=5')).toBeNull();
+  });
+
+  it('writes a thesis with detector, date and horizon', () => {
+    expect(
+      paperTradeThesis({ detector: 'Divergence', subType: null, signalDate: '2026-03-02', horizon: 20 }, (d) => d),
+    ).toBe('Paper trade, no real money. Divergence signal on 2026-03-02, +20d horizon, entry at the next open.');
+  });
+
+  it('takes the next open after the signal, or the close when the open is missing', () => {
+    const points = [
+      { date: '2026-03-04', open: null, close: 4080 },
+      { date: '2026-03-02', open: 4000, close: 4050 },
+      { date: '2026-03-03', open: 4060, close: 4100 },
+    ];
+    expect(nextOpenAfter(points, '2026-03-02')).toEqual({ date: '2026-03-03', price: 4060 });
+    expect(nextOpenAfter(points, '2026-03-03')).toEqual({ date: '2026-03-04', price: 4080 });
+    expect(nextOpenAfter(points, '2026-03-04')).toBeNull();
+  });
+
+  it('picks the shortest chart range that reaches the signal', () => {
+    expect(chartRangeSince('2026-03-01', '2026-03-20')).toBe('3M');
+    expect(chartRangeSince('2025-06-01', '2026-03-20')).toBe('1Y');
+    expect(chartRangeSince('2023-01-01', '2026-03-20')).toBe('5Y');
+    expect(chartRangeSince('2018-01-01', '2026-03-20')).toBe('ALL');
+  });
+
+  it('reads a screener timestamp as the UTC bar date', () => {
+    expect(isoDateFromUnix(Date.UTC(2026, 2, 2) / 1000)).toBe('2026-03-02');
   });
 });
 
