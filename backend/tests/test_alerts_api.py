@@ -28,7 +28,7 @@ from app.models import (
     WebhookSubscription,
 )
 from app.routers import alerts as alerts_router
-from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash
+from app.signals.stats import compute_strategy_bucket_hash
 
 TODAY = date(2026, 12, 10)  # latest session; "yesterday" is the previous session
 
@@ -177,7 +177,7 @@ def _stats(db: Session, sub_type: str, *, ci_low: float, ci_high: float, low_sam
             detector_version="1.0.0",
             bucket_hash=compute_strategy_bucket_hash(sub_type),
             horizon_bars=20,
-            scope=SCOPE_ALL,
+            scope="JCI",  # BBCA's home index (#318)
             bucket={},
             n=100,
             low_sample=low_sample,

@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.detectors import get_detector
 from app.models import DailyPrice, Index, SignalEvent, Ticker
-from app.signals.edge import edge_status_of_row, home_or_all, load_scoped_stats
+from app.signals.edge import edge_status_of_row, label_row, load_scoped_stats
 from app.signals.stats import compute_strategy_bucket_hash, extract_strategy_id
 
 EdgeStatus = Literal["edge", "no_edge", "unproven"]
@@ -107,7 +107,7 @@ def _audit_by_event(
         wanted[group].add(strategy)
         event_key[event.id] = (group, strategy)
 
-    # Home index scope first, the combined ALL scope only as a fallback (#318).
+    # Home index scope only; the pooled ALL scope only without a home index (#318).
     home_of = {event.id: str(index.code).upper() for event, _ticker, index in rows if index}
     stats = load_scoped_stats(
         db,
@@ -119,7 +119,7 @@ def _audit_by_event(
 
     result: dict[int, dict[str, Any]] = {}
     for event_id, (group, strategy) in event_key.items():
-        row = home_or_all(
+        row = label_row(
             stats,
             group[0],
             group[1],

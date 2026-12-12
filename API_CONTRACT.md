@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.27.2)
+# StockHub API Contract (v1.27.3)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -717,7 +717,7 @@ Returns recent divergence signals across market.
 
 `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; `symbol` alone can repeat across exchanges, and prices are in `currency`.
 
-`edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, from the ticker's home index scope, else `scope="ALL"` (v1.27.2, #318; see section 12). Rows are never filtered by the backend.
+`edge_status` (v1.8.0, #186): the edge gate of the row's `strategy_type` for the current divergence version at 20 bars, from the ticker's home index scope only, `unproven` when it has no row (v1.27.3, #318; see section 12). Rows are never filtered by the backend.
 
 ---
 
@@ -861,7 +861,7 @@ Detection notes:
 - Volume acts only as a confidence bonus (`volume_ratio`), never as a hard breakout gate.
 - Screener sorting: newest `signal_timestamp` first, then breakout before potential, then higher confidence first.
 - `exchange`, `currency`, `asset_class` (v1.13.0, #148): the listing's market on every row; prices are in `currency`.
-- `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, from the ticker's home index scope, else `scope="ALL"` (v1.27.2, #318; see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
+- `edge_status` (v1.8.0, #186): breakout rows take the edge gate of `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` for the current triangle version at 20 bars, from the ticker's home index scope only, `unproven` when it has no row (v1.27.3, #318; see section 12); `potential` rows are not graded signals and are always `unproven`. Rows are never filtered by the backend.
 
 Possible errors:
 - `404`: `Index not found` when `index_code` is unknown/inactive
@@ -1116,7 +1116,7 @@ Shared `AuditStats` shape:
 
 The backend never filters on `edge_status`; clients decide what to show.
 
-**Scope of a ticker's label (#318, v1.27.2).** Wherever a label belongs to one ticker (screener rows, `GET /signals/confluence`, `GET /alerts/signals` and webhooks, the ticker signal history), it comes from the stats of the ticker's home index scope (its `index_code`, for example `JCI` or `US_ETF`). The combined `scope="ALL"` row is used only when the home scope has no row. `ALL` mixes markets, so US outcomes never decide an IDX ticker's label. Catalog-level labels without a ticker (`GET /detectors`) stay on `ALL`.
+**Scope of a ticker's label (#318, v1.27.3).** Wherever a label belongs to one ticker (screener rows, `GET /signals/confluence`, `GET /alerts/signals` and webhooks, the ticker signal history's similar-bucket stats), it comes only from the stats of the ticker's home index scope (its `index_code`, for example `JCI` or `US_ETF`). When that scope has no row, the label is `unproven`: the pooled `scope="ALL"` row is mostly another market's outcomes, so it never stands in for a home scope. `ALL` is read only for a listing without a home index. Catalog-level labels without a ticker (`GET /detectors`) stay on `ALL`, which means all markets pooled.
 
 **Bootstrap seed (#319, v1.27.2).** Each stats row draws its bootstrap from its own generator, seeded from the rebuild seed plus its detector, version, bucket and horizon (not the scope). The same events give the same CIs on every rebuild and in every scope, and adding rows elsewhere never moves them.
 
@@ -1286,7 +1286,7 @@ Ranks tickers by the confluence of their **live pending** signals at the 20-bar 
 
 | Component | Default weight | Definition |
 |---|---|---|
-| `edge` | 0.40 | Best `baseline_excess_ci_low` among the ticker's pending signals whose strategy bucket is `edge` (20-bar, home index scope else `scope="ALL"`, v1.27.2), as a percentile rank against every pending `edge` signal in the same direction. `unproven` and `no_edge` score 0 and stay visible in `signals[].edge_status`. |
+| `edge` | 0.40 | Best `baseline_excess_ci_low` among the ticker's pending signals whose strategy bucket is `edge` (20-bar, home index scope only, v1.27.3), as a percentile rank against every pending `edge` signal in the same direction. `unproven` and `no_edge` score 0 and stay visible in `signals[].edge_status`. |
 | `agreement` | 0.20 | (distinct detectors with a pending signal in `direction` - distinct detectors with one in the opposite direction) / detectors able to fire in `direction`, clamped to `[0, 1]`. Signals in a `no_edge` bucket do not count. |
 | `freshness` | 0.20 | Freshest signal's `max(0, 1 - age_bars / edge_window_bars)`; 0 when the strategy has no decay window. |
 | `liquidity` | 0.10 | Percentile of the 20-day median `close x volume` within the ticker's index, saturated at the median: `min(1, pct / 0.5)`. Missing scores 0. |
@@ -1593,7 +1593,7 @@ Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status`
 ```
 
 - Only fresh signals (`signal_date` at most one session behind the index's latest session) unless `include_backfill=true`.
-- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` comes from the strategy's 20-bar stats in the ticker's home index scope (else `ALL`, v1.27.2) and is `unproven` until they have baseline-excess CIs.
+- `no_edge` signals are excluded unless `include_experimental=true` or `edge_status=no_edge`. `edge_status` comes from the strategy's 20-bar stats in the ticker's home index scope only (v1.27.3) and is `unproven` until they have baseline-excess CIs.
 - `next_cursor` is the highest id examined (also when everything was filtered out), `null` when nothing newer exists.
 - `401` missing/invalid/revoked key, `403` missing scope, `429` rate limit (60 requests per minute per key, `Retry-After` header).
 
@@ -1893,6 +1893,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.27.3 | 2026-12-12 | Stricter home scope (#318, quant review of #320): a ticker whose home index scope has no stats row is now `unproven` in screener rows, confluence and alerts, and gets empty similar-bucket stats in the ticker signal history, instead of borrowing the pooled `ALL` row. `ALL` is read only for a listing without a home index. The on-the-fly bootstraps in the ticker signal history and partial-bucket summaries use the per-group seed of v1.27.2. No field changes. |
 | 1.27.2 | 2026-12-12 | Edge labels per home index (#318) with a per-row bootstrap seed (#319). Screener rows, confluence signals and alerts take `edge_status` (and the confluence CI low, expectancy and decay clock) from the ticker's home index scope, falling back to `scope="ALL"` only when that scope has no row; the ticker signal history already did. Each `signal_bucket_stats` row now bootstraps from its own seed (detector, version, bucket, horizon), so identical events give identical CIs across runs and scopes. CI values change at the next stats rebuild; no field changes. |
 | 1.27.1 | 2026-12-12 | US ETFs holding rates, credit or commodities (TLT, IEF, HYG, GLD, SLV, USO; `ETF_UNDERLYING` in `app/markets.py`) are measured against no equity index (#142, Mirabel's review of #316): `rs_breakout` gets no index close for them so it emits no signal; `POST /lab/audit` returns `benchmark: null` (and `null` excess) when any taken trade is one of them; `GET /lab/shadow` gives their trades no index return. Equity ETFs keep the S&P 500. No field changes. |
 | 1.27.0 | 2026-12-12 | `GET /health/data`, additive (#247): new `price_spikes` check (one-day close move over 40% that the next bar reverses by at least half; warn 1, fail 5), listed after `history_rewrites`. Clients already show unknown check ids as they are. |

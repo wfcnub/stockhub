@@ -11,10 +11,10 @@ return over the same horizon, both net of fee) lies entirely above zero.
 
 The default horizon is the detector's ``default_horizon`` (20 bars).
 
-Scope (#318): a ticker's label comes from the stats of its own home index (``scope`` = the
-index code its events are counted under), and from the combined ``ALL`` scope only when the
-home scope has no row. ``ALL`` mixes markets (IDX and US ETF outcomes since the #142 pilot),
-so it must not decide an IDX ticker's label while a JCI row exists.
+Scope (#318): a ticker's label comes only from the stats of its own home index (``scope`` =
+the index code its events are counted under); with no row there it is ``unproven``. The
+pooled ``ALL`` scope mixes markets (IDX and US ETF outcomes since the #142 pilot), so it is
+used only for a ticker without a home index.
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def load_scoped_stats(
     }
 
 
-def home_or_all(
+def label_row(
     stats: Mapping[StatsKey, SignalBucketStats],
     detector_id: str,
     version: str,
@@ -113,12 +113,14 @@ def home_or_all(
     horizon: int,
     home_scope: str | None,
 ) -> SignalBucketStats | None:
-    """The home-scope row, else the ``ALL`` row (#318); ``None`` when neither exists."""
-    if home_scope:
-        row = stats.get((detector_id, version, bucket_hash, horizon, home_scope.upper()))
-        if row is not None:
-            return row
-    return stats.get((detector_id, version, bucket_hash, horizon, SCOPE_ALL))
+    """The row a ticker's label comes from (#318).
+
+    A ticker with a home index reads only that scope: no row there means ``None`` (so
+    ``unproven``), never the pooled ``ALL`` row, which is mostly another market's outcomes
+    (Mirabel's review of #320). ``ALL`` is used only for a ticker without a home index.
+    """
+    scope = home_scope.upper() if home_scope else SCOPE_ALL
+    return stats.get((detector_id, version, bucket_hash, horizon, scope))
 
 
 def home_scope_by_listing(
@@ -215,7 +217,7 @@ def annotate_screener_rows(
     for row in rows:
         sid = strategy_of(row)
         found = (
-            home_or_all(
+            label_row(
                 stats, detector.id, detector.version, hash_of[sid], h, homes.get(listing(row))
             )
             if sid
