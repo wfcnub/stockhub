@@ -48,7 +48,7 @@ Run the docs check locally: `cd backend && uv run python ../scripts/check_docs.p
   - `backend/app/schemas/`: Pydantic response models of every route (`common`, `market`, `signals`, `sync`). `backend/openapi.json` is generated from them.
   - `backend/app/models/`: DB models (tables listed in `DB_DESIGN.md`).
   - `backend/app/services/`: domain logic (sync pipeline, divergence and triangle detection).
-  - `backend/app/evaluation/`: read-only signal evaluation module and CLI (forward returns, hit rates, bootstrap CIs vs random-date baseline, invalidation impact).
+  - `backend/app/evaluation/`: read-only signal evaluation module and CLI (forward returns, hit rates, bootstrap CIs vs the past-only random-date baseline shared with the edge gate in `app/evaluation/baseline.py`, invalidation impact).
   - `backend/app/sync/`: the sync worker CLI and its runner.
   - `backend/indicators/`: indicator implementations and registry.
   - `backend/tests/`: pytest suite (indicators golden tests, sync, migrations, config).

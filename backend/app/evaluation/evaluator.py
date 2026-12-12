@@ -19,8 +19,15 @@ from datetime import date, datetime, time, timezone
 from typing import cast
 
 import numpy as np
+import pandas as pd
 from sqlalchemy.orm import Session
 
+from app.evaluation.baseline import (
+    BASELINE_MIN_RETURNS,
+    BASELINE_WINDOW_BARS,
+    PastBaseline,
+    signed_baseline,
+)
 from app.services._coerce import as_float, as_int
 from app.services.divergence_detector import (
     SCREENER_RECENT_BARS,
@@ -358,6 +365,7 @@ def deduplicate_within_horizon(
 @dataclass(frozen=True)
 class _SignalOutcome:
     symbol: str
+    signal_date: date
     week_key: tuple[int, int]
     direction: str
     directional_return: float
@@ -366,12 +374,68 @@ class _SignalOutcome:
     invalidated: bool
 
 
-@dataclass(frozen=True)
-class _BaselineStats:
-    bullish_mean: float
-    bullish_hit: float
-    bearish_mean: float
-    bearish_hit: float
+class _EvalBaseline:
+    """Past-only random-entry baseline for the eval CLI (#312), the same as the edge gate (#302).
+
+    The return leg reuses :class:`PastBaseline` / :func:`signed_baseline`: the mean of the
+    ticker's H-bar returns that end before the signal date (last ``BASELINE_WINDOW_BARS``, at
+    least ``BASELINE_MIN_RETURNS``), bearish negated, net of cost. The hit leg is the share of
+    those same past returns that beat the cost in the signal's direction. No bar dated on or
+    after the signal date is used.
+    """
+
+    def __init__(self, cost_frac: float) -> None:
+        self.cost_frac = cost_frac
+        self.past = PastBaseline()
+        self._ids: dict[str, int] = {}
+        self._dates: dict[int, np.ndarray] = {}
+        self._hits: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}
+
+    def add_symbol(self, symbol: str, bars: Sequence[EvalBar], horizons: Sequence[int]) -> None:
+        kept = [b for b in bars if b.close > 0.0]
+        n = len(kept)
+        if n < 2:
+            return
+        tid = self._ids.setdefault(symbol, len(self._ids))
+        dates = [b.date for b in kept]
+        closes = np.array([b.close for b in kept], dtype=np.float64)
+        self.past.add_ticker(tid, dates, closes.tolist(), horizons)
+        self._dates[tid] = np.fromiter((d.toordinal() for d in dates), np.int32, n)
+        for h in sorted(set(horizons)):
+            if n <= h:
+                continue
+            raw = (closes[h:] - closes[:-h]) / closes[:-h]
+            pair: list[np.ndarray] = []
+            for wins in (raw > self.cost_frac, -raw > self.cost_frac):
+                arr = np.full(n, np.nan, dtype=np.float64)
+                arr[h:] = (
+                    pd.Series(wins.astype(np.float64))
+                    .rolling(BASELINE_WINDOW_BARS, min_periods=BASELINE_MIN_RETURNS)
+                    .mean()
+                    .to_numpy()
+                )
+                pair.append(arr)
+            self._hits[(tid, h)] = (pair[0], pair[1])
+
+    def get(
+        self, symbol: str, horizon: int, signal_date: date, direction: str
+    ) -> tuple[float, float] | None:
+        """(net return as a fraction, hit rate) of the baseline for one signal, or None."""
+        tid = self._ids.get(symbol)
+        if tid is None:
+            return None
+        pct = signed_baseline(
+            self.past, tid, horizon, signal_date, direction, self.cost_frac * 10_000.0
+        )
+        hits = self._hits.get((tid, horizon))
+        if pct is None or hits is None:
+            return None
+        last = int(np.searchsorted(self._dates[tid], signal_date.toordinal(), side="left")) - 1
+        bearish = direction == BREAKOUT_DIRECTION_BEARISH
+        hit = float((hits[1] if bearish else hits[0])[last])
+        if np.isnan(hit):
+            return None
+        return (pct / 100.0, hit)
 
 
 def _measure_outcome(
@@ -405,6 +469,7 @@ def _measure_outcome(
 
     return _SignalOutcome(
         symbol=signal.symbol,
+        signal_date=signal.signal_date,
         week_key=(int(iso.year), int(iso.week)),
         direction=signal.direction,
         directional_return=ret,
@@ -418,30 +483,12 @@ def _precompute_baseline_stats(
     bars_by_symbol: Mapping[str, Sequence[EvalBar]],
     horizons: Sequence[int],
     cost_frac: float = 0.0,
-) -> dict[tuple[str, int], _BaselineStats]:
-    """Precompute exact ticker-matched random-date baseline mean return and hit rate."""
-    stats: dict[tuple[str, int], _BaselineStats] = {}
+) -> _EvalBaseline:
+    """Precompute the past-only ticker-matched random-entry baseline (#302, #312)."""
+    baseline = _EvalBaseline(cost_frac)
     for symbol, bars in bars_by_symbol.items():
-        closes = np.array([b.close for b in bars], dtype=np.float64)
-        n_bars = len(closes)
-        for h in horizons:
-            if n_bars <= h:
-                continue
-            entry = closes[:-h]
-            exit_ = closes[h:]
-            valid = entry > 0.0
-            if not np.any(valid):
-                continue
-            raw_bull = (exit_[valid] - entry[valid]) / entry[valid]
-            net_bull = raw_bull - cost_frac
-            net_bear = (-raw_bull) - cost_frac
-            stats[(symbol, h)] = _BaselineStats(
-                bullish_mean=float(np.mean(net_bull)),
-                bullish_hit=float(np.mean(net_bull > 0.0)),
-                bearish_mean=float(np.mean(net_bear)),
-                bearish_hit=float(np.mean(net_bear > 0.0)),
-            )
-    return stats
+        baseline.add_symbol(symbol, bars, horizons)
+    return baseline
 
 
 def _percentile_ci(samples: np.ndarray) -> tuple[float, float]:
@@ -569,7 +616,7 @@ def _cluster_bootstrap(
 def _compute_horizon_stats(
     signals: Sequence[SignalRecord],
     bars_by_symbol: Mapping[str, Sequence[EvalBar]],
-    baseline_stats: Mapping[tuple[str, int], _BaselineStats],
+    baseline_stats: _EvalBaseline,
     horizon: int,
     n_bootstrap: int,
     rng: np.random.Generator,
@@ -632,32 +679,26 @@ def _compute_horizon_stats(
     mean_mfe = float(np.mean(mfes))
     mean_mae = float(np.mean(maes))
 
-    # Exact ticker-matched, direction-matched random-date baseline expectation per signal
-    base_rets_list: list[float] = []
-    base_hits_list: list[float] = []
-    has_baseline = True
-    for o in outcomes:
-        bstat = baseline_stats.get((o.symbol, horizon))
-        if bstat is None:
-            has_baseline = False
-            break
-        if o.direction == BREAKOUT_DIRECTION_BEARISH:
-            base_rets_list.append(bstat.bearish_mean)
-            base_hits_list.append(bstat.bearish_hit)
-        else:
-            base_rets_list.append(bstat.bullish_mean)
-            base_hits_list.append(bstat.bullish_hit)
+    # Past-only, ticker- and direction-matched baseline per signal (#312). NaN marks a signal
+    # with too little history: it counts in the signal stats but not in the excess.
+    base_all = np.full(n, np.nan, dtype=np.float64)
+    base_hit_all = np.full(n, np.nan, dtype=np.float64)
+    for i, o in enumerate(outcomes):
+        got = baseline_stats.get(o.symbol, horizon, o.signal_date, o.direction)
+        if got is not None:
+            base_all[i], base_hit_all[i] = got
+    paired = ~np.isnan(base_all)
+    has_baseline = bool(paired.any())
+    base_rets = base_all if has_baseline else None
+    base_hits = base_hit_all if has_baseline else None
 
-    base_rets = np.array(base_rets_list, dtype=np.float64) if has_baseline else None
-    base_hits = np.array(base_hits_list, dtype=np.float64) if has_baseline else None
-
-    if has_baseline and base_rets is not None and base_hits is not None:
-        base_mean = float(np.mean(base_rets))
-        base_hit = float(np.mean(base_hits))
+    if has_baseline:
+        base_mean = float(np.mean(base_all[paired]))
+        base_hit = float(np.mean(base_hit_all[paired]))
         baseline_mean_return: float | None = base_mean
         baseline_hit_rate: float | None = base_hit
-        excess_mean_return: float | None = mean_return - base_mean
-        excess_hit_rate: float | None = hit_rate - base_hit
+        excess_mean_return: float | None = float(np.mean(rets[paired] - base_all[paired]))
+        excess_hit_rate: float | None = float(np.mean(hits[paired] - base_hit_all[paired]))
     else:
         baseline_mean_return = None
         baseline_hit_rate = None
@@ -792,7 +833,7 @@ def _build_group_reports(
     ordered_keys: Sequence[str],
     grouped: Mapping[str, Sequence[SignalRecord]],
     bars_by_symbol: Mapping[str, Sequence[EvalBar]],
-    baseline_stats: Mapping[tuple[str, int], _BaselineStats],
+    baseline_stats: _EvalBaseline,
     sorted_horizons: Sequence[int],
     n_bootstrap: int,
     rng: np.random.Generator,
@@ -848,7 +889,7 @@ def _compute_survivorship_summary(
     *,
     all_signals: Sequence[SignalRecord],
     bars_by_symbol: Mapping[str, Sequence[EvalBar]],
-    baseline_stats: Mapping[tuple[str, int], _BaselineStats],
+    baseline_stats: _EvalBaseline,
     sorted_horizons: Sequence[int],
     active_symbols: set[str],
     inactive_without_bars: int,
@@ -909,14 +950,9 @@ def _compute_survivorship_summary(
             def _mean_base(outs: list[_SignalOutcome], horizon: int) -> float | None:
                 vals: list[float] = []
                 for o in outs:
-                    bs = baseline_stats.get((o.symbol, horizon))
-                    if bs is None:
-                        continue
-                    vals.append(
-                        bs.bearish_mean
-                        if o.direction == BREAKOUT_DIRECTION_BEARISH
-                        else bs.bullish_mean
-                    )
+                    got = baseline_stats.get(o.symbol, horizon, o.signal_date, o.direction)
+                    if got is not None:
+                        vals.append(got[0])
                 return float(np.mean(vals)) if vals else None
 
             base_all = _mean_base(out_all, h)
@@ -1043,6 +1079,12 @@ def evaluate_signals(
             "95% CIs use cluster bootstrap by ticker (within-ticker overlap) and by ISO calendar "
             "week (cross-sectional market-regime clustering); `mean_return_ci` / "
             "`excess_mean_return_ci` in JSON take the conservative union of both."
+        ),
+        (
+            "The random-entry baseline of a signal is the mean of the same ticker's H-bar "
+            f"returns that end before the signal date (last {BASELINE_WINDOW_BARS}, at least "
+            f"{BASELINE_MIN_RETURNS}); its hit rate is the share of those returns that beat the "
+            "cost. Signals with less history are left out of the excess only (#302, #312)."
         ),
         (
             f"Round-trip transaction cost applied to both signal and random-date baseline "

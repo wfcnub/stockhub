@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m app.evaluation",
         description=(
             "Read-only evaluation of StockHub divergence and triangle breakout signals "
-            "against a ticker-matched random-date baseline."
+            "against a past-only, ticker-matched random-date baseline (same as the edge gate)."
         ),
     )
     parser.add_argument(
