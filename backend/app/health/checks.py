@@ -13,6 +13,11 @@ every active index):
   or close, or a high below the low.
 - ``history_rewrites``: stored closes the source later changed by more than
   ``DATA_HEALTH_REWRITE_PCT`` (logged by the sync in ``price_revisions``).
+- ``price_spikes`` (#247): tickers with a bar in the lookback window whose close moved more than
+  ``SPIKE_PCT`` in one day and gave at least ``SPIKE_REVERSAL`` of that move back on the next bar
+  (a bad print or placeholder bar, like TMAS 2023-05-23 in #249). A real unadjusted split does
+  not reverse, so it is left to ``python -m app.actions check``. The newest bar has no next bar
+  yet and is judged on the next run.
 - ``sync_missed``: active indexes whose latest successful sync is older than a trading day's
   bar cutoff, once ``DATA_HEALTH_SYNC_GRACE_MINUTES`` have passed after it. ``count`` is the
   most trading days missed by one index; the samples are index codes.
@@ -25,6 +30,7 @@ cannot see a holiday in the data, so it skips weekends and the dates in ``MARKET
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -48,12 +54,20 @@ from app.models import (
 from app.sync.market_time import market_cutoff, zone
 
 STATUSES = ("ok", "warn", "fail")
-CHECK_IDS = ("stale_bars", "missing_sessions", "zero_null_ohlc", "history_rewrites", "sync_missed")
+CHECK_IDS = (
+    "stale_bars",
+    "missing_sessions",
+    "zero_null_ohlc",
+    "history_rewrites",
+    "price_spikes",
+    "sync_missed",
+)
 THRESHOLDS: dict[str, dict[str, int]] = {
     "stale_bars": {"warn": 1, "fail": 20},
     "missing_sessions": {"warn": 1, "fail": 10},
     "zero_null_ohlc": {"warn": 1, "fail": 5},
     "history_rewrites": {"warn": 1, "fail": 10},
+    "price_spikes": {"warn": 1, "fail": 5},
     # In trading days missed by one index (#226: warn after one, fail after two).
     "sync_missed": {"warn": 1, "fail": 2},
 }
@@ -64,6 +78,10 @@ SUSPENDED_BARS = 20
 SESSION_SHARE = 0.5
 # sync_missed looks back at most this many trading days.
 MAX_MISSED_DAYS = 10
+# price_spikes: a one-day close move above this percent ...
+SPIKE_PCT = 40.0
+# ... that the next bar reverses by at least this share of the move (in log terms).
+SPIKE_REVERSAL = 0.5
 FINISHED_JOB_STATUSES = ("completed", "failed", "cancelled")
 
 
@@ -199,11 +217,12 @@ def _suspended_like(ids: set[int], db: Session) -> set[int]:
 
 def _window_bars(
     db: Session, listings: Sequence[_Listing], start: date
-) -> tuple[dict[int, set[date]], dict[int, int]]:
-    """Bar dates per ticker since ``start``, and per ticker the count of malformed bars."""
+) -> tuple[dict[int, set[date]], dict[int, int], dict[int, list[tuple[date, float]]]]:
+    """Bar dates per ticker since ``start``, the count of malformed bars, and positive closes."""
     ids = [x.id for x in listings]
     bars: dict[int, set[date]] = defaultdict(set)
     bad: dict[int, int] = defaultdict(int)
+    closes: dict[int, list[tuple[date, float]]] = defaultdict(list)
     rows = db.execute(
         select(
             DailyPrice.ticker_id,
@@ -221,7 +240,9 @@ def _window_bars(
             h is not None and lo is not None and h < lo
         ):
             bad[tid] += 1
-    return bars, bad
+        if c is not None and c > 0:
+            closes[tid].append((d, float(c)))
+    return bars, bad, closes
 
 
 def _missing_sessions(
@@ -256,6 +277,41 @@ def _zero_null_ohlc(listings: Sequence[_Listing], bad: dict[int, int]) -> dict:
             f"in the last {settings.DATA_HEALTH_LOOKBACK_DAYS} days."
         )
     return _check("zero_null_ohlc", len(hits), [x.symbol for _, x in hits], detail)
+
+
+def find_spikes(series: Sequence[tuple[date, float]]) -> list[tuple[date, float]]:
+    """(date, percent move) of each bar whose move the next bar reverses (``price_spikes``)."""
+    out: list[tuple[date, float]] = []
+    ordered = sorted(series)
+    for (_, prev), (d, cur), (_, nxt) in zip(ordered, ordered[1:], ordered[2:], strict=False):
+        move = cur / prev - 1.0
+        if abs(move) * 100.0 <= SPIKE_PCT:
+            continue
+        there, back = math.log(cur / prev), math.log(nxt / cur)
+        if there * back < 0 and abs(back) >= SPIKE_REVERSAL * abs(there):
+            out.append((d, move * 100.0))
+    return out
+
+
+def _price_spikes(
+    listings: Sequence[_Listing], closes: dict[int, list[tuple[date, float]]]
+) -> dict:
+    hits: list[tuple[float, _Listing, list[tuple[date, float]]]] = []
+    for x in listings:
+        spikes = find_spikes(closes.get(x.id, ()))
+        if spikes:
+            hits.append((max(abs(m) for _, m in spikes), x, spikes))
+    hits.sort(key=lambda h: (-h[0], h[1].symbol))
+    detail = None
+    if hits:
+        _, top, spikes = hits[0]
+        d, move = max(spikes, key=lambda s: abs(s[1]))
+        detail = (
+            f"{sum(len(h[2]) for h in hits)} one-day moves over {SPIKE_PCT:g}% that reverse on "
+            f"the next bar, in the last {settings.DATA_HEALTH_LOOKBACK_DAYS} days (largest "
+            f"{top.symbol} {d.isoformat()} {move:+.1f}%)."
+        )
+    return _check("price_spikes", len(hits), [h[1].symbol for h in hits], detail)
 
 
 def _history_rewrites(db: Session, listings: Sequence[_Listing], since: datetime) -> dict:
@@ -366,7 +422,7 @@ def run_data_checks(db: Session, index: Index | None = None, now: datetime | Non
     listings = _listings(db, index) if indexes else []
     start = now.date() - timedelta(days=settings.DATA_HEALTH_LOOKBACK_DAYS)
     if listings:
-        bars, bad = _window_bars(db, listings, start)
+        bars, bad, closes = _window_bars(db, listings, start)
         checks = [
             _stale_bars(db, listings),
             _missing_sessions(listings, bars, _sessions(listings, bars)),
@@ -374,6 +430,7 @@ def run_data_checks(db: Session, index: Index | None = None, now: datetime | Non
             _history_rewrites(
                 db, listings, now - timedelta(days=settings.DATA_HEALTH_LOOKBACK_DAYS)
             ),
+            _price_spikes(listings, closes),
         ]
     else:
         checks = [_check(c, 0, [], None) for c in CHECK_IDS if c != "sync_missed"]
