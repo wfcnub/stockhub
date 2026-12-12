@@ -460,6 +460,9 @@ def _union_ci(
     return (min(ci_a[0], ci_b[0]), max(ci_a[1], ci_b[1]))
 
 
+_BOOTSTRAP_CHUNK_CELLS = 2_000_000  # about 16 MB of int64 draw indices per chunk
+
+
 def _cluster_bootstrap(
     *,
     cluster_keys: Sequence[object],
@@ -476,7 +479,11 @@ def _cluster_bootstrap(
     tuple[float, float] | None,
     tuple[float, float] | None,
 ]:
-    """O(B * C) cluster bootstrap over per-cluster sufficient statistics."""
+    """O(B * C) cluster bootstrap over per-cluster sufficient statistics.
+
+    A NaN in ``base_rets`` marks a signal without a baseline (#302): it counts for the signal
+    CIs but not for the excess CIs, whose means are over the paired signals of each resample.
+    """
     key_to_idx: dict[object, int] = {}
     cluster_ids = np.empty(len(cluster_keys), dtype=np.int64)
     for i, key in enumerate(cluster_keys):
@@ -492,18 +499,27 @@ def _cluster_bootstrap(
     sum_sig_hit = np.bincount(cluster_ids, weights=sig_hits, minlength=n_clusters)
 
     has_base = base_rets is not None and base_hits is not None
+    exc_counts = counts
     if has_base:
         assert base_rets is not None and base_hits is not None
-        sum_exc_ret = np.bincount(cluster_ids, weights=sig_rets - base_rets, minlength=n_clusters)
-        sum_exc_hit = np.bincount(cluster_ids, weights=sig_hits - base_hits, minlength=n_clusters)
+        paired = ~np.isnan(base_rets)
+        if not paired.all():
+            exc_counts = np.bincount(
+                cluster_ids, weights=paired.astype(np.float64), minlength=n_clusters
+            )
+        exc_ret = np.where(paired, sig_rets - np.nan_to_num(base_rets), 0.0)
+        exc_hit = np.where(paired, sig_hits - base_hits, 0.0)
+        sum_exc_ret = np.bincount(cluster_ids, weights=exc_ret, minlength=n_clusters)
+        sum_exc_hit = np.bincount(cluster_ids, weights=exc_hit, minlength=n_clusters)
+        has_base = bool(paired.any())
 
     if n_clusters == 1:
         total_w = float(counts[0])
         m_ret = float(sum_sig_ret[0] / total_w)
         m_hit = float(sum_sig_hit[0] / total_w)
         if has_base:
-            m_exc_ret = float(sum_exc_ret[0] / total_w)
-            m_exc_hit = float(sum_exc_hit[0] / total_w)
+            m_exc_ret = float(sum_exc_ret[0] / exc_counts[0])
+            m_exc_hit = float(sum_exc_hit[0] / exc_counts[0])
             return (
                 1,
                 (m_ret, m_ret),
@@ -513,23 +529,39 @@ def _cluster_bootstrap(
             )
         return (1, (m_ret, m_ret), (m_hit, m_hit), None, None)
 
-    draw = rng.integers(0, n_clusters, size=(n_bootstrap, n_clusters))
-    denom = counts[draw].sum(axis=1)
-    boot_ret = sum_sig_ret[draw].sum(axis=1) / denom
-    boot_hit = sum_sig_hit[draw].sum(axis=1) / denom
+    # Resamples are drawn in row chunks of about _BOOTSTRAP_CHUNK_CELLS indices (#302): a
+    # 50k-cluster group would otherwise hold a (B, C) int64 matrix plus gathered copies, several
+    # hundred MB. Chunked draws of a numpy Generator give the same numbers in the same order and
+    # leave it in the same state, so the CIs are unchanged.
+    rows = max(1, _BOOTSTRAP_CHUNK_CELLS // n_clusters)
+    boot_ret = np.empty(n_bootstrap)
+    boot_hit = np.empty(n_bootstrap)
+    boot_exc_ret = np.empty(n_bootstrap) if has_base else None
+    boot_exc_hit = np.empty(n_bootstrap) if has_base else None
+    for lo in range(0, n_bootstrap, rows):
+        hi = min(n_bootstrap, lo + rows)
+        draw = rng.integers(0, n_clusters, size=(hi - lo, n_clusters))
+        denom = counts[draw].sum(axis=1)
+        boot_ret[lo:hi] = sum_sig_ret[draw].sum(axis=1) / denom
+        boot_hit[lo:hi] = sum_sig_hit[draw].sum(axis=1) / denom
+        if boot_exc_ret is not None and boot_exc_hit is not None:
+            exc_denom = denom if exc_counts is counts else exc_counts[draw].sum(axis=1)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                boot_exc_ret[lo:hi] = sum_exc_ret[draw].sum(axis=1) / exc_denom
+                boot_exc_hit[lo:hi] = sum_exc_hit[draw].sum(axis=1) / exc_denom
 
     ret_ci = _percentile_ci(boot_ret)
     hit_ci = _percentile_ci(boot_hit)
 
-    if has_base:
-        boot_exc_ret = sum_exc_ret[draw].sum(axis=1) / denom
-        boot_exc_hit = sum_exc_hit[draw].sum(axis=1) / denom
+    if boot_exc_ret is not None and boot_exc_hit is not None:
+        # A resample that drew no paired signal has no excess; it is left out.
+        ok = ~np.isnan(boot_exc_ret)
         return (
             n_clusters,
             ret_ci,
             hit_ci,
-            _percentile_ci(boot_exc_ret),
-            _percentile_ci(boot_exc_hit),
+            _percentile_ci(boot_exc_ret[ok]),
+            _percentile_ci(boot_exc_hit[ok]),
         )
     return (n_clusters, ret_ci, hit_ci, None, None)
 

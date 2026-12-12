@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.25.0)
+# StockHub API Contract (v1.26.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1107,6 +1107,8 @@ Shared `AuditStats` shape:
 ```
 `low_sample` is `true` when `n < 30`. `expectancy_pct` is mean `exit_return_pct` across resolved signals (invalidated signals are booked at the close of their invalidation bar, net of round-trip `fee_bps`).
 
+**Baseline (#302, v1.26.0).** `baseline_excess_pct` is the mean over resolved signals of `exit_return_pct` minus that signal's own random-entry baseline. The baseline of a signal on day D is the **median** of the same ticker's H-bar close-to-close returns whose end bar is dated **before D**, over the last 504 such returns (about two trading years). It needs at least 60 past returns. Bearish signals negate it, and both legs are net of `fee_bps`. No bar on or after the signal date is used. The median was chosen over the mean of log returns: the median is the same whichever of the two return types it is taken over, and it is robust to bad ticks and corporate-action jumps. Signals with too little history count in `n`, `expectancy_pct` and its CI, but not in `baseline_excess_pct` or its CI. Before v1.26.0 the baseline was the arithmetic mean over the ticker's full history, which included bars after the signal (look-ahead).
+
 `edge_status` (#186, v1.8.0) is derived from the 95% cluster-bootstrap CI of `baseline_excess_pct` (`baseline_excess_ci_low` / `baseline_excess_ci_high`; clusters are `(symbol, ISO week)`, both legs net of `fee_bps`):
 - `edge`: `baseline_excess_ci_low > 0`
 - `no_edge`: `baseline_excess_ci_high < 0`
@@ -1331,6 +1333,7 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
           "signal_date": "2026-12-08",
           "age_bars": 2,
           "edge_status": "edge",
+          "expectancy_pct": 1.84,
           "edge_window_bars": 20,
           "half_edge_bars": 7.5
         }
@@ -1883,6 +1886,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.26.0 | 2026-12-12 | Edge gate baseline without look-ahead (#302). `baseline_excess_pct` and its CI (so `edge_status`) now measure each signal against the median of that ticker's H-bar returns that end before the signal date, over the last 504 returns with at least 60 required. Before, the baseline was the full-history arithmetic mean. Values change at the next stats rebuild; no field is renamed or removed. `GET /signals/confluence`: new `signals[].expectancy_pct`, the absolute net expectancy of the strategy bucket at the default horizon, shown next to `edge_status`. Additive. |
 | 1.25.0 | 2026-12-11 | `GET /calendar/events` (#282): earnings dates per ticker and FOMC, BoJ and BI meeting dates, with `as_of` replay so past calendars have no look-ahead. Additive. Written after 1.24.0 (#284). |
 | 1.24.0 | 2026-12-11 | `POST /lab/audit` (#284): optional `split` returns the audit of the dev half (to 2023-12-31) and the test half (from 2024-01-01) next to the whole-window result; new response field `split` (`null` unless requested). Additive. |
 | 1.23.0 | 2026-12-11 | `GET /lab/shadow` (#273), **breaking for status values**: `status` `positive`/`negative` renamed `above_zero`/`below_zero`; `min_trades` default 10 -> 30; live entry at the T+1 open instead of the close; new `resolved_before_entry`, `window_index_return_pct`, `window_excess_pct`, `window_index_trades`; the paper portfolio uses the #272 tie-break. |

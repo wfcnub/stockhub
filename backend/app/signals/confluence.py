@@ -160,6 +160,7 @@ class PendingSignal:
     invalidation_level: float | None
     edge_status: EdgeStatus = UNPROVEN
     edge_ci_low: float | None = None
+    expectancy_pct: float | None = None
     low_sample: bool = True
     edge_window_bars: int | None = None
     half_edge_bars: float | None = None
@@ -175,6 +176,7 @@ class PendingSignal:
             "signal_date": self.signal_date.isoformat(),
             "age_bars": self.age_bars,
             "edge_status": self.edge_status,
+            "expectancy_pct": self.expectancy_pct,
             "edge_window_bars": self.edge_window_bars,
             "half_edge_bars": self.half_edge_bars,
         }
@@ -393,6 +395,7 @@ def _attach_stats(db: Session, signals: Sequence[PendingSignal]) -> None:
         s.edge_status = edge_status_of_row(default_row)
         s.low_sample = default_row is None or bool(default_row.low_sample)
         s.edge_ci_low = default_row.baseline_excess_ci_low if default_row is not None else None
+        s.expectancy_pct = default_row.expectancy_pct if default_row is not None else None
         s.edge_window_bars, s.half_edge_bars = decay_clock(
             {h: (None if r.low_sample else r.baseline_excess_pct) for h, r in per_h.items()}
         )

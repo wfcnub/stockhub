@@ -38,8 +38,8 @@ from app.signals.stats import (
     DEFAULT_BOOTSTRAP_SEED,
     SCOPE_ALL,
     _aggregate_group,
-    _compute_ticker_baseline_means,
     _OutcomeRow,
+    compute_past_baselines,
     compute_strategy_bucket_hash,
     extract_strategy_id,
 )
@@ -369,9 +369,7 @@ def get_ticker_signal_history(
             outcomes_by_event[out.event_id][out.horizon_bars] = out
 
     # Compute baseline mean once for this single ticker so ticker/view summaries include excess.
-    baseline_means = (
-        _compute_ticker_baseline_means(db, [ticker.id], [horizon]) if all_events else {}
-    )
+    baseline_means = compute_past_baselines(db, [ticker.id] if all_events else [], [horizon])
 
     def _to_outcome_row(ev: SignalEvent, out: SignalOutcome) -> _OutcomeRow:
         return _OutcomeRow(
@@ -711,7 +709,7 @@ def get_signals_summary(
         for r in raw_rows
     ]
     tids = sorted({r.ticker_id for r in outcome_rows})
-    baseline_means = _compute_ticker_baseline_means(db, tids, [horizon])
+    baseline_means = compute_past_baselines(db, tids, [horizon])
     rng = np.random.default_rng(DEFAULT_BOOTSTRAP_SEED)
     agg = _aggregate_group(
         outcome_rows,

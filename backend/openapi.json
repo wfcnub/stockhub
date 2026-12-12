@@ -768,6 +768,18 @@
             "title": "Event Id",
             "type": "integer"
           },
+          "expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absolute net expectancy (%) of the strategy bucket at the default horizon, market-wide; shown next to edge_status (#302).",
+            "title": "Expectancy Pct"
+          },
           "half_edge_bars": {
             "anyOf": [
               {

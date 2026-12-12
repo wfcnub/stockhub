@@ -386,7 +386,7 @@ def test_api_default_window(db_session: Session) -> None:
 
 
 def test_signal_excess_pairs_each_closed_signal_with_its_baseline(db_session: Session) -> None:
-    ds = days(100)
+    ds = days(200)
     index = seed_index(db_session, trend(100, 300))
     other = Index(code="SP500", name="x", yfinance_suffix="")
     db_session.add(other)
@@ -405,7 +405,7 @@ def test_signal_excess_pairs_each_closed_signal_with_its_baseline(db_session: Se
             detector_version="1.0.0",
             params_hash="p",
             dedup_key=key,
-            signal_date=ds[60],
+            signal_date=ds[150],
             direction=direction,
             sub_type="BULLISH_CONFIRMED",
             entry_price=100.0,
@@ -431,7 +431,8 @@ def test_signal_excess_pairs_each_closed_signal_with_its_baseline(db_session: Se
     event(stray.id, "d", "bullish", "hit", 9.0)  # other index: not counted
     db_session.commit()
 
-    closes = np.linspace(100, 150, 100)
-    mean20 = float(np.mean((closes[20:] - closes[:-20]) / closes[:-20] * 100.0))
+    # #302: the median of the 20-bar returns that end before the signal bar (ends 20..149).
+    closes = np.linspace(100, 150, 200)
+    med20 = float(np.median((closes[20:150] - closes[:130]) / closes[:130] * 100.0))
     got = sorted(x.excess_pct for x in _signal_excess(db_session, index, 20))
-    assert got == pytest.approx(sorted([5.0 - (mean20 - 0.4), -1.0 - (-mean20 - 0.4)]))
+    assert got == pytest.approx(sorted([5.0 - (med20 - 0.4), -1.0 - (-med20 - 0.4)]), rel=1e-5)

@@ -1339,6 +1339,11 @@ export interface components {
             edge_window_bars: number | null;
             /** Event Id */
             event_id: number;
+            /**
+             * Expectancy Pct
+             * @description Absolute net expectancy (%) of the strategy bucket at the default horizon, market-wide; shown next to edge_status (#302).
+             */
+            expectancy_pct?: number | null;
             /** Half Edge Bars */
             half_edge_bars: number | null;
             /** Signal Date */

@@ -34,8 +34,9 @@ from app.regime.classifier import (
 )
 from app.regime.report import SignalExcess, episodes, regime_cells
 from app.signals.stats import (
-    _compute_ticker_baseline_means,
+    compute_past_baselines,
     extract_strategy_id,
+    signed_baseline,
 )
 
 # Index code -> macro series code of its level.
@@ -183,16 +184,14 @@ def _signal_excess(db: Session, index: Index, horizon: int) -> list[SignalExcess
     closed = [r for r in raw if r.status in ("hit", "miss", "invalidated")]
     if not closed:
         return []
-    baseline = _compute_ticker_baseline_means(
-        db, sorted({int(r.ticker_id) for r in closed}), [horizon]
-    )
+    baseline = compute_past_baselines(db, sorted({int(r.ticker_id) for r in closed}), [horizon])
     out: list[SignalExcess] = []
     for r in closed:
-        base_raw = baseline.get((int(r.ticker_id), horizon))
-        if base_raw is None:
+        base = signed_baseline(
+            baseline, int(r.ticker_id), horizon, r.signal_date, r.direction, float(r.fee_bps)
+        )
+        if base is None:
             continue
-        signed = base_raw if r.direction == "bullish" else -base_raw
-        base = signed - float(r.fee_bps) / 100.0
         exit_ret = float(r.exit_return_pct) if r.exit_return_pct is not None else 0.0
         ctx = dict(r.context) if r.context else {}
         out.append(
