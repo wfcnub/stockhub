@@ -218,14 +218,11 @@ def test_us_lists_are_registered_with_snapshots() -> None:
     assert ndx and len(ndx) >= 90 and {"AAPL", "NVDA"} <= set(ndx)
     for code in ("SP500", "ndx", "US_ETF"):
         assert get_ticker_list_fetcher(code) is not None
-    assert get_ticker_list_fetcher("US_ETF").fetch_tickers() == [
-        "SPY",
-        "QQQ",
-        "EIDO",
-        "GLD",
-        "USO",
-        "TLT",
-    ]
+    etfs = get_ticker_list_fetcher("US_ETF").fetch_tickers()
+    # The ~20 ETF pilot (#142): the six named in the issue are kept, nothing is listed twice.
+    assert 15 <= len(etfs) <= 25 and len(set(etfs)) == len(etfs)
+    assert {"SPY", "QQQ", "EIDO", "GLD", "USO", "TLT"} <= set(etfs)
+    assert all(e.isalpha() and e.isupper() for e in etfs)
 
 
 # --- sync against PostgreSQL -----------------------------------------------------------------

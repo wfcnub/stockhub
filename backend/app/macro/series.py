@@ -122,12 +122,16 @@ FX_CURRENCIES: tuple[str, ...] = ("USD", *FX_SERIES)
 INDEX_LEVEL_SERIES: dict[str, str] = {"JCI": "JKSE", "SP500": "SPX", "NDX": "NDX100"}
 
 # Exchange -> its broad index, for tickers whose home index has no level series (an LQ45
-# stock falls back to JCI). Mirrors the frontend's ``regimeIndexFor`` (#278).
+# stock falls back to JCI). Mirrors the frontend's ``regimeIndexFor`` (#278). ``US`` is the
+# composite exchange that the SP500, NDX and US_ETF indexes are created with (#142), so a US_ETF
+# member (no level series of its own) gets the S&P 500 as its benchmark.
 EXCHANGE_BROAD_INDEX: dict[str, str] = {
     "IDX": "JCI",
+    "US": "SP500",
     "NASDAQ": "SP500",
     "NYSE": "SP500",
     "NYSEARCA": "SP500",
+    "BATS": "SP500",
     "AMEX": "SP500",
 }
 
