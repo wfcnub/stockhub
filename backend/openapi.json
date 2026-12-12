@@ -777,7 +777,7 @@
                 "type": "null"
               }
             ],
-            "description": "Absolute net expectancy (%) of the strategy bucket at the default horizon, market-wide; shown next to edge_status (#302).",
+            "description": "Absolute net expectancy (%) of the strategy bucket at the default horizon, from the same home-index stats row as edge_status (#302, #318).",
             "title": "Expectancy Pct"
           },
           "half_edge_bars": {
@@ -1427,6 +1427,18 @@
             "description": "Listing exchange code",
             "title": "Exchange",
             "type": "string"
+          },
+          "expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Net expectancy (%) of the row's strategy at the detector's default horizon (20 bars), from the same home-index stats row as edge_status; null without one (#324).",
+            "title": "Expectancy Pct"
           },
           "grade": {
             "enum": [
@@ -7026,6 +7038,18 @@
             "description": "Listing exchange code",
             "title": "Exchange",
             "type": "string"
+          },
+          "expectancy_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Net expectancy (%) of the row's strategy at the detector's default horizon (20 bars), from the same home-index stats row as edge_status; null without one (#324).",
+            "title": "Expectancy Pct"
           },
           "formation_start_timestamp": {
             "title": "Formation Start Timestamp",

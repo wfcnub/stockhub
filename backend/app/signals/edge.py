@@ -185,7 +185,8 @@ def annotate_screener_rows(
     rows: list[dict[str, Any]],
     strategy_of: Callable[[dict[str, Any]], str | None],
 ) -> list[dict[str, Any]]:
-    """Set ``edge_status`` on each screener row from its strategy's 20-bar stats.
+    """Set ``edge_status`` and ``expectancy_pct`` on each screener row from its strategy's
+    20-bar stats row in the ticker's home index scope (``label_row``; #318, #324).
 
     ``strategy_of(row)`` returns the row's strategy id, or ``None`` when the row is
     not a gradable signal (e.g. a triangle still in ``potential`` state), which maps
@@ -198,6 +199,7 @@ def annotate_screener_rows(
     except KeyError:
         for row in rows:
             row["edge_status"] = UNPROVEN
+            row["expectancy_pct"] = None
         return rows
     strategies = {s for s in (strategy_of(r) for r in rows) if s}
     h = detector.grading_config.default_horizon
@@ -224,4 +226,6 @@ def annotate_screener_rows(
             else None
         )
         row["edge_status"] = edge_status_of_row(found) if sid else UNPROVEN
+        # Same row as the badge, so the badge and its number share one scope (#324).
+        row["expectancy_pct"] = found.expectancy_pct if found is not None else None
     return rows
