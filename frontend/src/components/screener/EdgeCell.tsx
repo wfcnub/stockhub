@@ -3,21 +3,19 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { Button } from '@/components/ui/button';
-import { formatCompactEdgeCell } from '@/lib/signalAudit';
+import { HOME_INDEX_SCOPE, formatCompactEdgeCell } from '@/lib/signalAudit';
 import type { AuditStats, EdgeStatus } from '@/types';
 
 export interface EdgeCellProps {
   symbol: string;
   stats: AuditStats | null;
   edgeStatus: EdgeStatus | null;
-  /** The status is the pooled all-markets label, not this ticker's home index. */
-  edgeAllMarkets?: boolean;
   expanded: boolean;
   onToggle: () => void;
 }
 
 /** Screener "Edge (+20d)" cell: compact excess return, edge-gate badge (#186) and the audit-row toggle. */
-export function EdgeCell({ symbol, stats, edgeStatus, edgeAllMarkets = false, expanded, onToggle }: EdgeCellProps) {
+export function EdgeCell({ symbol, stats, edgeStatus, expanded, onToggle }: EdgeCellProps) {
   const edge = formatCompactEdgeCell(stats);
   return (
     <div className="flex items-center gap-1.5">
@@ -51,7 +49,7 @@ export function EdgeCell({ symbol, stats, edgeStatus, edgeAllMarkets = false, ex
           <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
         </span>
       </Button>
-      <EdgeStatusBadge status={edgeStatus} allMarkets={edgeAllMarkets} expectancyPct={stats?.expectancy_pct} />
+      <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={stats?.expectancy_pct} />
     </div>
   );
 }

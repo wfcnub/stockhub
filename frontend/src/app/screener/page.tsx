@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
-import { applyEdgeGate, resolveEdgeStatus } from '@/lib/signalAudit';
+import { applyEdgeGate, resolveTickerEdgeStatus } from '@/lib/signalAudit';
 import { applyMarketParams, liquidityCurrency } from '@/lib/markets';
 import type { MarketFilter } from '@/lib/markets';
 import {
@@ -48,7 +48,6 @@ import {
   resolveTriangleState,
   summarizeDivergences,
   summarizeTriangles,
-  triangleStrategyId,
   triangleTickerHref,
   updateDivergenceWindow,
 } from '@/lib/screenerLogic';
@@ -303,9 +302,9 @@ function ScreenerContent() {
           grade: gradeFilter,
         }),
         showExperimental,
-        (item) => resolveEdgeStatus(detectors, 'divergence', item.strategy_type, item.edge_status),
+        (item) => resolveTickerEdgeStatus(item.edge_status),
       ),
-    [gradeFilter, divergenceResults, signalFilter, strategyFilter, showExperimental, detectors],
+    [gradeFilter, divergenceResults, signalFilter, strategyFilter, showExperimental],
   );
   const filteredDivergenceResults = divergenceGate.visible;
 
@@ -318,7 +317,7 @@ function ScreenerContent() {
           effectiveTriangleState,
         ),
         showExperimental,
-        (item) => resolveEdgeStatus(detectors, 'triangle', triangleStrategyId(item), item.edge_status),
+        (item) => resolveTickerEdgeStatus(item.edge_status),
       ),
     [
       effectiveTriangleState,
@@ -327,7 +326,6 @@ function ScreenerContent() {
       triangleDirectionFilter,
       triangleMinConfidence,
       showExperimental,
-      detectors,
     ],
   );
   const filteredTriangleResults = triangleGate.visible;

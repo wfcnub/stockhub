@@ -20,6 +20,9 @@ import {
   toggleDetector,
 } from '@/lib/chartPageState';
 import {
+  ALL_MARKETS_SCOPE,
+  EDGE_ALL_MARKETS_LABEL,
+  THIS_TICKER_SCOPE,
   describeTrackRecordEdge,
   formatRatePct,
   formatSignedPct,
@@ -28,13 +31,16 @@ import {
   getOutcomeAtHorizon,
   getStatusLabel,
   isLowSample,
+  statsScopeFromApi,
   toEdgeStatus,
 } from '@/lib/signalAudit';
+import type { StatsScope } from '@/lib/signalAudit';
 import { formatPrice } from '@/lib/format';
 import { JOURNAL_WRITES_ENABLED } from '@/lib/api';
 import { PAPER_TRADE_NOTE, buildPaperTradeHref } from '@/lib/journal';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { MaturityBadge } from '@/components/common/MaturityBadge';
+import { StatsScopeTag } from '@/components/common/StatsScopeTag';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -47,6 +53,8 @@ import { cn } from '@/lib/utils';
 
 export interface SignalAuditPanelProps {
   symbol: string;
+  /** The ticker's home index (e.g. `JCI`), the scope of its similar-setup stats (#323). */
+  homeIndex?: string | null;
   detectors?: readonly DetectorRegistryEntry[];
   histLayers: DetectorId[];
   horizon: SignalAuditHorizon;
@@ -94,18 +102,24 @@ function AuditStatsCard({
   horizon,
   matchedKeys,
   maturity,
+  scope,
 }: {
   title: string;
   stats: AuditStats | SimilarAuditStats | undefined;
   horizon: SignalAuditHorizon;
   matchedKeys?: Record<string, string>;
   maturity?: DetectorRegistryEntry['maturity'];
+  /** Where the numbers come from (#323). */
+  scope?: StatsScope;
 }) {
   if (!stats || (stats.n === 0 && stats.pending === 0)) {
     return (
       <div className="space-y-1.5 rounded-lg border border-dashed bg-muted/20 p-3 text-xs">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-medium text-foreground">{title}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="font-medium text-foreground">{title}</span>
+            <StatsScopeTag scope={scope} />
+          </span>
           <Badge variant="outline" className="text-[10px]">
             Low sample
           </Badge>
@@ -127,6 +141,7 @@ function AuditStatsCard({
         <div className="flex items-center gap-1.5">
           <span className="font-semibold text-foreground">{title}</span>
           <MaturityBadge maturity={maturity} />
+          <StatsScopeTag scope={scope} />
         </div>
         {winDisplay.lowSample ? (
           <Badge variant="secondary" className="text-[10px]">
@@ -337,6 +352,7 @@ function PinnedSignalInspector({
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Recent similar setups (+{similarSignals.horizon}d)
             </span>
+            <StatsScopeTag scope={statsScopeFromApi(similarSignals.scope)} className="mr-auto" />
             {isLowSample(similarSignals.stats) ? (
               <Badge variant="secondary" className="text-[10px]">
                 Low sample
@@ -370,6 +386,7 @@ function PinnedSignalInspector({
 
 export function SignalAuditPanel({
   symbol,
+  homeIndex = null,
   detectors = CHART_DETECTOR_REGISTRY,
   histLayers,
   horizon,
@@ -432,7 +449,7 @@ export function SignalAuditPanel({
                     <MaturityBadge maturity={detector.maturity} />
                     <EdgeStatusBadge
                       status={detector.edgeStatus}
-                      allMarkets
+                      scope={ALL_MARKETS_SCOPE}
                       expectancyPct={trackHorizonStats?.expectancy_pct}
                     />
                   </div>
@@ -450,7 +467,7 @@ export function SignalAuditPanel({
                   className="flex flex-wrap items-center gap-1.5 pl-0.5"
                   data-testid={`audit-no-edge-${detector.id}`}
                 >
-                  <EdgeStatusBadge status="no_edge" allMarkets />
+                  <EdgeStatusBadge status="no_edge" scope={ALL_MARKETS_SCOPE} />
                   <span className="text-[10px] text-muted-foreground">
                     {noEdgeStrategies.map((s) => formatStrategyLabel(s.id)).join(', ')}
                   </span>
@@ -468,7 +485,7 @@ export function SignalAuditPanel({
 
               {trackEdge && trackEdge.verdict !== 'empty' ? (
                 <p className={cn('text-[10px] leading-snug tabular-nums', verdictTextClass(trackEdge.verdict))}>
-                  Track record (+{horizon}d): {trackEdge.label}
+                  Track record (+{horizon}d, {EDGE_ALL_MARKETS_LABEL}): {trackEdge.label}
                   {trackEdge.detail ? ` · ${trackEdge.detail}` : ''}
                 </p>
               ) : null}
@@ -604,6 +621,7 @@ export function SignalAuditPanel({
                   stats={summaryMap?.[detector.id]}
                   horizon={horizon}
                   maturity={detector.maturity}
+                  scope={THIS_TICKER_SCOPE}
                 />
               );
             })}
@@ -658,6 +676,7 @@ export function SignalAuditPanel({
                   horizon={horizon}
                   matchedKeys={similar?.matched_keys}
                   maturity={detector.maturity}
+                  scope={{ kind: 'index', code: homeIndex?.trim().toUpperCase() || null }}
                 />
               );
             })}

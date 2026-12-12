@@ -143,6 +143,8 @@ export interface TickerChartProps {
   /** Quote currency and asset class (#147): set the price precision of the axis, labels and readout. */
   currency?: string | null;
   assetClass?: string | null;
+  /** The ticker's home index (e.g. `JCI`), shown as the scope of the audit panel's similar-setup stats (#323). */
+  homeIndex?: string | null;
   detectors?: readonly DetectorRegistryEntry[];
   data: ChartDataPoint[];
   divergences: DivergenceEvent[];
@@ -187,6 +189,7 @@ export function TickerChart({
   symbol,
   currency = null,
   assetClass = null,
+  homeIndex = null,
   detectors = CHART_DETECTOR_REGISTRY,
   data,
   divergences,
@@ -970,6 +973,7 @@ export function TickerChart({
 
   const auditPanelProps = {
     symbol,
+    homeIndex,
     detectors,
     histLayers,
     horizon,

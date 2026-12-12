@@ -272,6 +272,7 @@ export default function TickerDetailPage() {
         symbol={symbol}
         currency={ticker?.currency}
         assetClass={ticker?.asset_class}
+        homeIndex={ticker?.index}
         detectors={detectors}
         data={rawChartData}
         divergences={divergences}

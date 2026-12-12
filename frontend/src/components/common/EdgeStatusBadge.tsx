@@ -3,11 +3,12 @@
 import { CircleHelp, FlaskConical, TrendingUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { EdgeStatus } from '@/types';
+import type { StatsScope } from '@/lib/signalAudit';
 import {
-  EDGE_ALL_MARKETS_HINT,
   EDGE_ALL_MARKETS_LABEL,
   EDGE_EXPECTANCY_HINT,
   EDGE_STATUS_COPY,
+  describeStatsScope,
   formatEdgeExpectancy,
 } from '@/lib/signalAudit';
 import { Badge } from '@/components/ui/badge';
@@ -34,8 +35,11 @@ export interface EdgeStatusBadgeProps {
   className?: string;
   /** Absolute expectancy (average net return per signal, %) shown next to the label (#302). */
   expectancyPct?: number | null;
-  /** The label is pooled across all markets (`GET /detectors`), not the ticker's home index. */
-  allMarkets?: boolean;
+  /**
+   * Where the label comes from (#323). `all` (the pooled `GET /detectors` label) adds "· all markets" to the
+   * badge; other scopes only add a line to the description.
+   */
+  scope?: StatsScope | null;
 }
 
 /**
@@ -47,7 +51,7 @@ export function EdgeStatusBadge({
   interactive = true,
   className,
   expectancyPct,
-  allMarkets = false,
+  scope = null,
 }: EdgeStatusBadgeProps) {
   if (!status) {
     return null;
@@ -70,21 +74,17 @@ export function EdgeStatusBadge({
     );
 
   const baseCopy = EDGE_STATUS_COPY[status];
-  const copy = allMarkets
+  const allMarkets = scope?.kind === 'all';
+  const copy = scope
     ? {
-        label: `${baseCopy.label} · ${EDGE_ALL_MARKETS_LABEL}`,
-        description: `${baseCopy.description} ${EDGE_ALL_MARKETS_HINT}`,
+        label: allMarkets ? `${baseCopy.label} · ${EDGE_ALL_MARKETS_LABEL}` : baseCopy.label,
+        description: `${baseCopy.description} ${describeStatsScope(scope).hint}`,
       }
     : baseCopy;
   const Icon = STATUS_ICONS[status];
   const badgeClasses = cn('gap-1 text-[10px] font-semibold', STATUS_CLASSES[status], className);
   const badge = (
-    <Badge
-      variant="outline"
-      className={badgeClasses}
-      data-edge-status={status}
-      data-edge-scope={allMarkets ? 'all' : undefined}
-    >
+    <Badge variant="outline" className={badgeClasses} data-edge-status={status} data-edge-scope={scope?.kind}>
       <Icon className="size-2.5 shrink-0" aria-hidden="true" />
       {copy.label}
     </Badge>

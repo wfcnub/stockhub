@@ -145,54 +145,53 @@ export function toEdgeStatus(value: unknown): EdgeStatus | null {
 }
 
 /**
- * Detector and strategy labels from `GET /detectors` read the pooled `scope="ALL"` stats, which mix IDX and
- * US ETF outcomes (API_CONTRACT v1.27.3). Per-ticker labels come from the ticker's home index instead.
+ * Edge label of one ticker's row (screener, confluence): the backend reads only the ticker's home index scope
+ * and sends `unproven` when that scope has no stats (API_CONTRACT v1.27.3, #318). The pooled detector and
+ * strategy labels from `GET /detectors` mix every market, so they never stand in for a row (#323).
+ * Returns null when the row carries no status (older backends), which never hides a row.
  */
+export function resolveTickerEdgeStatus(rowStatus: unknown): EdgeStatus | null {
+  return toEdgeStatus(rowStatus);
+}
+
+// ============ Stats scope (#323) ============
+
+/** `GET /detectors` labels and stats read the pooled `scope="ALL"`, which mixes IDX and US ETF outcomes. */
 export const EDGE_ALL_MARKETS_LABEL = 'all markets';
 export const EDGE_ALL_MARKETS_HINT =
   "Pooled across all markets (IDX and US ETFs), not measured on this ticker's home index alone.";
 
-export interface EdgeVerdict {
-  status: EdgeStatus | null;
-  /** True when the status fell back to the pooled detector or strategy label (all markets). */
-  allMarkets: boolean;
+/** Where a stats number comes from: every market pooled, one index scope, or the ticker's own signals. */
+export type StatsScope = { kind: 'all' } | { kind: 'index'; code: string | null } | { kind: 'ticker' };
+
+export const ALL_MARKETS_SCOPE: StatsScope = { kind: 'all' };
+/** A ticker's row label: its home index scope, code not known to the row. */
+export const HOME_INDEX_SCOPE: StatsScope = { kind: 'index', code: null };
+export const THIS_TICKER_SCOPE: StatsScope = { kind: 'ticker' };
+
+export interface StatsScopeCopy {
+  label: string;
+  hint: string;
 }
 
-/**
- * Resolves the edge-gate verdict for a screener row or chart layer, and where it came from.
- * Most specific wins: the row's own status (home index), then the strategy's, then the detector version's
- * (both pooled across all markets). Status is null when the backend has not reported any (pre-v1.4.0).
- */
-export function resolveEdgeVerdict(
-  registry: readonly DetectorRegistryEntry[],
-  detectorId: string,
-  strategyId?: string | null,
-  rowStatus?: unknown,
-): EdgeVerdict {
-  const fromRow = toEdgeStatus(rowStatus);
-  if (fromRow) return { status: fromRow, allMarkets: false };
-  const detector = registry.find((item) => item.id === detectorId);
-  if (!detector) return { status: null, allMarkets: false };
-  if (strategyId) {
-    const strategy = detector.strategies.find((item) => item.id === strategyId);
-    const fromStrategy = toEdgeStatus(strategy?.edge_status);
-    if (fromStrategy) return { status: fromStrategy, allMarkets: true };
+/** Maps an API `scope` field (`ALL` or an index code such as `JCI`) to a stats scope; null when absent. */
+export function statsScopeFromApi(scope: string | null | undefined): StatsScope | null {
+  const code = scope?.trim().toUpperCase();
+  if (!code) return null;
+  return code === 'ALL' ? { kind: 'all' } : { kind: 'index', code };
+}
+
+export function describeStatsScope(scope: StatsScope): StatsScopeCopy {
+  switch (scope.kind) {
+    case 'all':
+      return { label: 'All markets', hint: EDGE_ALL_MARKETS_HINT };
+    case 'index':
+      return scope.code
+        ? { label: `${scope.code} only`, hint: `Only signals from tickers in the ${scope.code} index scope.` }
+        : { label: 'Home index', hint: "Only signals from tickers in this ticker's home index." };
+    case 'ticker':
+      return { label: 'This ticker', hint: "Only this ticker's own signals." };
   }
-  const fromDetector = toEdgeStatus(detector.edgeStatus);
-  return { status: fromDetector, allMarkets: fromDetector !== null };
-}
-
-/**
- * Resolves the edge-gate verdict for a screener row or chart layer (status only; see `resolveEdgeVerdict`).
- * Returns null when the backend has not reported any status, which never hides a row.
- */
-export function resolveEdgeStatus(
-  registry: readonly DetectorRegistryEntry[],
-  detectorId: string,
-  strategyId?: string | null,
-  rowStatus?: unknown,
-): EdgeStatus | null {
-  return resolveEdgeVerdict(registry, detectorId, strategyId, rowStatus).status;
 }
 
 /** Whether the edge gate hides a row by default: only a proven `no_edge` verdict does. */

@@ -10,8 +10,9 @@ import {
   formatStatCount,
   applyEdgeGate,
   isEdgeGated,
-  resolveEdgeStatus,
-  resolveEdgeVerdict,
+  describeStatsScope,
+  resolveTickerEdgeStatus,
+  statsScopeFromApi,
   toEdgeStatus,
   buildSignalMarkers,
   describeTrackRecordEdge,
@@ -212,35 +213,26 @@ describe('edge gate (#186)', () => {
     expect(toEdgeStatus(null)).toBeNull();
   });
 
-  it('prefers the row status, then the strategy, then the detector version', () => {
-    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_AGGRESSIVE', 'edge')).toBe('edge');
-    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_CONFIRMED')).toBe('unproven');
-    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_AGGRESSIVE')).toBe('no_edge');
-    // Strategy without a status falls back to the detector version.
-    expect(resolveEdgeStatus(registry, 'divergence', 'BULLISH_EMERGING')).toBe('no_edge');
-    expect(resolveEdgeStatus(registry, 'triangle', 'BREAKOUT_BULLISH')).toBe('edge');
+  it('reads only the row status, never the pooled strategy or detector label (#323)', () => {
+    expect(resolveTickerEdgeStatus('edge')).toBe('edge');
+    expect(resolveTickerEdgeStatus('unproven')).toBe('unproven');
+    // The registry here says no_edge for BULLISH_AGGRESSIVE (all markets); a row without a status stays unknown.
+    expect(registry.find((d) => d.id === 'divergence')?.edgeStatus).toBe('no_edge');
+    expect(resolveTickerEdgeStatus(undefined)).toBeNull();
+    expect(resolveTickerEdgeStatus(null)).toBeNull();
+    expect(resolveTickerEdgeStatus('EDGE')).toBeNull();
+    expect(isEdgeGated(resolveTickerEdgeStatus(undefined))).toBe(false);
   });
 
-  it('marks strategy and detector fallbacks as pooled across all markets, never the row status', () => {
-    expect(resolveEdgeVerdict(registry, 'divergence', 'BULLISH_AGGRESSIVE', 'edge')).toEqual({
-      status: 'edge',
-      allMarkets: false,
-    });
-    expect(resolveEdgeVerdict(registry, 'divergence', 'BULLISH_AGGRESSIVE')).toEqual({
-      status: 'no_edge',
-      allMarkets: true,
-    });
-    expect(resolveEdgeVerdict(registry, 'divergence', 'BULLISH_EMERGING')).toEqual({
-      status: 'no_edge',
-      allMarkets: true,
-    });
-    expect(resolveEdgeVerdict(registry, 'unknown_detector', null)).toEqual({ status: null, allMarkets: false });
-  });
-
-  it('returns null when no backend status exists (pre-v1.4.0), so nothing is hidden', () => {
-    expect(resolveEdgeStatus(CHART_DETECTOR_REGISTRY, 'divergence', 'BULLISH_AGGRESSIVE')).toBeNull();
-    expect(resolveEdgeStatus(registry, 'unknown_detector', null)).toBeNull();
-    expect(isEdgeGated(null)).toBe(false);
+  it('names the scope a number comes from (#323)', () => {
+    expect(statsScopeFromApi('ALL')).toEqual({ kind: 'all' });
+    expect(statsScopeFromApi('jci')).toEqual({ kind: 'index', code: 'JCI' });
+    expect(statsScopeFromApi(undefined)).toBeNull();
+    expect(describeStatsScope({ kind: 'all' }).label).toBe('All markets');
+    expect(describeStatsScope({ kind: 'all' }).hint).toMatch(/IDX and US ETFs/);
+    expect(describeStatsScope({ kind: 'index', code: 'US_ETF' }).label).toBe('US_ETF only');
+    expect(describeStatsScope({ kind: 'index', code: null }).label).toBe('Home index');
+    expect(describeStatsScope({ kind: 'ticker' }).label).toBe('This ticker');
   });
 
   it('hides only no_edge rows by default and shows every state when opted in', () => {

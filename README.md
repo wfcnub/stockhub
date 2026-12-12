@@ -133,6 +133,10 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 - Edge gate label (#302): a strategy that passes the gate is labelled "Beats random entry" (the 95% CI of its excess
   over a random entry on the same tickers is above zero), with its absolute expectancy next to it (`avg +0.84%`) on
   the screener, the chart's signal panel, the Lab and the Versions page
+- Edge scope (#323): a row's label comes only from the ticker's home index (`unproven` when it has no stats); the
+  pooled detector and strategy labels never stand in for it. Detector-level labels and track records read all markets
+  pooled (IDX and US ETFs) and say "all markets"; the chart's signal panel tags each summary "This ticker", the home
+  index (`JCI only`) or "All markets"
 - "Add to watchlist" in each expanded row
 - Market bar (#148): Exchange and Asset class filters for every tab, sent to the server as `exchange` and
   `asset_class` and kept in the URL. Rows outside IDX show their exchange, link to `/tickers/EXCHANGE:SYMBOL`, and
