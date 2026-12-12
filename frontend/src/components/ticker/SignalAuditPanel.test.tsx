@@ -297,12 +297,16 @@ describe('SignalAuditPanel', () => {
     expect(screen.getByText('-2.4%')).toBeInTheDocument();
     expect(screen.getByText(/Invalidated on bar \+14/i)).toBeInTheDocument();
 
-    // "Log trade" opens the journal with this signal prefilled (#191)
-    const logTrade = screen.getByRole('link', { name: /Log trade/ });
+    // "Log as paper trade" opens the journal with this signal prefilled (#191, #305)
+    const logTrade = screen.getByRole('link', { name: /Log as paper trade/ });
     const href = new URL(logTrade.getAttribute('href') ?? '', 'http://x');
     expect(href.pathname).toBe('/journal');
+    expect(href.searchParams.get('paper')).toBe('1');
     expect(href.searchParams.get('symbol')).toBe('BBNI');
     expect(href.searchParams.get('signal_event_id')).toBe(String(SAMPLE_EVENT.id));
+    expect(href.searchParams.get('signal_date')).toBe(SAMPLE_EVENT.signal_date.slice(0, 10));
+    expect(href.searchParams.get('horizon')).toBeTruthy();
+    expect(href.searchParams.get('entry_price')).toBeNull();
 
     // View summary has low sample (n=1) and negative CI wording
     expect(screen.getByText('Low sample (n=1)')).toBeInTheDocument();

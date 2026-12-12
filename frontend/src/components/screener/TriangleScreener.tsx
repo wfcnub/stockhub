@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
 import { Amount } from '@/components/screener/AmountCurrency';
+import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatNumber } from '@/lib/format';
 import {
   getTriangleConfidenceTier,
@@ -275,6 +276,18 @@ export function TriangleScreener({
             volume_tier: getTriangleVolumeTier(item.volume_ratio),
           }}
           auditHref={`${baseHref}${sep}hist=triangle&horizon=20`}
+          paperTrade={
+            item.breakout_direction
+              ? {
+                  symbol: item.symbol,
+                  detector: 'Triangle',
+                  subType: `${formatTriangleType(item.triangle_type)} ${item.state}`,
+                  signalDate: isoDateFromUnix(item.signal_timestamp),
+                  direction: item.breakout_direction,
+                  stopPrice: item.invalidation_level,
+                }
+              : null
+          }
         />
       );
     },
