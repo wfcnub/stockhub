@@ -168,8 +168,12 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
   date count, entered at the open of the first bar after they were seen (T+1 open)
 - Per detector: live trades in the rolling window (open ones, and signals that resolved before entry, too), live
   expectancy next to the graded expectancy of the same trades, the lag cost between them, the home index return over
-  the same holding periods and the excess over it, win rate, average lag in bars, and a shadow paper portfolio
+  the same holding periods and the excess over it, win rate, detection lag, and a shadow paper portfolio
   (return, max drawdown, equity sparkline)
+- Detection lag (#304): the share of live signals already resolved before the live entry
+  (`resolved_before_entry / live_signals`) and the average bars from the signal to the entry (`avg_lag_bars`); a
+  detector with at least 10 live signals and half or more gone before entry is flagged "Mostly too late" in its row and
+  in a note above the table
 - Status badges in neutral wording: below zero (live), above zero (live), low sample (under 30 trades by default), no
   live data. They give the sign of the mean, not a significance test: paper, in-sample results and not a validated
   edge; detectors below zero are also listed in a note above the table

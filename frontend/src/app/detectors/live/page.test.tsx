@@ -88,6 +88,8 @@ const LEADERBOARD: ShadowLeaderboardResponse = {
     }),
     row({
       detector_id: 'divergence',
+      live_signals: 30,
+      resolved_before_entry: 18,
       window_trades: 30,
       window_expectancy_pct: -0.6,
       window_graded_expectancy_pct: -0.2,
@@ -95,7 +97,14 @@ const LEADERBOARD: ShadowLeaderboardResponse = {
       avg_lag_bars: 1.2,
       status: 'below_zero',
     }),
-    row({ detector_id: 'triangle', window_trades: 3, window_expectancy_pct: 1.5, status: 'low_sample' }),
+    row({
+      detector_id: 'triangle',
+      live_signals: 4,
+      resolved_before_entry: 3,
+      window_trades: 3,
+      window_expectancy_pct: 1.5,
+      status: 'low_sample',
+    }),
     row({ detector_id: 'rs_breakout' }),
   ],
 };
@@ -154,7 +163,22 @@ describe('ShadowLeaderboardPage', () => {
     expect(pivot.getByText('+0.18%')).toBeInTheDocument();
     expect(pivot.getByText('55.0%')).toBeInTheDocument();
     expect(pivot.getByText('9 open')).toBeInTheDocument();
-    expect(pivot.getByText('2 gone before entry')).toBeInTheDocument();
+    // Detection lag (#304): 2 of 42 live signals resolved before entry.
+    const pivotLag = pivot.getByTestId('shadow-detection-lag');
+    expect(pivotLag).toHaveTextContent('5% gone before entry');
+    expect(pivotLag).toHaveTextContent('avg 1.0 bars to entry');
+    expect(pivotLag).toHaveAttribute('data-late', 'false');
+    // 18 of 30 resolved before entry: flagged in the row and in a note above the table.
+    const divergenceLag = within(rows[1]).getByTestId('shadow-detection-lag');
+    expect(divergenceLag).toHaveTextContent('60% gone before entry');
+    expect(divergenceLag).toHaveTextContent('Mostly too late');
+    expect(divergenceLag).toHaveAttribute('data-late', 'true');
+    expect(screen.getByTestId('shadow-late-note')).toHaveTextContent(
+      'Mostly too late to trade: Bullish RSI divergence.',
+    );
+    // 3 of 4 is a high share but too few signals to flag.
+    expect(within(rows[2]).getByTestId('shadow-detection-lag')).toHaveAttribute('data-late', 'false');
+    expect(within(rows[3]).getByTestId('shadow-detection-lag')).toHaveTextContent('—no live entries');
     // Index return and excess over the same holding periods.
     expect(pivot.getByText('+0.61%')).toBeInTheDocument();
     expect(pivot.getByText('+0.23%')).toBeInTheDocument();

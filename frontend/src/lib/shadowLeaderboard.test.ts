@@ -3,6 +3,9 @@ import type { ShadowDetectorRow } from '@/types';
 import {
   DEFAULT_WINDOW_DAYS,
   buildShadowLeaderboardSearchParams,
+  LATE_MIN_SIGNALS,
+  detectionLag,
+  formatLagBars,
   lagCostPct,
   parseShadowLeaderboardUrlState,
   shadowStatusCopy,
@@ -84,5 +87,23 @@ describe('shadow leaderboard helpers', () => {
     expect(sparklinePoints([], 60, 20)).toBe('');
     expect(sparklinePoints([100], 60, 20)).toBe('30,10');
     expect(sparklinePoints([100, 110, 105], 60, 20)).toBe('1,19 30,1 59,10');
+  });
+});
+
+describe('detection lag (#304)', () => {
+  it('is the share of live signals resolved before entry', () => {
+    expect(detectionLag({ live_signals: 40, resolved_before_entry: 10 })).toEqual({ goneShare: 0.25, late: false });
+    expect(detectionLag({ live_signals: 0, resolved_before_entry: 0 })).toEqual({ goneShare: null, late: false });
+  });
+
+  it('flags a detector when at least half its signals arrive too late, with enough signals', () => {
+    expect(detectionLag({ live_signals: 20, resolved_before_entry: 10 }).late).toBe(true);
+    expect(detectionLag({ live_signals: 20, resolved_before_entry: 9 }).late).toBe(false);
+    expect(detectionLag({ live_signals: LATE_MIN_SIGNALS - 1, resolved_before_entry: 8 }).late).toBe(false);
+  });
+
+  it('writes the average bars to entry', () => {
+    expect(formatLagBars(1.24)).toBe('avg 1.2 bars to entry');
+    expect(formatLagBars(null)).toBe('no live entries');
   });
 });

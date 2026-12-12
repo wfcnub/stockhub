@@ -1870,7 +1870,7 @@ function shadowLeaderboard(q) {
       row(
         'triangle',
         {
-          live_signals: 19,
+          live_signals: 70,
           pending: 1,
           window_trades: 31,
           window_expectancy_pct: -0.6,
@@ -1878,9 +1878,9 @@ function shadowLeaderboard(q) {
           window_index_return_pct: 0.3,
           window_excess_pct: -0.9,
           window_index_trades: 29,
-          resolved_before_entry: 1,
+          resolved_before_entry: 38,
           window_win_rate: 0.43,
-          avg_lag_bars: 1.2,
+          avg_lag_bars: 3.4,
           status: 'below_zero',
         },
         [

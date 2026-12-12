@@ -164,6 +164,11 @@ test.describe('live detector leaderboard (#154)', () => {
       'Below zero (live)',
     );
     await expect(page.getByTestId('shadow-sparkline')).toHaveCount(2);
+    // Detection lag (#304): triangle has 38 of 70 live signals gone before entry.
+    await expect(page.getByTestId('shadow-late-note')).toContainText('Triangle');
+    await expect(page.locator('[data-testid="shadow-detection-lag"][data-late="true"]')).toContainText(
+      '54% gone before entry',
+    );
 
     await page.getByRole('combobox', { name: 'Rolling window' }).click();
     await page.getByRole('option', { name: '180 days' }).click();
