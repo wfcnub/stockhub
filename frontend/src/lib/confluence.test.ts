@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   CONFLUENCE_COMPONENTS,
   DEFAULT_CONFLUENCE_STATE,
+  ZERO_FRESHNESS_NOTE,
   buildConfluenceSearchParams,
   describeMissing,
   describeSignalTiming,
+  hasZeroFreshnessOnly,
   noProvenEdge,
   parseConfluenceUrlState,
   strategyLabel,
@@ -79,5 +81,35 @@ describe('confluence copy', () => {
   it('spots a page where no row gets edge credit', () => {
     expect(noProvenEdge([{ components: { edge: 0 } }, { components: { edge: 0 } }])).toBe(true);
     expect(noProvenEdge([{ components: { edge: 0 } }, { components: { edge: 0.4 } }])).toBe(false);
+  });
+
+  it('shows the zero-freshness note only for scored rows where no signal has a decay window (#331)', () => {
+    const baseComponents = { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.5 };
+    const noWindow = {
+      event_id: 1,
+      detector_id: 'divergence',
+      detector_version: '1.0.0',
+      strategy_id: 'BULLISH_CONFIRMED',
+      direction: 'bullish' as const,
+      sub_type: 'regular',
+      signal_date: '2026-12-08',
+      age_bars: 2,
+      edge_status: 'unproven' as const,
+      edge_window_bars: null,
+      half_edge_bars: null,
+    };
+    const withWindow = { ...noWindow, event_id: 2, edge_window_bars: 20, half_edge_bars: 10 };
+
+    expect(ZERO_FRESHNESS_NOTE).toBe(
+      'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.',
+    );
+    expect(hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow] })).toBe(true);
+    expect(hasZeroFreshnessOnly({ score: null, components: baseComponents, signals: [noWindow] })).toBe(false);
+    expect(hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow, withWindow] })).toBe(
+      false,
+    );
+    expect(
+      hasZeroFreshnessOnly({ score: 52, components: { ...baseComponents, freshness: 0.85 }, signals: [withWindow] }),
+    ).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { ZERO_FRESHNESS_NOTE } from '@/lib/confluence';
 import type { ConfluenceItem } from '@/types';
 import { ConfluenceTable } from './ConfluenceTable';
 
@@ -64,5 +65,48 @@ describe('ConfluenceTable', () => {
   it('says so when nothing matches', () => {
     render(<ConfluenceTable items={[]} direction="bearish" rankOffset={0} isLoading={false} />);
     expect(screen.getByText('No ticker has a live signal in this direction with these filters.')).toBeInTheDocument();
+  });
+
+  it('renders an empty score and reason when score is null while keeping all five components (#331)', () => {
+    const nullScored: ConfluenceItem = {
+      ...item,
+      symbol: 'GOTO',
+      score: null,
+      score_reason: 'no proven signal',
+      signals: [{ ...item.signals[0], edge_status: 'no_edge' }],
+    };
+    render(<ConfluenceTable items={[nullScored]} direction="bullish" rankOffset={0} isLoading={false} />);
+    const row = screen.getByTestId('confluence-row');
+    expect(within(row).getByTestId('confluence-score')).toHaveTextContent('—');
+    expect(within(row).getByTestId('confluence-score-reason')).toHaveTextContent('no proven signal');
+    for (const label of ['Edge', 'Agreement', 'Freshness', 'Liquidity', 'Fundamentals']) {
+      expect(within(row).getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(within(row).queryByTestId('confluence-freshness-note')).not.toBeInTheDocument();
+  });
+
+  it('shows the zero-freshness note only when every signal lacks a decay window and freshness is 0 (#331)', () => {
+    const zeroFreshness: ConfluenceItem = {
+      ...item,
+      symbol: 'BBCA',
+      score: 36.2,
+      score_reason: null,
+      components: { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
+      signals: [item.signals[0]],
+    };
+    const withWindow: ConfluenceItem = {
+      ...item,
+      symbol: 'TLKM',
+      score: 68.5,
+      score_reason: null,
+      components: { edge: 1, agreement: 0.5, freshness: 0.85, liquidity: 1, fundamentals: 0.55 },
+      signals: [item.signals[1]],
+    };
+    render(
+      <ConfluenceTable items={[zeroFreshness, withWindow]} direction="bullish" rankOffset={0} isLoading={false} />,
+    );
+    const [firstRow, secondRow] = screen.getAllByTestId('confluence-row');
+    expect(within(firstRow).getByTestId('confluence-freshness-note')).toHaveTextContent(ZERO_FRESHNESS_NOTE);
+    expect(within(secondRow).queryByTestId('confluence-freshness-note')).not.toBeInTheDocument();
   });
 });

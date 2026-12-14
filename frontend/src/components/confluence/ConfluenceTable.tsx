@@ -7,7 +7,14 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { CONFLUENCE_COMPONENTS, describeMissing, describeSignalTiming, strategyLabel } from '@/lib/confluence';
+import {
+  CONFLUENCE_COMPONENTS,
+  ZERO_FRESHNESS_NOTE,
+  describeMissing,
+  describeSignalTiming,
+  hasZeroFreshnessOnly,
+  strategyLabel,
+} from '@/lib/confluence';
 import { formatDecimal, formatInteger, formatRupiahCompact } from '@/lib/format';
 import { tickerHref } from '@/lib/symbols';
 import { cn } from '@/lib/utils';
@@ -137,12 +144,40 @@ export function ConfluenceTable({ items, direction, rankOffset, isLoading }: Con
                     {[item.sector, item.index_code].filter(Boolean).join(' · ')}
                   </div>
                 </TableCell>
-                <TableCell className="text-right">
-                  <div className="text-base font-semibold tabular-nums">{formatDecimal(item.score, 1)}</div>
-                  <Bar value={item.score / 100} className="ml-auto w-16" />
+                <TableCell className="text-right whitespace-normal">
+                  {item.score === null ? (
+                    <>
+                      <div
+                        data-testid="confluence-score"
+                        className="text-base font-semibold tabular-nums text-muted-foreground"
+                      >
+                        —
+                      </div>
+                      {item.score_reason ? (
+                        <div data-testid="confluence-score-reason" className="text-xs text-muted-foreground">
+                          {item.score_reason}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <div data-testid="confluence-score" className="text-base font-semibold tabular-nums">
+                        {formatDecimal(item.score, 1)}
+                      </div>
+                      <Bar value={item.score / 100} className="ml-auto w-16" />
+                    </>
+                  )}
                 </TableCell>
-                <TableCell>
+                <TableCell className="whitespace-normal">
                   <ComponentBars components={item.components} />
+                  {hasZeroFreshnessOnly(item) ? (
+                    <p
+                      data-testid="confluence-freshness-note"
+                      className="mt-1.5 max-w-64 text-[11px] leading-snug text-muted-foreground"
+                    >
+                      {ZERO_FRESHNESS_NOTE}
+                    </p>
+                  ) : null}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {item.median_traded_value_20d === null ? '-' : formatRupiahCompact(item.median_traded_value_20d)}
