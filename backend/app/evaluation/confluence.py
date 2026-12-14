@@ -479,6 +479,7 @@ def evaluate_confluence_walkforward(
     observations: list[ScoredObservation] = []
     unresolved_count = 0
     no_baseline_count = 0
+    null_score_count = 0
     with_any_fundamental = 0
 
     for eval_date in eval_dates:
@@ -601,6 +602,9 @@ def evaluate_confluence_walkforward(
                 able_detectors=able_detectors,
                 weights=cfg.weights,
             )
+            if scored["score"] is None:
+                null_score_count += 1
+                continue
             if f.roe_pct is not None or f.pbv_pct is not None:
                 with_any_fundamental += 1
             observations.append(
@@ -722,6 +726,7 @@ def evaluate_confluence_walkforward(
             "dev_edge_strategies": dev_edge_count,
             "dev_decay_window_strategies": dev_window_count,
             "scored_observations": len(observations),
+            "null_score_observations": null_score_count,
             "unresolved_observations": unresolved_count,
             "no_baseline_observations": no_baseline_count,
             "fundamentals_coverage_pct": fund_cov_pct,
@@ -1053,6 +1058,7 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         f"({s['dev_edge_strategies']} `edge`, {s['dev_decay_window_strategies']} decay window)",
         f"- **Test sample:** {s['scored_observations']} scored observations across "
         f"{s['eval_dates']} dates ({s['tickers']} tickers; "
+        f"{s['null_score_observations']} null-score skipped, "
         f"{s['unresolved_observations']} unresolved, "
         f"{s['no_baseline_observations']} without baseline; "
         f"fundamentals coverage {s['fundamentals_coverage_pct']:.1f}%)",

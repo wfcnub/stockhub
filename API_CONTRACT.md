@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.29.0)
+# StockHub API Contract (v1.30.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1310,6 +1310,7 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
 | direction | string | `bullish` | `bullish` or `bearish`; rows need at least one live signal in this direction |
 | index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
 | min_traded_value | float | null | Drop tickers whose 20-day median `close x volume` is below this |
+| min_score | float | null | Drop tickers with `score: null` or `score` below this threshold (`0`-`100`) |
 | include_experimental | bool | false | Include experimental detectors and strategies |
 | limit | int | 50 | 1-200 |
 | offset | int | 0 | Rows to skip |
@@ -1330,6 +1331,7 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
       "index_code": "JCI",
       "sector": "Financial Services",
       "score": 81.5,
+      "score_reason": null,
       "components": {"edge": 1.0, "agreement": 0.5, "freshness": 0.9, "liquidity": 1.0, "fundamentals": 0.62},
       "median_traded_value_20d": 1250000000000.0,
       "signals": [
@@ -1354,7 +1356,7 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
   ]
 }
 ```
-`signals` lists same-direction signals first, then opposite-direction ones (which only lower `agreement`). `missing` names inputs that were unavailable (`liquidity`, `roe`, `pbv`). `low_sample` is true when every same-direction signal's bucket is low-sample or has no stats. Items are sorted by `score` descending, then `symbol`; `total` counts rows after `min_traded_value`.
+`signals` lists same-direction signals first, then opposite-direction ones (which only lower `agreement`). `missing` names inputs that were unavailable (`liquidity`, `roe`, `pbv`). `low_sample` is true when every same-direction signal's bucket is low-sample or has no stats. When a ticker has only `no_edge` signals (or no signals) in the requested `direction`, `score` is `null` and `score_reason` is `"no proven signal"` (`null` otherwise); all five `components` remain in the breakdown, `unproven` keeps a numeric score. Items are sorted by numeric `score` descending, `score: null` last, then `symbol`; `total` counts rows after `min_traded_value` and `min_score` (which excludes `score: null`).
 
 **Errors:** `404` unknown `index_code`; `422` invalid `direction` or out-of-range parameters.
 
@@ -1899,6 +1901,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.30.0 | 2026-12-14 | `GET /signals/confluence` (#331), **breaking for `score` nullability**: `items[].score` is now `float \| null` and `items[].score_reason` (`string \| null`, additive) is `"no proven signal"` when a ticker has only `no_edge` signals (or no signals) in `direction` (`unproven` keeps a numeric score; all five `components` remain). Null-scored rows sort last (by `symbol`) and are excluded by the new optional `min_score` query parameter. |
 | 1.29.0 | 2026-12-14 | Additive (#221): `GET /detectors` strategies gain `edge_window_bars` and `half_edge_bars` computed via `decay_clock` over the same pooled `scope="ALL"` horizon stats already returned in `track_record` (`null` when every non-`low_sample` horizon has `baseline_excess_pct <= 0` or no stats exist). |
 | 1.28.0 | 2026-12-12 | Additive (#324): every row of `GET /screener/divergences` and `GET /screener/triangles` adds `expectancy_pct`, the net expectancy of the same 20-bar home-index stats row that sets its `edge_status` (`null` without one), so the badge and its "avg" come from one scope. The confluence `signals[].expectancy_pct` description now says home index, as it has been since v1.27.3. |
 | 1.27.3 | 2026-12-12 | Stricter home scope (#318, quant review of #320): a ticker whose home index scope has no stats row is now `unproven` in screener rows, confluence and alerts, and gets empty similar-bucket stats in the ticker signal history, instead of borrowing the pooled `ALL` row. `ALL` is read only for a listing without a home index. The on-the-fly bootstraps in the ticker signal history and partial-bucket summaries use the per-group seed of v1.27.2. No field changes. |

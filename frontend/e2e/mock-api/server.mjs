@@ -1485,14 +1485,17 @@ function confluenceItem(
   missing,
   lowSample,
   experimental,
+  direction = 'bullish',
 ) {
-  const score =
+  const hasScoredSignal = signals.some((s) => s.direction === direction && s.edge_status !== 'no_edge');
+  const rawScore =
     Object.entries(CONFLUENCE_WEIGHTS).reduce((sum, [key, weight]) => sum + weight * components[key], 0) * 100;
   return {
     symbol,
     index_code: indexCode,
     sector,
-    score: Math.round(score * 10) / 10,
+    score: hasScoredSignal ? Math.round(rawScore * 10) / 10 : null,
+    score_reason: hasScoredSignal ? null : 'no proven signal',
     components,
     median_traded_value_20d: medianTradedValue,
     signals,
@@ -1566,6 +1569,7 @@ const CONFLUENCE_ITEMS = {
       [],
       false,
       false,
+      'bearish',
     ),
   ],
 };
@@ -1578,6 +1582,8 @@ function confluence(q) {
   if (indexCode && !indexes.some((x) => x.code === indexCode))
     return [404, { detail: `Index '${indexCode}' not found` }];
   const minTraded = Number(q.get('min_traded_value') || 0);
+  const minScoreParam = q.get('min_score');
+  const minScore = minScoreParam !== null && minScoreParam !== '' ? Number(minScoreParam) : null;
   const experimental = ['1', 'true'].includes((q.get('include_experimental') || '').toLowerCase());
   const limit = Number(q.get('limit') || 50);
   const offset = Number(q.get('offset') || 0);
@@ -1585,7 +1591,13 @@ function confluence(q) {
     .filter((x) => experimental || !x.experimental)
     .filter((x) => !indexCode || indexCode === 'JCI' || x.index_code === indexCode)
     .filter((x) => !minTraded || (x.median_traded_value_20d ?? 0) >= minTraded)
-    .sort((a, b) => b.score - a.score || a.symbol.localeCompare(b.symbol))
+    .filter((x) => minScore === null || (x.score !== null && x.score >= minScore))
+    .sort((a, b) => {
+      if (a.score === null && b.score === null) return a.symbol.localeCompare(b.symbol);
+      if (a.score === null) return 1;
+      if (b.score === null) return -1;
+      return b.score - a.score || a.symbol.localeCompare(b.symbol);
+    })
     .map(({ experimental: _experimental, ...rest }) => rest);
   return {
     as_of: '2026-12-10',

@@ -619,8 +619,26 @@
             "type": "array"
           },
           "score": {
-            "title": "Score",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "score_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Reason"
           },
           "sector": {
             "anyOf": [
@@ -11601,6 +11619,26 @@
               ],
               "description": "Drop tickers whose 20-day median close x volume is below this",
               "title": "Min Traded Value"
+            }
+          },
+          {
+            "description": "Drop tickers with null score or score below this threshold",
+            "in": "query",
+            "name": "min_score",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drop tickers with null score or score below this threshold",
+              "title": "Min Score"
             }
           },
           {

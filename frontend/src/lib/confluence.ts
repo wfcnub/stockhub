@@ -3,7 +3,7 @@
  * The page is a ranking aid, never a trade recommendation; the copy here says so in plain words.
  */
 
-import type { ConfluenceComponentKey, ConfluenceParams, ConfluenceSignal } from '@/types';
+import type { ConfluenceComponentKey, ConfluenceItem, ConfluenceParams, ConfluenceSignal } from '@/types';
 import { parseBooleanParam } from '@/lib/urlParams';
 
 export const CONFLUENCE_PATH = '/confluence';
@@ -128,4 +128,21 @@ export function strategyLabel(strategyId: string): string {
 /** True when no row on the page gets any edge credit, which is the normal state until a strategy proves edge (#187). */
 export function noProvenEdge(items: readonly { components: { edge: number } }[]): boolean {
   return items.every((item) => item.components.edge === 0);
+}
+
+/** One-line note under the component breakdown when every signal on a scored row has freshness 0 (#331). */
+export const ZERO_FRESHNESS_NOTE =
+  'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.';
+
+/**
+ * True when a scored row has freshness 0 and no signal carries a proven decay window (#331).
+ * Null-scored rows already show their `score_reason` ("no proven signal"), so they omit this note.
+ */
+export function hasZeroFreshnessOnly(item: Pick<ConfluenceItem, 'score' | 'components' | 'signals'>): boolean {
+  return (
+    item.score !== null &&
+    item.components.freshness === 0 &&
+    item.signals.length > 0 &&
+    item.signals.every((signal) => signal.edge_window_bars === null)
+  );
 }

@@ -1282,7 +1282,9 @@ export interface components {
             /** Missing */
             missing: string[];
             /** Score */
-            score: number;
+            score: number | null;
+            /** Score Reason */
+            score_reason?: string | null;
             /** Sector */
             sector: string | null;
             /** Signals */
@@ -5346,6 +5348,8 @@ export interface operations {
                 index_code?: string | null;
                 /** @description Drop tickers whose 20-day median close x volume is below this */
                 min_traded_value?: number | null;
+                /** @description Drop tickers with null score or score below this threshold */
+                min_score?: number | null;
                 /** @description Include signals from experimental detectors and strategies */
                 include_experimental?: boolean;
                 limit?: number;

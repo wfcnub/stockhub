@@ -876,6 +876,12 @@ def get_signal_confluence(
     min_traded_value: float | None = Query(
         None, ge=0, description="Drop tickers whose 20-day median close x volume is below this"
     ),
+    min_score: float | None = Query(
+        None,
+        ge=0,
+        le=100,
+        description="Drop tickers with null score or score below this threshold",
+    ),
     include_experimental: bool = Query(
         False, description="Include signals from experimental detectors and strategies"
     ),
@@ -890,6 +896,7 @@ def get_signal_confluence(
         direction=direction,
         index_code=None if scope == SCOPE_ALL else scope,
         min_traded_value=min_traded_value,
+        min_score=min_score,
         include_experimental=include_experimental,
     )
     items = result.pop("items")

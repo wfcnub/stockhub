@@ -72,6 +72,7 @@ FUNDAMENTALS_NEUTRAL = 0.5
 FUNDAMENTALS_STALE_AFTER_DAYS = 14  # same rule as the fundamentals screener
 PBV_MAX_PLAUSIBLE = 100.0  # e.g. a P/BV of 57,000 is a data error, not a valuation
 MIN_SECTOR_PEERS = 5  # smaller sectors fall back to index-wide percentiles
+NO_PROVEN_SIGNAL_REASON = "no proven signal"
 
 
 def configured_weights() -> dict[str, float]:
@@ -247,11 +248,16 @@ def score_ticker(
     }
     total_w = sum(weights[c] for c in COMPONENTS)
     raw = sum(weights[c] * components[c] for c in COMPONENTS) / total_w if total_w > 0 else 0.0
+    # Only tickers with at least one edge or unproven signal in direction get a score (#331).
+    has_viable_signal = any(s.edge_status != NO_EDGE for s in same)
+    score: float | None = round(100.0 * raw, 2) if has_viable_signal else None
+    score_reason: str | None = None if has_viable_signal else NO_PROVEN_SIGNAL_REASON
     return {
         "symbol": facts.symbol,
         "index_code": facts.index_code,
         "sector": facts.sector,
-        "score": round(100.0 * raw, 2),
+        "score": score,
+        "score_reason": score_reason,
         "components": {k: round(v, 4) for k, v in components.items()},
         "median_traded_value_20d": facts.traded_value,
         "signals": [
@@ -503,6 +509,7 @@ def compute_confluence(
     direction: str = "bullish",
     index_code: str | None = None,
     min_traded_value: float | None = None,
+    min_score: float | None = None,
     include_experimental: bool = False,
     weights: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
@@ -551,7 +558,9 @@ def compute_confluence(
             if i["median_traded_value_20d"] is not None
             and i["median_traded_value_20d"] >= min_traded_value
         ]
-    items.sort(key=lambda i: (-i["score"], i["symbol"]))
+    if min_score is not None:
+        items = [i for i in items if i["score"] is not None and i["score"] >= min_score]
+    items.sort(key=lambda i: (i["score"] is None, -(i["score"] or 0.0), i["symbol"]))
     return {
         "as_of": as_of.isoformat() if as_of else None,
         "direction": direction,
