@@ -61,6 +61,7 @@ class V2Row:
     excess_pct: float
     components: dict[str, float]
     score: float = 0.0
+    early_exit: bool = False
 
 
 def gate(
@@ -87,6 +88,7 @@ def gate(
                 eval_date=o.eval_date,
                 symbol=o.symbol,
                 excess_pct=o.excess_pct,
+                early_exit=o.early_exit,
                 components={
                     "agreement": min(agreeing, AGREEING_CAP) / AGREEING_CAP,
                     "freshness": o.components["freshness"],
@@ -199,6 +201,8 @@ def evaluate_score_v2(
     candidate = _score_table(used, label="candidate", n_deciles=n_deciles, **common)
     passed = candidate["top_minus_bottom_above_zero"] and candidate["slope_above_zero"]
 
+    # Early exits dropped (dates re-filtered); does not gate.
+    full, _ = _usable_dates([r for r in _scored(rows) if not r.early_exit])
     # Non-overlapping forward windows.
     sparse = [r for r in used if r.eval_date in sensitivity_dates]
     return {
@@ -208,6 +212,7 @@ def evaluate_score_v2(
         "dates_used": len({(r.index_code, r.eval_date) for r in used}),
         "dates_left_out": dates_left_out,
         "observations_used": len(used),
+        "early_exits_used": sum(r.early_exit for r in used),
         "terms": terms,
         "candidate": candidate,
         "pass_rule": {
@@ -217,6 +222,11 @@ def evaluate_score_v2(
             "passed": passed,
             "verdict": ("Both score_v2 CIs are above 0." if passed else "Not passed.")
             + " Diagnostic view: only --holdout-check decides whether score_v2 ships.",
+        },
+        "sensitivity_without_early_exits": {
+            "observations_used": len(full),
+            # Same bootstrap stream as the candidate, so only the rows differ.
+            "score": _score_table(full, label="candidate", n_deciles=n_deciles, **common),
         },
         "sensitivity_non_overlapping": {
             "step_bars": sensitivity_step_bars,
@@ -287,6 +297,7 @@ def render_score_v2_markdown(section: dict[str, Any]) -> list[str]:
     excluded = section["excluded_by_liquidity_tier"]
     excluded_str = ", ".join(f"{k}={v}" for k, v in sorted(excluded.items())) or "none"
     sens = section["sensitivity_non_overlapping"]
+    full = section["sensitivity_without_early_exits"]
     lines = [
         "## Candidate score_v2 (decision view)",
         "",
@@ -299,11 +310,17 @@ def render_score_v2_markdown(section: dict[str, Any]) -> list[str]:
         f"excluded by tier: {excluded_str}",
         f"- **Dates:** {section['dates_used']} used, {section['dates_left_out']} left out "
         f"(under {MIN_DATE_ROWS} rows or 2 distinct scores); "
-        f"{section['observations_used']} rows used",
+        f"{section['observations_used']} rows used, "
+        f"{section['early_exits_used']} of them early exits",
         *_render_terms("Terms (report only)", section["terms"]),
         *_render_score("score_v2 as specified", section["candidate"]),
     ]
     lines += [
+        "",
+        "## Sensitivity: early exits dropped (does not gate)",
+        "",
+        f"- {full['observations_used']} rows used",
+        *_render_score("score_v2 (early exits dropped)", full["score"]),
         "",
         f"## Sensitivity: non-overlapping steps ({sens['step_bars']} bars, does not gate)",
         "",

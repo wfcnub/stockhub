@@ -78,6 +78,7 @@ def run_holdout_check(
             "eligible_observations": v2["eligible_observations"],
             "observations_used": v2["observations_used"],
             "inactive_tickers": report["summary"]["inactive_tickers_in_test_window"],
+            "early_exits": v2["early_exits_used"],
             "too_thin": bool(reasons),
             "thin_reasons": reasons,
         }
@@ -105,6 +106,9 @@ def run_holdout_check(
         "verdict": verdict,
         "score_v2": None if decided is None else decided["candidate"],
         "terms": None if decided is None else decided["terms"],
+        "sensitivity_without_early_exits": None
+        if decided is None
+        else decided["sensitivity_without_early_exits"],
     }
 
 
@@ -124,8 +128,8 @@ def format_holdout_markdown(result: dict[str, Any]) -> str:
         f"- **Verdict:** {result['verdict']}",
         "",
         "| Split | Edge strategies | Sampled dates | Test dates | Left out | Rows used | "
-        "Inactive tickers | Usable |",
-        "|---|---:|---:|---:|---:|---:|---:|---|",
+        "Early exits | Inactive tickers | Usable |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for s in result["splits"]:
         usable = "no: " + "; ".join(s["thin_reasons"]) if s["too_thin"] else "yes"
@@ -133,11 +137,15 @@ def format_holdout_markdown(result: dict[str, Any]) -> str:
             f"| < {s['calibration_before']} / {s['test_start']} to {s['test_end']} | "
             f"{s['edge_strategies']} | {s['sampled_test_dates']} | "
             f"{s['test_dates']} | {s['dates_left_out']} | {s['observations_used']} | "
-            f"{s['inactive_tickers']} | {usable} |"
+            f"{s['early_exits']} | {s['inactive_tickers']} | {usable} |"
         )
     if result["score_v2"] is not None:
         lines += _render_score("score_v2 (frozen spec)", result["score_v2"])
         lines += _render_terms("Agreement and freshness (report only)", result["terms"])
+        full = result["sensitivity_without_early_exits"]
+        lines += _render_score(
+            f"Early exits dropped, {full['observations_used']} rows (does not gate)", full["score"]
+        )
     lines.append("")
     return "\n".join(lines)
 

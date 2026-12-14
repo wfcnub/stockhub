@@ -38,6 +38,7 @@ import bisect
 import json
 import os
 import sys
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -238,6 +239,7 @@ class ScoredObservation:
     excess_pct: float
     fee_bps: float = 0.0
     liquidity_tier: str = "unknown"
+    early_exit: bool = False
 
 
 @dataclass
@@ -778,6 +780,34 @@ def _evaluate_liquidity_tiers(
 # --------------------------------------------------------------------------- core evaluator
 
 
+def _resolve_exit(
+    dates: Sequence[date],
+    idx_t: int,
+    market_dates: Sequence[date],
+    market_idx: int,
+    horizon: int,
+    test_end: date | None,
+) -> tuple[int | None, str]:
+    """Exit bar of a forward window: ``full``, ``early``, ``unresolved`` or ``purged``.
+
+    A ticker stopped trading when the market has ``horizon`` bars after the eval date (within
+    ``test_end``) but the ticker's last bar in that window comes before the market's last one;
+    it exits at that last close (#221). Nothing after ``test_end`` is used. When the market
+    itself lacks the bars, the data or test window just ended.
+    """
+    exit_idx = idx_t + horizon
+    if exit_idx < len(dates) and (test_end is None or dates[exit_idx] <= test_end):
+        return exit_idx, "full"
+    market_exit = market_idx + horizon
+    if market_exit < len(market_dates) and (
+        test_end is None or market_dates[market_exit] <= test_end
+    ):
+        last = (len(dates) if test_end is None else bisect_right(dates, test_end)) - 1
+        if dates[last] < market_dates[market_exit]:
+            return last, "early"
+    return None, "unresolved" if exit_idx >= len(dates) else "purged"
+
+
 def evaluate_confluence_walkforward(
     dataset: ConfluenceEvalDataset,
     cfg: ConfluenceWalkForwardConfig,
@@ -790,12 +820,12 @@ def evaluate_confluence_walkforward(
             past_baseline.add_ticker(tid, ts.dates, ts.closes.tolist(), all_horizons)
 
     dev_stats, dev_signals_used = _compute_dev_strategy_stats(dataset, past_baseline, cfg)
-    # Edge strategies in the direction (#221 thin rule): calibration signals of that direction
-    # only, since a strategy name can cover both directions.
+    # Strategies with a resolved ``horizon`` calibration signal in the direction (#221 thin
+    # rule). Their edge status stays the pooled one the score uses.
     direction_stats, _ = _compute_dev_strategy_stats(
         replace(dataset, signals=[s for s in dataset.signals if s.direction == cfg.direction]),
         past_baseline,
-        cfg,
+        replace(cfg, horizons=(cfg.horizon,)),
     )
 
     # Index signals per ticker sorted by signal_date for fast point-in-time lookup
@@ -821,6 +851,13 @@ def evaluate_confluence_walkforward(
         }
     )
     eval_dates = all_test_dates[:: cfg.step_bars]
+
+    # Each index's trading calendar, to tell a stopped ticker from the end of the data.
+    calendars: dict[str, set[date]] = defaultdict(set)
+    for ts in dataset.tickers.values():
+        calendars[ts.index_code].update(ts.dates)
+    market_dates = {code: sorted(days) for code, days in calendars.items()}
+    market_pos = {code: {d: i for i, d in enumerate(days)} for code, days in market_dates.items()}
 
     observations: list[ScoredObservation] = []
     unresolved_count = 0
@@ -920,12 +957,19 @@ def evaluate_confluence_walkforward(
         for tid, f in facts_by_tid.items():
             ts = dataset.tickers[tid]
             idx_t = ts.date_to_idx[eval_date]
-            exit_idx = idx_t + cfg.horizon
-            if exit_idx >= len(ts.dates):
-                unresolved_count += 1
-                continue
-            if cfg.test_end is not None and ts.dates[exit_idx] > cfg.test_end:
-                purged_count += 1
+            exit_idx, exit_kind = _resolve_exit(
+                ts.dates,
+                idx_t,
+                market_dates[ts.index_code],
+                market_pos[ts.index_code][eval_date],
+                cfg.horizon,
+                cfg.test_end,
+            )
+            if exit_idx is None:
+                if exit_kind == "purged":
+                    purged_count += 1
+                else:
+                    unresolved_count += 1
                 continue
             entry_close = float(ts.closes[idx_t])
             exit_close = float(ts.closes[exit_idx])
@@ -971,6 +1015,7 @@ def evaluate_confluence_walkforward(
                     excess_pct=net_ret - base_ret,
                     fee_bps=fee_bps,
                     liquidity_tier=liq_tiers.get(tid, "unknown"),
+                    early_exit=exit_kind == "early",
                 )
             )
 
@@ -1004,7 +1049,7 @@ def evaluate_confluence_walkforward(
     )
 
     dev_edge_count = sum(1 for st in dev_stats.values() if st.edge_status == EDGE)
-    dev_edge_in_direction = sum(1 for st in direction_stats.values() if st.edge_status == EDGE)
+    dev_edge_in_direction = sum(1 for key in direction_stats if dev_stats[key].edge_status == EDGE)
     inactive_tickers = sum(
         1
         for ts in dataset.tickers.values()
@@ -1078,6 +1123,7 @@ def evaluate_confluence_walkforward(
             "null_score_observations": null_score_count,
             "unresolved_observations": unresolved_count,
             "purged_at_test_end": purged_count,
+            "early_exit_observations": sum(o.early_exit for o in sorted_obs),
             "inactive_tickers_in_test_window": inactive_tickers,
             "no_baseline_observations": no_baseline_count,
             "fundamentals_coverage_pct": fund_cov_pct,

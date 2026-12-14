@@ -23,6 +23,7 @@ from app.evaluation.confluence import (
     HistoricalSignal,
     TickerSeries,
     _compute_dev_strategy_stats,
+    _resolve_exit,
     _rolling_median_traded_value,
     evaluate_confluence_walkforward,
     format_json_report,
@@ -590,6 +591,7 @@ class _Obs:
     excess_pct: float
     index_code: str = "JCI"
     liquidity_tier: str = "high"
+    early_exit: bool = False
 
 
 def _period_confounded_obs(
@@ -897,7 +899,14 @@ def _calibration_dataset(direction: str, *, test_signals: bool) -> ConfluenceEva
             outcomes={20: ("hit", 5.0 + (tid + bar) % 3, 45.0)},
         )
 
-    signals = [_signal(t, b, direction if b < 500 else "bullish") for t in tickers for b in bars]
+    def _side(tid: int, bar: int) -> str:
+        if bar >= 500:
+            return "bullish"
+        if direction == "mostly_bearish":
+            return "bullish" if (tid, bar) == (1, 5) else "bearish"
+        return direction
+
+    signals = [_signal(t, b, _side(t, b)) for t in tickers for b in bars]
     return ConfluenceEvalDataset(
         tickers=tickers,
         signals=signals,
@@ -910,9 +919,9 @@ def _calibration_dataset(direction: str, *, test_signals: bool) -> ConfluenceEva
 
 @pytest.mark.parametrize(
     ("direction", "test_signals", "expected"),
-    [("bullish", False, 1), ("bearish", True, 0)],
+    [("bullish", False, 1), ("bearish", True, 0), ("mostly_bearish", False, 1)],
 )
-def test_edge_strategy_count_uses_calibration_signals_of_the_direction(
+def test_edge_strategy_count_is_pooled_edge_with_a_calibration_signal_of_the_direction(
     direction, test_signals, expected
 ):
     ds = _calibration_dataset(direction, test_signals=test_signals)
@@ -938,3 +947,64 @@ def test_calibration_drops_windows_ending_on_or_after_the_cutoff():
 
     assert _used(dates[200 + 21]) == len(ds.signals)
     assert _used(last_exit) == len(ds.signals) - len(ds.tickers)
+
+
+_MARKET = [d.date() for d in pd.bdate_range("2023-01-02", periods=60)]
+
+
+@pytest.mark.parametrize(
+    ("ticker_dates", "idx_t", "test_end", "expected"),
+    [
+        (_MARKET, 10, None, (30, "full")),
+        # Stops trading 5 bars after the eval date: exit at its last close.
+        (_MARKET[:16], 10, None, (15, "early")),
+        # No bar at all after the eval date.
+        (_MARKET[:11], 10, None, (10, "early")),
+        # The market itself lacks 20 bars: the data or the test window just ended.
+        (_MARKET, 45, None, (None, "unresolved")),
+        (_MARKET[:48], 45, None, (None, "unresolved")),
+        (_MARKET, 10, _MARKET[25], (None, "purged")),
+        (_MARKET[:16], 10, _MARKET[25], (None, "unresolved")),
+        # Suspended inside the window and back only after test_end: nothing later is used.
+        (_MARKET[:16] + _MARKET[50:], 10, _MARKET[40], (15, "early")),
+        # A missing day is not a stop.
+        (_MARKET[:20] + _MARKET[21:31], 10, None, (None, "unresolved")),
+    ],
+)
+def test_exit_rule_separates_stopped_tickers_from_the_end_of_data(
+    ticker_dates, idx_t, test_end, expected
+):
+    market_idx = _MARKET.index(ticker_dates[idx_t])
+    assert _resolve_exit(ticker_dates, idx_t, _MARKET, market_idx, 20, test_end) == expected
+
+
+def test_stopped_ticker_stays_in_and_is_reported():
+    cfg = ConfluenceWalkForwardConfig(step_bars=15, n_deciles=5, n_bootstrap=50)
+    before = evaluate_confluence_walkforward(_planted_monotonic_dataset(), cfg)["summary"]
+
+    ds = _planted_monotonic_dataset()
+    ts = ds.tickers[1]
+    # Stops 5 bars after the first test-split signal, which is also an eval date.
+    stop = next(i for i, d in enumerate(ts.dates) if d >= cfg.test_start) + 6
+    ds.tickers[1] = replace(
+        ts, dates=ts.dates[:stop], closes=ts.closes[:stop], medians_20d=ts.medians_20d[:stop]
+    )
+    report = evaluate_confluence_walkforward(ds, cfg)
+    summary = report["summary"]
+    assert before["early_exit_observations"] == 0
+    assert summary["early_exit_observations"] == 1
+    assert summary["unresolved_observations"] == before["unresolved_observations"]
+
+
+def test_score_v2_reports_a_sensitivity_without_early_exits():
+    obs = _period_confounded_obs(within_edge=1.0, agreement_effect=4.0, freshness_effect=2.0)
+    plain = _v2(obs)
+    assert plain["early_exits_used"] == 0
+    assert plain["sensitivity_without_early_exits"]["score"] == plain["candidate"]
+
+    early = [replace(o, early_exit=o.symbol == "S0", excess_pct=o.excess_pct) for o in obs]
+    report = _v2(early)
+    assert report["early_exits_used"] == 100
+    assert report["candidate"] == plain["candidate"]  # primary keeps the rows
+    assert report["sensitivity_without_early_exits"]["observations_used"] == 1100
+    assert "early exits dropped" in "\n".join(render_score_v2_markdown(report))
