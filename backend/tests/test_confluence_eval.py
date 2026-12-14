@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.orm import Session
 
 from app.detectors import get_detector, list_detectors
@@ -42,7 +42,6 @@ from app.evaluation.score_v2 import (
     SCORE_V2_WEIGHTS,
     evaluate_score_v2,
     render_score_v2_markdown,
-    reweight,
 )
 from app.evaluation.within_date import evaluate_within_date, render_within_date_markdown
 from app.models import DailyPrice, Index, KeyMetric, SignalEvent, SignalOutcome, Ticker
@@ -377,8 +376,14 @@ def test_db_loader_is_read_only_and_evaluates_test_split(db_session: Session, co
             db_session.scalar(select(func.count()).select_from(DailyPrice)) or 0,
         )
 
+    symbol_off = db_session.scalars(select(Ticker.symbol).order_by(Ticker.symbol)).first()
     before = _counts()
     dataset = load_confluence_eval_data(db_session, index_code=code)
+    assert all(ts.is_active for ts in dataset.tickers.values())
+    db_session.execute(update(Ticker).where(Ticker.symbol == symbol_off).values(is_active=False))
+    db_session.commit()
+    assert len(load_confluence_eval_data(db_session, index_code=code).tickers) == 3
+    dataset = load_confluence_eval_data(db_session, index_code=code, include_inactive=True)
     cfg = ConfluenceWalkForwardConfig(
         test_start=test_start,
         direction="bullish",
@@ -391,6 +396,7 @@ def test_db_loader_is_read_only_and_evaluates_test_split(db_session: Session, co
     report = evaluate_confluence_walkforward(dataset, cfg)
     after = _counts()
 
+    assert report["summary"]["inactive_tickers_in_test_window"] == 1
     other = load_confluence_eval_data(db_session, index_code="HK")
     assert other.tickers == {}
     empty = evaluate_confluence_walkforward(other, cfg)
@@ -674,11 +680,10 @@ def test_score_v2_passes_when_every_term_ranks_within_date():
     obs = _period_confounded_obs(within_edge=1.0, agreement_effect=4.0, freshness_effect=2.0)
     report = _v2(obs)
     rule = report["pass_rule"]
-    assert rule["agreement_slope_above_zero"] and rule["freshness_slope_above_zero"]
     assert rule["top_minus_bottom_above_zero"] and rule["slope_above_zero"]
-    assert rule["passed"] is True and rule["verdict"] == "Passed."
-    assert rule["final_weights"] == SCORE_V2_WEIGHTS
-    assert report["reweighted"] is None
+    assert rule["passed"] is True and "only --holdout-check decides" in rule["verdict"]
+    assert report["candidate"]["weights"] == SCORE_V2_WEIGHTS
+    assert (report["dates_used"], report["dates_left_out"]) == (100, 0)
     # agreement 2/7 of the current score is the full A term here.
     assert report["terms"]["agreement"]["slope_pct_per_unit"] == pytest.approx(4.0, abs=0.3)
     assert [b["bin"] for b in report["terms"]["freshness_bins"]] == list(FRESHNESS_BINS)
@@ -693,25 +698,34 @@ def test_score_v2_passes_when_every_term_ranks_within_date():
     assert "Candidate score_v2" in text and "(0.5, 0.8]" in text
 
 
-def test_score_v2_drops_failed_terms_and_retests():
-    report = _v2(_period_confounded_obs(within_edge=2.0, agreement_effect=-3.0))
-    rule = report["pass_rule"]
-    assert rule["agreement_slope_above_zero"] is False
-    assert rule["freshness_slope_above_zero"] is False
-    assert rule["final_weights"] == {"agreement": 0.0, "freshness": 0.0, "edge": 1.0}
-    assert report["reweighted"]["weights"] == rule["final_weights"]
-    assert rule["passed"] is True and "dropping agreement and freshness" in rule["verdict"]
+def test_score_v2_terms_are_report_only():
+    report = _v2(_period_confounded_obs(within_edge=8.0, agreement_effect=-1.0))
+    assert report["terms"]["agreement"]["ci_above_zero"] is False
+    assert report["terms"]["freshness"]["ci_above_zero"] is False
+    assert report["pass_rule"]["passed"] is True  # nothing is dropped or re-weighted
+    assert report["candidate"]["weights"] == SCORE_V2_WEIGHTS
+    assert "reweighted" not in report
 
     failed = _v2(_period_confounded_obs(within_edge=-2.0))["pass_rule"]
-    assert failed["passed"] is False
-    assert "ranking not validated" in failed["verdict"]
+    assert failed["passed"] is False and failed["verdict"].startswith("Not passed.")
 
-    assert reweight(True, False) == pytest.approx(
-        {"agreement": 0.85, "freshness": 0.0, "edge": 0.15}
-    )
-    assert reweight(False, True) == pytest.approx(
-        {"agreement": 0.0, "freshness": 0.625, "edge": 0.375}
-    )
+
+def test_score_v2_leaves_unusable_dates_out_of_every_statistic():
+    obs = _period_confounded_obs(within_edge=1.0, agreement_effect=4.0, freshness_effect=2.0)
+    first, second = sorted({o.eval_date for o in obs})[:2]
+    # First date: only 9 rows. Second date: 12 rows with one distinct score.
+    short = [o for o in obs if not (o.eval_date == first and o.symbol in {"S0", "S1", "S2"})]
+    flat = {"edge": 1.0, "agreement": 0.0, "freshness": 0.0}
+    mixed = [
+        replace(o, components={**o.components, **flat}) if o.eval_date == second else o
+        for o in short
+    ]
+    report = _v2(mixed)
+    assert (report["dates_used"], report["dates_left_out"]) == (98, 2)
+    assert report["observations_used"] == 98 * 12
+    clean = _v2([o for o in obs if o.eval_date not in {first, second}])
+    # Identical to never having had those dates at all.
+    assert (report["terms"], report["candidate"]) == (clean["terms"], clean["candidate"])
 
 
 def test_score_v2_liquidity_gate_is_configurable():
@@ -721,7 +735,9 @@ def test_score_v2_liquidity_gate_is_configurable():
     assert default["eligible_observations"] == 600
     assert default["excluded_by_liquidity_tier"] == {"low": 300, "unknown": 300}
     assert _v2(obs, "low")["eligible_observations"] == 1200
-    assert _v2(obs, "high")["eligible_observations"] == 300
+    high = _v2(obs, "high")
+    assert high["eligible_observations"] == 300
+    assert (high["dates_used"], high["dates_left_out"]) == (0, 100)  # 3 rows per date
 
 
 def test_within_date_distinct_values_ties_and_empty_input():
@@ -746,7 +762,7 @@ def test_within_date_distinct_values_ties_and_empty_input():
     assert "Within-date diagnostics" in "\n".join(render_within_date_markdown(empty))
     nothing = _v2([])
     assert nothing["pass_rule"]["passed"] is False
-    assert "ranking not validated" in "\n".join(render_score_v2_markdown(nothing))
+    assert "Not passed." in "\n".join(render_score_v2_markdown(nothing))
 
 
 def _fake_evaluate(edge: dict[int, int], dates: dict[int, int], *, top: bool, slope: bool):
@@ -759,13 +775,16 @@ def _fake_evaluate(edge: dict[int, int], dates: dict[int, int], *, top: bool, sl
         year = cfg.test_start.year
         candidate = {
             **real["candidate"],
-            "slope": {**real["candidate"]["slope"], "dates_used": dates[year]},
             "top_minus_bottom_above_zero": top,
             "slope_above_zero": slope,
         }
         return {
-            "summary": {"dev_edge_strategies_in_direction": edge[year], "eval_dates": 150},
-            "score_v2": {**real, "candidate": candidate},
+            "summary": {
+                "dev_edge_strategies_in_direction": edge[year],
+                "eval_dates": 150,
+                "inactive_tickers_in_test_window": 4,
+            },
+            "score_v2": {**real, "dates_used": dates[year], "candidate": candidate},
         }
 
     return evaluate, seen
@@ -791,6 +810,7 @@ def test_holdout_check_split_selection_and_verdict(edge, dates, top, slope, used
     text = format_holdout_markdown(result)
     assert ("PASSED" if passed else "ranking not validated") in text
     assert "**Split used:**" in text
+    assert [s["inactive_tickers"] for s in result["splits"]] == [4] * len(result["splits"])
     if used is None:
         assert result["score_v2"] is None  # thin results are never shown
     # The frozen spec overrides whatever the caller configured.
@@ -829,6 +849,92 @@ def test_holdout_cli_is_one_frozen_command(tmp_path: Path):
     # Synthetic history starts in 2021, so both splits are too thin, which counts as failed.
     assert "none (every split too thin)" in text
     assert "FAILED" in text
-    for extra in (["--seed", "7"], ["--v2-min-tier", "low"], ["--index", "US"]):
+    for extra in (
+        ["--seed", "7"],
+        ["--v2-min-tier", "low"],
+        ["--index", "US"],
+        ["--include-inactive"],
+    ):
         with pytest.raises(SystemExit):
             main(["--synthetic", "--holdout-check", *extra])
+
+
+def _calibration_dataset(direction: str, *, test_signals: bool) -> ConfluenceEvalDataset:
+    """Winning ``direction`` signals on one strategy, 12 tickers x 40 weeks before 2021."""
+    det = get_detector("divergence")
+    dates = [d.date() for d in pd.bdate_range("2019-01-07", periods=900)]
+    closes = np.full(len(dates), 100.0)
+    tickers = {
+        tid: TickerSeries(
+            ticker_id=tid,
+            symbol=f"CAL{tid}",
+            index_id=1,
+            index_code="JCI",
+            sector=None,
+            dates=dates,
+            closes=closes,
+            medians_20d=closes,
+        )
+        for tid in range(1, 13)
+    }
+    bars = list(range(5, 205, 5))
+    if test_signals:
+        bars += list(range(600, 700, 5))
+
+    def _signal(tid: int, bar: int, side: str) -> HistoricalSignal:
+        return HistoricalSignal(
+            event_id=tid * 10_000 + bar,
+            ticker_id=tid,
+            symbol=f"CAL{tid}",
+            index_id=1,
+            index_code="JCI",
+            detector=det,
+            strategy_id="CONFIRMED",
+            direction=side,
+            sub_type="regular",
+            signal_date=dates[bar],
+            invalidation_level=None,
+            outcomes={20: ("hit", 5.0 + (tid + bar) % 3, 45.0)},
+        )
+
+    signals = [_signal(t, b, direction if b < 500 else "bullish") for t in tickers for b in bars]
+    return ConfluenceEvalDataset(
+        tickers=tickers,
+        signals=signals,
+        fundamentals={},
+        detectors={(det.id, det.version): det},
+        data_source="calibration",
+        is_synthetic=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("direction", "test_signals", "expected"),
+    [("bullish", False, 1), ("bearish", True, 0)],
+)
+def test_edge_strategy_count_uses_calibration_signals_of_the_direction(
+    direction, test_signals, expected
+):
+    ds = _calibration_dataset(direction, test_signals=test_signals)
+    cfg = holdout_config(
+        ConfluenceWalkForwardConfig(n_bootstrap=50), date(2021, 1, 1), date(2023, 12, 31)
+    )
+    summary = evaluate_confluence_walkforward(ds, cfg)["summary"]
+    assert summary["dev_edge_strategies"] == 1  # the pooled strategy has edge either way
+    assert summary["dev_edge_strategies_in_direction"] == expected
+
+
+def test_calibration_drops_windows_ending_on_or_after_the_cutoff():
+    ds = _calibration_dataset("bullish", test_signals=False)
+    dates = ds.tickers[1].dates
+    last_exit = dates[200 + 20]  # the latest signal's 20-bar exit
+    pb = PastBaseline()
+    for tid, ts in ds.tickers.items():
+        pb.add_ticker(tid, ts.dates, ts.closes.tolist(), (20,))
+
+    def _used(cutoff: date) -> int:
+        cfg = ConfluenceWalkForwardConfig(test_start=cutoff, horizons=(20,), n_bootstrap=50)
+        return _compute_dev_strategy_stats(ds, pb, cfg)[1]
+
+    assert _used(dates[200 + 21]) == len(ds.signals)
+    assert _used(last_exit) == len(ds.signals) - len(ds.tickers)

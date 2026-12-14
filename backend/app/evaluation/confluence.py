@@ -40,7 +40,7 @@ import os
 import sys
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -183,6 +183,7 @@ class TickerSeries:
     dates: list[date]
     closes: np.ndarray  # float64
     medians_20d: np.ndarray  # float64, rolling 20-bar median of close * volume (nan if < 20)
+    is_active: bool = True
     date_to_idx: dict[date, int] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -789,6 +790,13 @@ def evaluate_confluence_walkforward(
             past_baseline.add_ticker(tid, ts.dates, ts.closes.tolist(), all_horizons)
 
     dev_stats, dev_signals_used = _compute_dev_strategy_stats(dataset, past_baseline, cfg)
+    # Edge strategies in the direction (#221 thin rule): calibration signals of that direction
+    # only, since a strategy name can cover both directions.
+    direction_stats, _ = _compute_dev_strategy_stats(
+        replace(dataset, signals=[s for s in dataset.signals if s.direction == cfg.direction]),
+        past_baseline,
+        cfg,
+    )
 
     # Index signals per ticker sorted by signal_date for fast point-in-time lookup
     signals_by_ticker: dict[int, list[HistoricalSignal]] = defaultdict(list)
@@ -996,13 +1004,14 @@ def evaluate_confluence_walkforward(
     )
 
     dev_edge_count = sum(1 for st in dev_stats.values() if st.edge_status == EDGE)
-    in_direction = {
-        (s.index_code, s.detector.id, s.detector.version, s.strategy_id)
-        for s in dataset.signals
-        if s.direction == cfg.direction
-    }
-    dev_edge_in_direction = sum(
-        1 for key, st in dev_stats.items() if st.edge_status == EDGE and key in in_direction
+    dev_edge_in_direction = sum(1 for st in direction_stats.values() if st.edge_status == EDGE)
+    inactive_tickers = sum(
+        1
+        for ts in dataset.tickers.values()
+        if not ts.is_active
+        and any(
+            d >= cfg.test_start and (cfg.test_end is None or d <= cfg.test_end) for d in ts.dates
+        )
     )
     dev_window_count = sum(1 for st in dev_stats.values() if st.edge_window_bars is not None)
     fund_cov_pct = round(100.0 * with_any_fundamental / len(sorted_obs), 2) if sorted_obs else 0.0
@@ -1069,6 +1078,7 @@ def evaluate_confluence_walkforward(
             "null_score_observations": null_score_count,
             "unresolved_observations": unresolved_count,
             "purged_at_test_end": purged_count,
+            "inactive_tickers_in_test_window": inactive_tickers,
             "no_baseline_observations": no_baseline_count,
             "fundamentals_coverage_pct": fund_cov_pct,
             "tie_stats": tie_stats,
@@ -1106,9 +1116,9 @@ def load_confluence_eval_data(
     )
 
     detectors = {(d.id, d.version): d for d in list_detectors()}
-    ticker_stmt = select(Ticker.id, Ticker.symbol, Ticker.index_id, Index.code, Ticker.sector).join(
-        Index, Index.id == Ticker.index_id
-    )
+    ticker_stmt = select(
+        Ticker.id, Ticker.symbol, Ticker.index_id, Index.code, Ticker.sector, Ticker.is_active
+    ).join(Index, Index.id == Ticker.index_id)
     if not include_inactive:
         ticker_stmt = ticker_stmt.where(Ticker.is_active.is_(True))
     if index_code is not None:
@@ -1126,9 +1136,9 @@ def load_confluence_eval_data(
             is_synthetic=False,
         )
 
-    t_meta: dict[int, tuple[str, int, str, str | None]] = {
-        int(tid): (str(sym), int(iid), str(code).upper(), sector)
-        for tid, sym, iid, code, sector in ticker_rows
+    t_meta: dict[int, tuple[str, int, str, str | None, bool]] = {
+        int(tid): (str(sym), int(iid), str(code).upper(), sector, bool(active))
+        for tid, sym, iid, code, sector, active in ticker_rows
     }
     t_ids = list(t_meta.keys())
 
@@ -1149,7 +1159,7 @@ def load_confluence_eval_data(
         vols_l.append(float(vol_val) if vol_val is not None else float("nan"))
 
     tickers: dict[int, TickerSeries] = {}
-    for tid, (sym, iid, code, sector) in t_meta.items():
+    for tid, (sym, iid, code, sector, active) in t_meta.items():
         if tid not in raw_prices:
             continue
         dates_l, closes_l, vols_l = raw_prices[tid]
@@ -1161,6 +1171,7 @@ def load_confluence_eval_data(
             index_id=iid,
             index_code=code,
             sector=sector,
+            is_active=active,
             dates=dates_l,
             closes=closes_arr,
             medians_20d=_rolling_median_traded_value(closes_arr, vols_arr),
@@ -1638,8 +1649,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Run the frozen, pre-registered score_v2 holdout check (#221) on JCI and print "
-            "the split used and the verdict. Only --include-inactive, --format, --output and "
-            "--synthetic may be combined with it."
+            "the split used and the verdict. Inactive tickers are always included. Only "
+            "--format, --output and --synthetic may be combined with it."
         ),
     )
     parser.add_argument(
@@ -1735,6 +1746,7 @@ def _check_frozen(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         "v2_min_tier",
         "seed",
         "bootstrap",
+        "include_inactive",
     )
     changed = [n for n in frozen if getattr(args, n) != parser.get_default(n)]
     if args.index_code is not None and args.index_code.upper() != HOLDOUT_INDEX:
@@ -1750,6 +1762,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.holdout_check:
         _check_frozen(parser, args)
         args.index_code = HOLDOUT_INDEX
+        args.include_inactive = True
 
     if args.synthetic:
         dataset = generate_synthetic_confluence_dataset(

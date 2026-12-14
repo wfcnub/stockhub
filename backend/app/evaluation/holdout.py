@@ -4,8 +4,9 @@ The score_v2 terms were chosen on JCI >= 2024 data, so it is confirmed on an ear
 calibrate edge and decay strictly before the test period, test within date, and pass only
 when both the top-minus-bottom decile and the slope month-block CIs are above 0. Everything
 is frozen here. If the first split is too thin the second is used; if that is too thin as
-well, the check counts as failed. Thinness depends only on sample counts, never on results,
-and a thin split's results are not shown.
+well, the check counts as failed. Inactive tickers are always
+included. Thinness depends only on sample counts, never on results, and a thin split's results
+are not shown.
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ def run_holdout_check(
         report = evaluate(dataset, holdout_config(base, start, end))
         v2 = report["score_v2"]
         edge = report["summary"]["dev_edge_strategies_in_direction"]
-        dates = v2["candidate"]["slope"]["dates_used"]
+        dates = v2["dates_used"]
         reasons = []
         if edge < MIN_EDGE_STRATEGIES:
             reasons.append(f"{edge} edge strategies (need {MIN_EDGE_STRATEGIES})")
@@ -72,8 +73,11 @@ def run_holdout_check(
             "test_end": end.isoformat(),
             "edge_strategies": edge,
             "sampled_test_dates": report["summary"]["eval_dates"],
-            "test_dates_with_score_variation": dates,
+            "test_dates": dates,
+            "dates_left_out": v2["dates_left_out"],
             "eligible_observations": v2["eligible_observations"],
+            "observations_used": v2["observations_used"],
+            "inactive_tickers": report["summary"]["inactive_tickers_in_test_window"],
             "too_thin": bool(reasons),
             "thin_reasons": reasons,
         }
@@ -119,19 +123,21 @@ def format_holdout_markdown(result: dict[str, Any]) -> str:
         f"- **Split used:** {split_str}",
         f"- **Verdict:** {result['verdict']}",
         "",
-        "| Split | Edge strategies | Sampled dates | Dates with variation | Rows | Usable |",
-        "|---|---:|---:|---:|---:|---|",
+        "| Split | Edge strategies | Sampled dates | Test dates | Left out | Rows used | "
+        "Inactive tickers | Usable |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for s in result["splits"]:
         usable = "no: " + "; ".join(s["thin_reasons"]) if s["too_thin"] else "yes"
         lines.append(
             f"| < {s['calibration_before']} / {s['test_start']} to {s['test_end']} | "
             f"{s['edge_strategies']} | {s['sampled_test_dates']} | "
-            f"{s['test_dates_with_score_variation']} | {s['eligible_observations']} | {usable} |"
+            f"{s['test_dates']} | {s['dates_left_out']} | {s['observations_used']} | "
+            f"{s['inactive_tickers']} | {usable} |"
         )
     if result["score_v2"] is not None:
         lines += _render_score("score_v2 (frozen spec)", result["score_v2"])
-        lines += _render_terms("Agreement and freshness (do not gate here)", result["terms"])
+        lines += _render_terms("Agreement and freshness (report only)", result["terms"])
     lines.append("")
     return "\n".join(lines)
 

@@ -7,11 +7,14 @@ minimum)::
     100 * (0.60 * A + 0.25 * F + 0.15 * E)
 
 A is ``min(agreeing detectors, 2) / 2``, F the freshness component, E 1 with any ``edge``
-signal. All pass-rule CIs are within-date and resample whole calendar months.
+signal. All pass-rule CIs are within-date and resample whole calendar months. Only the two
+score CIs gate; the terms are reported, never dropped or re-weighted. A date counts only with
+at least ``MIN_DATE_ROWS`` eligible rows and 2 distinct scores.
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -35,11 +38,12 @@ SCORE_V2_WEIGHTS: dict[str, float] = {"agreement": 0.60, "freshness": 0.25, "edg
 MIN_TIER_CHOICES: tuple[str, ...] = ("low", "mid", "high")
 DEFAULT_MIN_TIER = "mid"
 AGREEING_CAP = 2
+MIN_DATE_ROWS = 10
 FRESHNESS_BINS: tuple[str, ...] = ("0", "(0, 0.5]", "(0.5, 0.8]", "(0.8, 1]")
 PASS_RULE = (
     "Within date, with month-block CIs: score_v2 top-minus-bottom decile CI above 0 and "
-    "score_v2 slope CI above 0. The agreement and freshness slopes must each be above 0, else "
-    "that term is dropped, the score re-weighted and re-tested."
+    "score_v2 slope CI above 0. The agreement and freshness slopes are report-only. Only dates "
+    f"with at least {MIN_DATE_ROWS} eligible rows and 2 distinct scores count."
 )
 NOT_VALIDATED = (
     "Not passed: no score ships. Rank by agreement count, then freshness, labelled "
@@ -93,32 +97,27 @@ def gate(
     return rows, excluded
 
 
-def reweight(agreement_ok: bool, freshness_ok: bool) -> dict[str, float]:
-    """Weights after dropping failed terms (Mirabel, #221).
-
-    A failed freshness moves its weight to agreement. A failed agreement leaves freshness and
-    edge in their original ratio. With both failed only edge is left.
-    """
-    a, f, e = (SCORE_V2_WEIGHTS[k] for k in ("agreement", "freshness", "edge"))
-    if agreement_ok and freshness_ok:
-        return dict(SCORE_V2_WEIGHTS)
-    if agreement_ok:
-        return {"agreement": a + f, "freshness": 0.0, "edge": e}
-    if freshness_ok:
-        return {"agreement": 0.0, "freshness": f / (f + e), "edge": e / (f + e)}
-    return {"agreement": 0.0, "freshness": 0.0, "edge": 1.0}
-
-
-def _scored(rows: Sequence[V2Row], weights: dict[str, float]) -> list[V2Row]:
+def _scored(rows: Sequence[V2Row]) -> list[V2Row]:
     return [
-        replace(r, score=round(100.0 * sum(w * r.components[c] for c, w in weights.items()), 2))
+        replace(
+            r,
+            score=round(100.0 * sum(w * r.components[c] for c, w in SCORE_V2_WEIGHTS.items()), 2),
+        )
         for r in rows
     ]
 
 
+def _usable_dates(rows: Sequence[V2Row]) -> tuple[list[V2Row], int]:
+    """Rows on dates that can form within-date deciles, and the number of dates left out."""
+    scores: dict[tuple[str, date], list[float]] = defaultdict(list)
+    for r in rows:
+        scores[(r.index_code, r.eval_date)].append(r.score)
+    keep = {k for k, v in scores.items() if len(v) >= MIN_DATE_ROWS and len(set(v)) >= 2}
+    return [r for r in rows if (r.index_code, r.eval_date) in keep], len(scores) - len(keep)
+
+
 def _score_table(
-    rows: Sequence[V2Row],
-    weights: dict[str, float],
+    scored: Sequence[V2Row],
     *,
     label: str,
     n_deciles: int,
@@ -126,8 +125,7 @@ def _score_table(
     horizon: int,
     n_bootstrap: int,
 ) -> dict[str, Any]:
-    """Within-date deciles and slope of the score under ``weights``."""
-    scored = _scored(rows, weights)
+    """Within-date deciles and slope of the score."""
     common: dict[str, Any] = {"seed": seed, "horizon": horizon, "n_bootstrap": n_bootstrap}
     scores = np.asarray([r.score for r in scored], dtype=np.float64)
     deciles = within_date_deciles(scored, n_deciles=n_deciles, label=f"v2:{label}", **common)
@@ -152,7 +150,7 @@ def _score_table(
         )
     spread = deciles["spread"]
     return {
-        "weights": {k: round(v, 4) for k, v in weights.items()},
+        "weights": dict(SCORE_V2_WEIGHTS),
         "deciles": deciles,
         "slope": slope,
         "max_minus_min_score": extremes,
@@ -193,51 +191,38 @@ def evaluate_score_v2(
     horizon: int,
     n_bootstrap: int,
 ) -> dict[str, Any]:
-    """Evaluate the candidate, apply the pass rule, and report non-overlapping steps."""
+    """Evaluate the frozen candidate, apply the pass rule, and report non-overlapping steps."""
     common: dict[str, Any] = {"seed": seed, "horizon": horizon, "n_bootstrap": n_bootstrap}
     rows, excluded = gate(obs, min_tier=min_tier, able_detectors=able_detectors)
-    terms = _term_tables(rows, label="main", **common)
-    candidate = _score_table(
-        rows, SCORE_V2_WEIGHTS, label="candidate", n_deciles=n_deciles, **common
-    )
-    agreement_ok = terms["agreement"]["ci_above_zero"]
-    freshness_ok = terms["freshness"]["ci_above_zero"]
-    weights = reweight(agreement_ok, freshness_ok)
-    reweighted = None
-    if weights != SCORE_V2_WEIGHTS:
-        reweighted = _score_table(rows, weights, label="reweighted", n_deciles=n_deciles, **common)
-    final = reweighted or candidate
-    passed = final["top_minus_bottom_above_zero"] and final["slope_above_zero"]
+    used, dates_left_out = _usable_dates(_scored(rows))
+    terms = _term_tables(used, label="main", **common)
+    candidate = _score_table(used, label="candidate", n_deciles=n_deciles, **common)
+    passed = candidate["top_minus_bottom_above_zero"] and candidate["slope_above_zero"]
 
-    # Non-overlapping forward windows; weights are not re-selected here.
-    sparse = [r for r in rows if r.eval_date in sensitivity_dates]
-    dropped = [t for t, ok in (("agreement", agreement_ok), ("freshness", freshness_ok)) if not ok]
-    if passed:
-        verdict = "Passed" + (f" after dropping {' and '.join(dropped)}." if dropped else ".")
-    else:
-        verdict = NOT_VALIDATED
+    # Non-overlapping forward windows.
+    sparse = [r for r in used if r.eval_date in sensitivity_dates]
     return {
         "min_liquidity_tier": min_tier,
         "eligible_observations": len(rows),
         "excluded_by_liquidity_tier": excluded,
+        "dates_used": len({(r.index_code, r.eval_date) for r in used}),
+        "dates_left_out": dates_left_out,
+        "observations_used": len(used),
         "terms": terms,
         "candidate": candidate,
-        "reweighted": reweighted,
         "pass_rule": {
             "rule": PASS_RULE,
-            "agreement_slope_above_zero": agreement_ok,
-            "freshness_slope_above_zero": freshness_ok,
-            "final_weights": final["weights"],
-            "top_minus_bottom_above_zero": final["top_minus_bottom_above_zero"],
-            "slope_above_zero": final["slope_above_zero"],
+            "top_minus_bottom_above_zero": candidate["top_minus_bottom_above_zero"],
+            "slope_above_zero": candidate["slope_above_zero"],
             "passed": passed,
-            "verdict": verdict,
+            "verdict": ("Both score_v2 CIs are above 0." if passed else "Not passed.")
+            + " Diagnostic view: only --holdout-check decides whether score_v2 ships.",
         },
         "sensitivity_non_overlapping": {
             "step_bars": sensitivity_step_bars,
             "eligible_observations": len(sparse),
             "terms": _term_tables(sparse, label="sparse", **common),
-            "score": _score_table(sparse, weights, label="sparse", n_deciles=n_deciles, **common),
+            "score": _score_table(sparse, label="sparse", n_deciles=n_deciles, **common),
         },
     }
 
@@ -307,25 +292,24 @@ def render_score_v2_markdown(section: dict[str, Any]) -> list[str]:
         "",
         f"- **Pass rule:** {rule['rule']}",
         f"- **Verdict:** {rule['verdict']}",
-        f"- **Checks:** agreement slope {_yes(rule['agreement_slope_above_zero'])}, freshness "
-        f"slope {_yes(rule['freshness_slope_above_zero'])}, top-bottom "
-        f"{_yes(rule['top_minus_bottom_above_zero'])}, score slope "
+        f"- **Checks:** top-bottom {_yes(rule['top_minus_bottom_above_zero'])}, score slope "
         f"{_yes(rule['slope_above_zero'])}",
         f"- **Gate:** edge or unproven signal, liquidity tier at least "
         f"`{section['min_liquidity_tier']}`; {section['eligible_observations']} rows eligible, "
         f"excluded by tier: {excluded_str}",
-        *_render_terms("Terms", section["terms"]),
+        f"- **Dates:** {section['dates_used']} used, {section['dates_left_out']} left out "
+        f"(under {MIN_DATE_ROWS} rows or 2 distinct scores); "
+        f"{section['observations_used']} rows used",
+        *_render_terms("Terms (report only)", section["terms"]),
         *_render_score("score_v2 as specified", section["candidate"]),
     ]
-    if section["reweighted"] is not None:
-        lines += _render_score("score_v2 re-weighted (re-test)", section["reweighted"])
     lines += [
         "",
         f"## Sensitivity: non-overlapping steps ({sens['step_bars']} bars, does not gate)",
         "",
         f"- {sens['eligible_observations']} eligible rows",
         *_render_terms("Terms (non-overlapping)", sens["terms"]),
-        *_render_score("Score with the final weights (non-overlapping)", sens["score"]),
+        *_render_score("score_v2 (non-overlapping)", sens["score"]),
         "",
     ]
     return lines
