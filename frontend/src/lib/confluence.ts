@@ -149,14 +149,19 @@ export const ZERO_FRESHNESS_NOTE =
   'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.';
 
 /**
- * True when a scored row has freshness 0 and no signal carries a proven decay window (#331).
+ * True when a scored row has freshness 0 and no signal in the scored direction carries a proven decay window (#331, #336).
+ * Opposite-direction signals do not contribute to freshness on the backend, so they are ignored here.
  * Null-scored rows already show their `score_reason` ("no proven signal"), so they omit this note.
  */
-export function hasZeroFreshnessOnly(item: Pick<ConfluenceItem, 'score' | 'components' | 'signals'>): boolean {
+export function hasZeroFreshnessOnly(
+  item: Pick<ConfluenceItem, 'score' | 'components' | 'signals'>,
+  direction: string,
+): boolean {
+  const scoredSignals = item.signals.filter((signal) => signal.direction === direction);
   return (
     item.score !== null &&
     item.components.freshness === 0 &&
-    item.signals.length > 0 &&
-    item.signals.every((signal) => signal.edge_window_bars === null)
+    scoredSignals.length > 0 &&
+    scoredSignals.every((signal) => signal.edge_window_bars === null)
   );
 }
