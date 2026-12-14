@@ -1,9 +1,11 @@
 """Within-date diagnostics for the confluence walk-forward (#221).
 
 Pooled deciles mix period effects into a ranking: heavily tied scores are cut in date order.
-Everything here compares tickers only with other tickers of the same ``eval_date``, by
-demeaning excess returns per date (a date fixed effect). CIs are cluster bootstraps that
-re-demean inside every resample. Read-only: it only looks at already scored observations.
+Everything here compares tickers only with other tickers of the same index and ``eval_date``,
+by demeaning excess returns per date (a date fixed effect). CIs are cluster bootstraps that
+re-demean inside every resample. The primary CI resamples whole calendar months, because
+forward windows overlap between neighbouring test dates; (symbol, ISO week) clustering is
+reported as a sensitivity check. Read-only: it only looks at already scored observations.
 """
 
 from __future__ import annotations
@@ -19,14 +21,11 @@ import pandas as pd
 from app.signals.stats import LOW_SAMPLE_THRESHOLD, group_rng
 
 DISCRETE_COMPONENTS: tuple[str, ...] = ("edge", "agreement", "freshness")
-PASS_RULE = (
-    "The within-date edge=1 minus edge=0 CI must be above 0. Agreement and freshness only get "
-    "weight if their distinct-value groups rise within date; otherwise the score becomes an "
-    "edge gate plus agreement count."
-)
 
 
 class Observation(Protocol):
+    @property
+    def index_code(self) -> str: ...
     @property
     def eval_date(self) -> date: ...
     @property
@@ -53,15 +52,24 @@ def _month(o: Observation) -> object:
     return (o.eval_date.year, o.eval_date.month)
 
 
+def _date(o: Observation) -> object:
+    """The cross-section a row is compared within: one index on one date."""
+    return (o.index_code, o.eval_date)
+
+
+def date_codes(obs: Sequence[Observation]) -> np.ndarray:
+    return _codes([_date(o) for o in obs])
+
+
 def _varying_dates(
     obs: Sequence[Observation], values: np.ndarray
 ) -> tuple[list[Observation], np.ndarray, int]:
     """Keep dates where ``values`` differ; other dates carry no cross-sectional information."""
     if not obs:
         return [], values, 0
-    by_date = pd.Series(values).groupby(_codes([o.eval_date for o in obs]))
+    by_date = pd.Series(values).groupby(date_codes(obs))
     keep = (by_date.transform("max") > by_date.transform("min")).to_numpy()
-    dropped = len({o.eval_date for o, k in zip(obs, keep, strict=True) if not k})
+    dropped = len({_date(o) for o, k in zip(obs, keep, strict=True) if not k})
     return [o for o, k in zip(obs, keep, strict=True) if k], values[keep], dropped
 
 
@@ -122,6 +130,81 @@ def _within_slope(x: np.ndarray, y: np.ndarray, dates: np.ndarray) -> Callable[.
     return statistic
 
 
+def _both_cis(
+    obs: Sequence[Observation],
+    statistic: Callable[[np.ndarray], np.ndarray],
+    *,
+    stream: str,
+    seed: int,
+    horizon: int,
+    n_bootstrap: int,
+) -> list[dict[str, float | None]]:
+    """Month-block CI (``ci_*``) and (symbol, ISO week) CI (``week_ci_*``) per element."""
+    cis: list[list[tuple[float | None, float | None]]] = [
+        _bootstrap_ci(
+            statistic,
+            _codes([key(o) for o in obs]),
+            n_bootstrap=n_bootstrap,
+            rng=group_rng(seed, "confluence", "walkforward", f"{stream}{suffix}", horizon),
+        )
+        for key, suffix in ((_month, ":month"), (_symbol_week, ""))
+    ]
+    return [
+        {"ci_low": m[0], "ci_high": m[1], "week_ci_low": w[0], "week_ci_high": w[1]}
+        for m, w in zip(*cis, strict=True)
+    ]
+
+
+_NO_CI: dict[str, float | None] = {
+    "ci_low": None,
+    "ci_high": None,
+    "week_ci_low": None,
+    "week_ci_high": None,
+}
+
+
+def above_zero(result: dict[str, Any]) -> bool:
+    """True when the month-block CI of ``result`` lies wholly above 0."""
+    return result["ci_low"] is not None and result["ci_low"] > 0.0
+
+
+def within_slope(
+    obs: Sequence[Observation],
+    values: np.ndarray,
+    *,
+    label: str,
+    seed: int,
+    horizon: int,
+    n_bootstrap: int,
+) -> dict[str, Any]:
+    """Within-date slope of excess (%) per unit of ``values``, with both CIs."""
+    used, values, dropped = _varying_dates(obs, values)
+    out: dict[str, Any] = {
+        "n": len(used),
+        "dates_used": len({_date(o) for o in used}),
+        "dates_without_variation": dropped,
+        "month_blocks": len({_month(o) for o in used}),
+        "slope_pct_per_unit": None,
+        **_NO_CI,
+    }
+    if used:
+        y = np.asarray([o.excess_pct for o in used], dtype=np.float64)
+        statistic = _within_slope(values, y, date_codes(used))
+        out["slope_pct_per_unit"] = _rounded(statistic(np.ones(len(used)))[0])
+        out.update(
+            _both_cis(
+                used,
+                statistic,
+                stream=f"within:slope:{label}",
+                seed=seed,
+                horizon=horizon,
+                n_bootstrap=n_bootstrap,
+            )[0]
+        )
+    out["ci_above_zero"] = above_zero(out)
+    return out
+
+
 def _group_means(groups: np.ndarray, y: np.ndarray, dates: np.ndarray) -> Callable[..., np.ndarray]:
     """Mean date-demeaned ``y`` per group, followed by last-minus-first group."""
     n_dates = int(dates.max()) + 1 if len(dates) else 0
@@ -149,17 +232,19 @@ def _grouped_table(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """One row per group id (ascending) plus the top-minus-bottom spread."""
     if not obs:
-        return [], {"top_minus_bottom_pct": None, "ci_low": None, "ci_high": None}
+        return [], {"top_minus_bottom_pct": None, **_NO_CI}
     ids, codes = np.unique(groups, return_inverse=True)
     y = np.asarray([o.excess_pct for o in obs], dtype=np.float64)
-    dates = _codes([o.eval_date for o in obs])
+    dates = date_codes(obs)
     statistic = _group_means(codes, y, dates)
     point = statistic(np.ones(len(obs)))
-    cis = _bootstrap_ci(
+    cis = _both_cis(
+        obs,
         statistic,
-        _codes([_symbol_week(o) for o in obs]),
+        stream=f"within:{label}",
+        seed=seed,
+        horizon=horizon,
         n_bootstrap=n_bootstrap,
-        rng=group_rng(seed, "confluence", "walkforward", f"within:{label}", horizon),
     )
     rows: list[dict[str, Any]] = []
     for g, group_id in enumerate(ids):
@@ -173,21 +258,12 @@ def _grouped_table(
                 "value_max": round(float(values[mask].max()), 4),
                 "mean_excess_pct": round(float(y[mask].mean()), 4),
                 "mean_demeaned_excess_pct": _rounded(point[g]),
-                "ci_low": cis[g][0],
-                "ci_high": cis[g][1],
+                "ci_low": cis[g]["ci_low"],
+                "ci_high": cis[g]["ci_high"],
             }
         )
-    spread = {
-        "top_minus_bottom_pct": _rounded(point[-1]),
-        "ci_low": cis[-1][0],
-        "ci_high": cis[-1][1],
-    }
+    spread = {"top_minus_bottom_pct": _rounded(point[-1]), **cis[-1]}
     return rows, spread
-
-
-def _steps(rows: Sequence[dict[str, Any]]) -> tuple[int, int]:
-    means = [r["mean_demeaned_excess_pct"] for r in rows]
-    return sum(b > a for a, b in zip(means, means[1:], strict=False)), max(0, len(means) - 1)
 
 
 def within_date_deciles(
@@ -204,20 +280,23 @@ def within_date_deciles(
     used, scores, dropped = _varying_dates(obs, scores)
     bins = np.array([], dtype=np.int64)
     if used:
-        by_date = pd.Series(scores).groupby(_codes([o.eval_date for o in used]))
+        by_date = pd.Series(scores).groupby(date_codes(used))
         pct = (by_date.rank(method="average") - 0.5) / by_date.transform("size")
         bins = np.clip(np.ceil(pct.to_numpy() * n_deciles), 1, n_deciles).astype(np.int64)
     rows, spread = _grouped_table(
         used, scores, bins, label=label, seed=seed, horizon=horizon, n_bootstrap=n_bootstrap
     )
-    rising, total = _steps(rows)
+    if rows:
+        spread["bottom_bin"], spread["top_bin"] = rows[0]["group"], rows[-1]["group"]
+        spread["bottom_n"], spread["top_n"] = rows[0]["n"], rows[-1]["n"]
+    means = [r["mean_demeaned_excess_pct"] for r in rows]
     return {
         "n": len(used),
-        "dates_used": len({o.eval_date for o in used}),
+        "dates_used": len({_date(o) for o in used}),
         "dates_without_variation": dropped,
         "bins": rows,
-        "rising_steps": rising,
-        "total_steps": total,
+        "rising_steps": sum(b > a for a, b in zip(means, means[1:], strict=False)),
+        "total_steps": max(0, len(means) - 1),
         "spread": spread,
     }
 
@@ -243,32 +322,16 @@ def _discrete_component(
         row.pop("value_max")
         row["low_sample"] = row["n"] < LOW_SAMPLE_THRESHOLD
 
-    slope: float | None = None
-    ci: tuple[float | None, float | None] = (None, None)
-    if used:
-        y = np.asarray([o.excess_pct for o in used], dtype=np.float64)
-        statistic = _within_slope(values, y, _codes([o.eval_date for o in used]))
-        slope = _rounded(statistic(np.ones(len(used)))[0])
-        ci = _bootstrap_ci(
-            statistic,
-            _codes([_symbol_week(o) for o in used]),
-            n_bootstrap=n_bootstrap,
-            rng=group_rng(seed, "confluence", "walkforward", f"within:slope:{comp}", horizon),
-        )[0]
-
-    judged = [r for r in rows if not r["low_sample"]]
-    rising, total = _steps(judged)
     return {
-        "dates_used": len({o.eval_date for o in used}),
-        "dates_without_variation": dropped,
+        **within_slope(
+            obs,
+            np.asarray([o.components[comp] for o in obs], dtype=np.float64),
+            label=f"comp:{comp}",
+            seed=seed,
+            horizon=horizon,
+            n_bootstrap=n_bootstrap,
+        ),
         "groups": rows,
-        "slope_pct_per_unit": slope,
-        "slope_ci_low": ci[0],
-        "slope_ci_high": ci[1],
-        "rising_steps": rising,
-        "total_steps": total,
-        # None: fewer than two groups with enough rows, so the rule cannot be tested.
-        "rises_within_date": None if total == 0 else rising == total,
     }
 
 
@@ -279,40 +342,35 @@ def _edge_contrast(
     flag = np.asarray([float(o.components["edge"] > 0.0) for o in obs], dtype=np.float64)
     used, flag, dropped = _varying_dates(obs, flag)
     out: dict[str, Any] = {
-        "dates_used": len({o.eval_date for o in used}),
+        "dates_used": len({_date(o) for o in used}),
         "dates_without_both": dropped,
         "n_edge": int(flag.sum()) if used else 0,
         "n_no_edge": int(len(used) - flag.sum()) if used else 0,
         "diff_pct": None,
-        "ci_low": None,
-        "ci_high": None,
-        "month_block_ci_low": None,
-        "month_block_ci_high": None,
+        **_NO_CI,
         "equal_date_weight_diff_pct": None,
         "ci_above_zero": False,
     }
     if not used:
         return out
     y = np.asarray([o.excess_pct for o in used], dtype=np.float64)
-    dates = _codes([o.eval_date for o in used])
+    dates = date_codes(used)
     statistic = _within_slope(flag, y, dates)
-    unit = np.ones(len(used))
-    out["diff_pct"] = _rounded(statistic(unit)[0])
-    for prefix, key, stream in (
-        ("", _symbol_week, "within:edge_diff"),
-        ("month_block_", _month, "within:edge_diff:month"),
-    ):
-        lo, hi = _bootstrap_ci(
+    out["diff_pct"] = _rounded(statistic(np.ones(len(used)))[0])
+    out.update(
+        _both_cis(
+            used,
             statistic,
-            _codes([key(o) for o in used]),
+            stream="within:edge_diff",
+            seed=seed,
+            horizon=horizon,
             n_bootstrap=n_bootstrap,
-            rng=group_rng(seed, "confluence", "walkforward", stream, horizon),
         )[0]
-        out[f"{prefix}ci_low"], out[f"{prefix}ci_high"] = lo, hi
+    )
     per_date = pd.DataFrame({"d": dates, "f": flag, "y": y}).groupby(["d", "f"])["y"].mean()
     wide = per_date.unstack("f")
     out["equal_date_weight_diff_pct"] = _rounded(float((wide[1.0] - wide[0.0]).mean()))
-    out["ci_above_zero"] = out["ci_low"] is not None and out["ci_low"] > 0.0
+    out["ci_above_zero"] = above_zero(out)
     return out
 
 
@@ -325,7 +383,7 @@ def _distinct_counts(obs: Sequence[Observation], values: np.ndarray) -> dict[str
             "dates_all_tied": 0,
             "median_distinct_per_date": 0.0,
         }
-    per_date = pd.Series(values).groupby(_codes([o.eval_date for o in obs])).nunique()
+    per_date = pd.Series(values).groupby(date_codes(obs)).nunique()
     _, counts = np.unique(values, return_counts=True)
     return {
         "distinct_values": int(len(counts)),
@@ -334,21 +392,6 @@ def _distinct_counts(obs: Sequence[Observation], values: np.ndarray) -> dict[str
         "dates_all_tied": int((per_date == 1).sum()),
         "median_distinct_per_date": float(per_date.median()),
     }
-
-
-def _verdict(edge_ok: bool, rises: dict[str, bool | None]) -> str:
-    if not edge_ok:
-        return "Not passed: the within-date edge difference CI is not above 0. No weights."
-    eligible = [c for c, ok in rises.items() if ok]
-    if not eligible:
-        return (
-            "Edge passes; neither agreement nor freshness rises within date, so the score "
-            "becomes an edge gate plus agreement count."
-        )
-    if len(eligible) == len(rises):
-        return "Edge passes; agreement and freshness both rise within date and may get weight."
-    other = next(c for c in rises if c not in eligible)
-    return f"Edge passes; {eligible[0]} rises within date and may get weight, {other} does not."
 
 
 def evaluate_within_date(
@@ -360,7 +403,7 @@ def evaluate_within_date(
     horizon: int,
     n_bootstrap: int,
 ) -> dict[str, Any]:
-    """All within-date diagnostics and the pass-rule verdict."""
+    """Within-date diagnostics of the current score and its components."""
     common: dict[str, Any] = {"seed": seed, "horizon": horizon, "n_bootstrap": n_bootstrap}
     distinct = {
         "score": _distinct_counts(obs, np.asarray([o.score for o in obs], dtype=np.float64))
@@ -371,7 +414,6 @@ def evaluate_within_date(
         )
     edge = _edge_contrast(obs, **common)
     discrete = {c: _discrete_component(obs, c, **common) for c in DISCRETE_COMPONENTS}
-    rises = {c: discrete[c]["rises_within_date"] for c in ("agreement", "freshness")}
     return {
         "distinct_values": distinct,
         "edge_difference": edge,
@@ -383,13 +425,6 @@ def evaluate_within_date(
             label="score:edge_only",
             **common,
         ),
-        "pass_rule": {
-            "rule": PASS_RULE,
-            "edge_ci_above_zero": edge["ci_above_zero"],
-            "agreement_rises": rises["agreement"],
-            "freshness_rises": rises["freshness"],
-            "verdict": _verdict(edge["ci_above_zero"], rises),
-        },
     }
 
 
@@ -401,37 +436,28 @@ def _ci(lo: float | None, hi: float | None) -> str:
     return f"[{_num(lo)}, {_num(hi)}]"
 
 
-def _yes_no(value: bool | None) -> str:
-    return "not testable" if value is None else "yes" if value else "no"
+def _cis(result: dict[str, Any]) -> str:
+    return (
+        f"{_ci(result['ci_low'], result['ci_high'])} "
+        f"(symbol-week sensitivity {_ci(result['week_ci_low'], result['week_ci_high'])})"
+    )
 
 
 def render_within_date_markdown(section: dict[str, Any]) -> list[str]:
     """Markdown lines of the within-date section."""
-    rule = section["pass_rule"]
     edge = section["edge_difference"]
     lines = [
-        "## Within-date analysis (decision view)",
+        "## Within-date diagnostics (current score)",
         "",
-        "Tickers are compared only with others on the same date (excess demeaned by date). "
-        "CIs are 95% cluster bootstraps by (symbol, ISO week).",
-        "",
-        f"- **Pass rule:** {rule['rule']}",
-        f"- **Edge difference CI above 0:** {_yes_no(rule['edge_ci_above_zero'])}",
-        f"- **Agreement rises within date:** {_yes_no(rule['agreement_rises'])}",
-        f"- **Freshness rises within date:** {_yes_no(rule['freshness_rises'])}",
-        f"- **Verdict:** {rule['verdict']}",
+        "Tickers are compared only with others of the same index and date (excess demeaned by "
+        "date). CIs are 95% cluster bootstraps by calendar month unless labelled otherwise.",
         "",
         "### Edge: within-date edge=1 minus edge=0",
         "",
-        f"- **Difference:** {_num(edge['diff_pct'])}% "
-        f"{_ci(edge['ci_low'], edge['ci_high'])} on {edge['dates_used']} dates "
-        f"({edge['n_edge']} edge=1 rows, {edge['n_no_edge']} edge=0 rows; "
+        f"- **Difference:** {_num(edge['diff_pct'])}% {_cis(edge)} on {edge['dates_used']} "
+        f"dates ({edge['n_edge']} edge=1 rows, {edge['n_no_edge']} edge=0 rows; "
         f"{edge['dates_without_both']} dates had only one side)",
         f"- **Equal weight per date:** {_num(edge['equal_date_weight_diff_pct'])}%",
-        f"- **Sensitivity, resampling whole months:** "
-        f"{_ci(edge['month_block_ci_low'], edge['month_block_ci_high'])} "
-        "(not part of the rule; weekly steps with overlapping forward windows make the "
-        "(symbol, week) CI optimistic)",
         "",
         "### Distinct values",
         "",
@@ -448,10 +474,8 @@ def render_within_date_markdown(section: dict[str, Any]) -> list[str]:
             "",
             f"### `{comp}` by distinct value",
             "",
-            f"- **Within-date slope:** {_num(c['slope_pct_per_unit'])}% per unit "
-            f"{_ci(c['slope_ci_low'], c['slope_ci_high'])}; rising steps "
-            f"{c['rising_steps']}/{c['total_steps']} (groups with fewer than "
-            f"{LOW_SAMPLE_THRESHOLD} rows are marked * and not judged)",
+            f"- **Within-date slope:** {_num(c['slope_pct_per_unit'])}% per unit {_cis(c)} "
+            f"(groups with fewer than {LOW_SAMPLE_THRESHOLD} rows are marked *)",
             "",
             "| Value | n | Dates | Mean excess % | Demeaned % | 95% CI (demeaned) |",
             "|---:|---:|---:|---:|---:|:---:|",
@@ -475,17 +499,23 @@ def render_within_date_markdown(section: dict[str, Any]) -> list[str]:
             f"- {d['n']} rows on {d['dates_used']} dates "
             f"({d['dates_without_variation']} dates without score variation left out); "
             f"rising steps {d['rising_steps']}/{d['total_steps']}; top-bottom "
-            f"{_num(d['spread']['top_minus_bottom_pct'])}% "
-            f"{_ci(d['spread']['ci_low'], d['spread']['ci_high'])}",
+            f"{_num(d['spread']['top_minus_bottom_pct'])}% {_cis(d['spread'])}",
             "",
-            "| Bin | n | Score | Mean excess % | Demeaned % | 95% CI (demeaned) |",
-            "|---:|---:|:---:|---:|---:|:---:|",
+            *render_bin_table(d["bins"]),
         ]
-        for b in d["bins"]:
-            lines.append(
-                f"| D{b['group']} | {b['n']} | {b['value_min']:.1f}–{b['value_max']:.1f} | "
-                f"{_num(b['mean_excess_pct'])} | {_num(b['mean_demeaned_excess_pct'])} | "
-                f"{_ci(b['ci_low'], b['ci_high'])} |"
-            )
     lines.append("")
+    return lines
+
+
+def render_bin_table(bins: Sequence[dict[str, Any]]) -> list[str]:
+    lines = [
+        "| Bin | n | Score | Mean excess % | Demeaned % | 95% CI (demeaned) |",
+        "|---:|---:|:---:|---:|---:|:---:|",
+    ]
+    for b in bins:
+        lines.append(
+            f"| D{b['group']} | {b['n']} | {b['value_min']:.1f}–{b['value_max']:.1f} | "
+            f"{_num(b['mean_excess_pct'])} | {_num(b['mean_demeaned_excess_pct'])} | "
+            f"{_ci(b['ci_low'], b['ci_high'])} |"
+        )
     return lines

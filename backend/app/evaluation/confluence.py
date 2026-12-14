@@ -20,13 +20,15 @@ Point-in-time integrity (zero look-ahead):
   - Forward return is ``close[t + horizon]`` vs ``close[t]`` net of market fee, minus the
     ticker's own trailing 504-bar mean return ending strictly before ``t``.
 
-The decision view is ``within_date`` (see ``app/evaluation/within_date.py``): the pooled
-deciles mix period effects into tied scores.
+The decision view is ``score_v2`` (``app/evaluation/score_v2.py``), judged within date with
+month-block CIs. ``within_date`` diagnoses the current score the same way. The pooled deciles
+mix period effects into tied scores and are context only.
 
 Never writes to the database. Run via::
 
     cd backend && uv run python -m app.evaluation.confluence --synthetic
     cd backend && uv run python -m app.evaluation.confluence --index JCI --format markdown
+    cd backend && uv run python -m app.evaluation.confluence --holdout-check
 """
 
 from __future__ import annotations
@@ -36,9 +38,10 @@ import bisect
 import json
 import os
 import sys
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -57,6 +60,18 @@ from app.detectors import SignalDetector, list_detectors
 from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
 from app.evaluation.baseline import PastBaseline, signed_baseline
 from app.evaluation.evaluator import _cluster_bootstrap
+from app.evaluation.holdout import (
+    HOLDOUT_INDEX,
+    format_holdout_json,
+    format_holdout_markdown,
+    run_holdout_check,
+)
+from app.evaluation.score_v2 import (
+    DEFAULT_MIN_TIER,
+    MIN_TIER_CHOICES,
+    evaluate_score_v2,
+    render_score_v2_markdown,
+)
 from app.evaluation.within_date import evaluate_within_date, render_within_date_markdown
 from app.signals.confluence import (
     COMPONENTS,
@@ -122,8 +137,23 @@ class ConfluenceWalkForwardConfig:
     tier_slippage_bps: dict[str, float] = field(default_factory=default_tier_slippage_bps)
     n_bootstrap: int = DEFAULT_BOOTSTRAP
     seed: int = DEFAULT_SEED
+    v2_min_tier: str = DEFAULT_MIN_TIER
+    # Calibrate on outcomes resolved before this date (default: ``test_start``).
+    calibration_end: date | None = None
+    # Last day any test forward window may reach (default: end of data).
+    test_end: date | None = None
+
+    @property
+    def calibration_cutoff(self) -> date:
+        return self.calibration_end or self.test_start
 
     def __post_init__(self) -> None:
+        if self.calibration_cutoff > self.test_start:
+            raise ValueError("calibration_end must not be after test_start")
+        if self.test_end is not None and self.test_end < self.test_start:
+            raise ValueError("test_end must not be before test_start")
+        if self.v2_min_tier not in MIN_TIER_CHOICES:
+            raise ValueError(f"v2_min_tier must be one of {MIN_TIER_CHOICES}")
         if self.direction not in DIRECTIONS:
             raise ValueError(f"direction must be one of {DIRECTIONS}, got {self.direction!r}")
         if self.horizon <= 0:
@@ -154,6 +184,7 @@ class TickerSeries:
     dates: list[date]
     closes: np.ndarray  # float64
     medians_20d: np.ndarray  # float64, rolling 20-bar median of close * volume (nan if < 20)
+    is_active: bool = True
     date_to_idx: dict[date, int] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -208,6 +239,7 @@ class ScoredObservation:
     excess_pct: float
     fee_bps: float = 0.0
     liquidity_tier: str = "unknown"
+    early_exit: bool = False
 
 
 @dataclass
@@ -262,8 +294,9 @@ def _compute_dev_strategy_stats(
 ) -> tuple[dict[tuple[str, str, str, str], StrategyDevStats], int]:
     """Compute per-(index_code, detector_id, detector_version, strategy_id) stats on dev only.
 
-    Strictly purged: a dev signal enters horizon ``h`` only when ``dates[sig_idx + h] < test_start``
-    so no post-``test_start`` price touches ``edge_status``, ``edge_ci_low`` or ``decay_clock``.
+    Strictly purged: a dev signal enters horizon ``h`` only when ``dates[sig_idx + h]`` is before
+    the calibration cutoff (never after ``test_start``), so no later price touches
+    ``edge_status``, ``edge_ci_low`` or ``decay_clock``.
     """
     all_horizons = tuple(sorted(set(cfg.horizons) | {cfg.horizon}))
     # (index_code, det_id, det_ver, strategy_id, h) -> list[(symbol, sig_date, exit_ret, base_ret)]
@@ -274,7 +307,7 @@ def _compute_dev_strategy_stats(
 
     dev_signals_used = 0
     for sig in dataset.signals:
-        if sig.signal_date >= cfg.test_start:
+        if sig.signal_date >= cfg.calibration_cutoff:
             continue
         ts = dataset.tickers.get(sig.ticker_id)
         if ts is None:
@@ -285,7 +318,7 @@ def _compute_dev_strategy_stats(
         used_any = False
         for h in all_horizons:
             exit_idx = sig_idx + h
-            if exit_idx >= len(ts.dates) or ts.dates[exit_idx] >= cfg.test_start:
+            if exit_idx >= len(ts.dates) or ts.dates[exit_idx] >= cfg.calibration_cutoff:
                 continue
             outcome = sig.outcomes.get(h)
             if outcome is None:
@@ -747,6 +780,34 @@ def _evaluate_liquidity_tiers(
 # --------------------------------------------------------------------------- core evaluator
 
 
+def _resolve_exit(
+    dates: Sequence[date],
+    idx_t: int,
+    market_dates: Sequence[date],
+    market_idx: int,
+    horizon: int,
+    test_end: date | None,
+) -> tuple[int | None, str]:
+    """Exit bar of a forward window: ``full``, ``early``, ``unresolved`` or ``purged``.
+
+    A ticker stopped trading when the market has ``horizon`` bars after the eval date (within
+    ``test_end``) but the ticker's last bar in that window comes before the market's last one;
+    it exits at that last close (#221). Nothing after ``test_end`` is used. When the market
+    itself lacks the bars, the data or test window just ended.
+    """
+    exit_idx = idx_t + horizon
+    if exit_idx < len(dates) and (test_end is None or dates[exit_idx] <= test_end):
+        return exit_idx, "full"
+    market_exit = market_idx + horizon
+    if market_exit < len(market_dates) and (
+        test_end is None or market_dates[market_exit] <= test_end
+    ):
+        last = (len(dates) if test_end is None else bisect_right(dates, test_end)) - 1
+        if dates[last] < market_dates[market_exit]:
+            return last, "early"
+    return None, "unresolved" if exit_idx >= len(dates) else "purged"
+
+
 def evaluate_confluence_walkforward(
     dataset: ConfluenceEvalDataset,
     cfg: ConfluenceWalkForwardConfig,
@@ -759,6 +820,13 @@ def evaluate_confluence_walkforward(
             past_baseline.add_ticker(tid, ts.dates, ts.closes.tolist(), all_horizons)
 
     dev_stats, dev_signals_used = _compute_dev_strategy_stats(dataset, past_baseline, cfg)
+    # Strategies with a resolved ``horizon`` calibration signal in the direction (#221 thin
+    # rule). Their edge status stays the pooled one the score uses.
+    direction_stats, _ = _compute_dev_strategy_stats(
+        replace(dataset, signals=[s for s in dataset.signals if s.direction == cfg.direction]),
+        past_baseline,
+        replace(cfg, horizons=(cfg.horizon,)),
+    )
 
     # Index signals per ticker sorted by signal_date for fast point-in-time lookup
     signals_by_ticker: dict[int, list[HistoricalSignal]] = defaultdict(list)
@@ -775,14 +843,27 @@ def evaluate_confluence_walkforward(
     able_detectors = sum(1 for d in dataset.detectors.values() if cfg.direction in d.directions)
 
     all_test_dates = sorted(
-        {d for ts in dataset.tickers.values() for d in ts.dates if d >= cfg.test_start}
+        {
+            d
+            for ts in dataset.tickers.values()
+            for d in ts.dates
+            if d >= cfg.test_start and (cfg.test_end is None or d <= cfg.test_end)
+        }
     )
     eval_dates = all_test_dates[:: cfg.step_bars]
+
+    # Each index's trading calendar, to tell a stopped ticker from the end of the data.
+    calendars: dict[str, set[date]] = defaultdict(set)
+    for ts in dataset.tickers.values():
+        calendars[ts.index_code].update(ts.dates)
+    market_dates = {code: sorted(days) for code, days in calendars.items()}
+    market_pos = {code: {d: i for i, d in enumerate(days)} for code, days in market_dates.items()}
 
     observations: list[ScoredObservation] = []
     unresolved_count = 0
     no_baseline_count = 0
     null_score_count = 0
+    purged_count = 0
     with_any_fundamental = 0
 
     for eval_date in eval_dates:
@@ -876,9 +957,19 @@ def evaluate_confluence_walkforward(
         for tid, f in facts_by_tid.items():
             ts = dataset.tickers[tid]
             idx_t = ts.date_to_idx[eval_date]
-            exit_idx = idx_t + cfg.horizon
-            if exit_idx >= len(ts.dates):
-                unresolved_count += 1
+            exit_idx, exit_kind = _resolve_exit(
+                ts.dates,
+                idx_t,
+                market_dates[ts.index_code],
+                market_pos[ts.index_code][eval_date],
+                cfg.horizon,
+                cfg.test_end,
+            )
+            if exit_idx is None:
+                if exit_kind == "purged":
+                    purged_count += 1
+                else:
+                    unresolved_count += 1
                 continue
             entry_close = float(ts.closes[idx_t])
             exit_close = float(ts.closes[exit_idx])
@@ -924,6 +1015,7 @@ def evaluate_confluence_walkforward(
                     excess_pct=net_ret - base_ret,
                     fee_bps=fee_bps,
                     liquidity_tier=liq_tiers.get(tid, "unknown"),
+                    early_exit=exit_kind == "early",
                 )
             )
 
@@ -957,6 +1049,15 @@ def evaluate_confluence_walkforward(
     )
 
     dev_edge_count = sum(1 for st in dev_stats.values() if st.edge_status == EDGE)
+    dev_edge_in_direction = sum(1 for key in direction_stats if dev_stats[key].edge_status == EDGE)
+    inactive_tickers = sum(
+        1
+        for ts in dataset.tickers.values()
+        if not ts.is_active
+        and any(
+            d >= cfg.test_start and (cfg.test_end is None or d <= cfg.test_end) for d in ts.dates
+        )
+    )
     dev_window_count = sum(1 for st in dev_stats.values() if st.edge_window_bars is not None)
     fund_cov_pct = round(100.0 * with_any_fundamental / len(sorted_obs), 2) if sorted_obs else 0.0
 
@@ -972,11 +1073,27 @@ def evaluate_confluence_walkforward(
         n_bootstrap=cfg.n_bootstrap,
     )
 
+    # Every k-th test date, so forward windows of ``horizon`` bars do not overlap.
+    sparse_every = -(-cfg.horizon // cfg.step_bars)
+    score_v2 = evaluate_score_v2(
+        sorted_obs,
+        sensitivity_dates=set(eval_dates[::sparse_every]),
+        sensitivity_step_bars=sparse_every * cfg.step_bars,
+        min_tier=cfg.v2_min_tier,
+        able_detectors=able_detectors,
+        n_deciles=cfg.n_deciles,
+        seed=cfg.seed,
+        horizon=cfg.horizon,
+        n_bootstrap=cfg.n_bootstrap,
+    )
+
     return {
         "plan": {
             "data_source": dataset.data_source,
             "is_synthetic": dataset.is_synthetic,
             "test_start": cfg.test_start.isoformat(),
+            "test_end": None if cfg.test_end is None else cfg.test_end.isoformat(),
+            "calibration_before": cfg.calibration_cutoff.isoformat(),
             "direction": cfg.direction,
             "horizon_bars": cfg.horizon,
             "step_bars": cfg.step_bars,
@@ -1000,10 +1117,14 @@ def evaluate_confluence_walkforward(
             "dev_signals_used": dev_signals_used,
             "dev_strategies_evaluated": len(dev_stats),
             "dev_edge_strategies": dev_edge_count,
+            "dev_edge_strategies_in_direction": dev_edge_in_direction,
             "dev_decay_window_strategies": dev_window_count,
             "scored_observations": len(sorted_obs),
             "null_score_observations": null_score_count,
             "unresolved_observations": unresolved_count,
+            "purged_at_test_end": purged_count,
+            "early_exit_observations": sum(o.early_exit for o in sorted_obs),
+            "inactive_tickers_in_test_window": inactive_tickers,
             "no_baseline_observations": no_baseline_count,
             "fundamentals_coverage_pct": fund_cov_pct,
             "tie_stats": tie_stats,
@@ -1015,6 +1136,7 @@ def evaluate_confluence_walkforward(
         "component_deciles": component_deciles,
         "liquidity_tiers": liquidity_tiers,
         "within_date": within_date,
+        "score_v2": score_v2,
     }
 
 
@@ -1040,9 +1162,9 @@ def load_confluence_eval_data(
     )
 
     detectors = {(d.id, d.version): d for d in list_detectors()}
-    ticker_stmt = select(Ticker.id, Ticker.symbol, Ticker.index_id, Index.code, Ticker.sector).join(
-        Index, Index.id == Ticker.index_id
-    )
+    ticker_stmt = select(
+        Ticker.id, Ticker.symbol, Ticker.index_id, Index.code, Ticker.sector, Ticker.is_active
+    ).join(Index, Index.id == Ticker.index_id)
     if not include_inactive:
         ticker_stmt = ticker_stmt.where(Ticker.is_active.is_(True))
     if index_code is not None:
@@ -1060,9 +1182,9 @@ def load_confluence_eval_data(
             is_synthetic=False,
         )
 
-    t_meta: dict[int, tuple[str, int, str, str | None]] = {
-        int(tid): (str(sym), int(iid), str(code).upper(), sector)
-        for tid, sym, iid, code, sector in ticker_rows
+    t_meta: dict[int, tuple[str, int, str, str | None, bool]] = {
+        int(tid): (str(sym), int(iid), str(code).upper(), sector, bool(active))
+        for tid, sym, iid, code, sector, active in ticker_rows
     }
     t_ids = list(t_meta.keys())
 
@@ -1083,7 +1205,7 @@ def load_confluence_eval_data(
         vols_l.append(float(vol_val) if vol_val is not None else float("nan"))
 
     tickers: dict[int, TickerSeries] = {}
-    for tid, (sym, iid, code, sector) in t_meta.items():
+    for tid, (sym, iid, code, sector, active) in t_meta.items():
         if tid not in raw_prices:
             continue
         dates_l, closes_l, vols_l = raw_prices[tid]
@@ -1095,6 +1217,7 @@ def load_confluence_eval_data(
             index_id=iid,
             index_code=code,
             sector=sector,
+            is_active=active,
             dates=dates_l,
             closes=closes_arr,
             medians_20d=_rolling_median_traded_value(closes_arr, vols_arr),
@@ -1352,10 +1475,12 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         "# Confluence score walk-forward report (#221)",
         "",
         f"- **Data source:** {p['data_source']}",
-        f"- **Test split:** `>= {p['test_start']}` | **Direction:** `{p['direction']}` | "
+        f"- **Test split:** `>= {p['test_start']}`"
+        + (f" `<= {p['test_end']}`" if p["test_end"] else "")
+        + f" | **Direction:** `{p['direction']}` | "
         f"**Horizon:** {p['horizon_bars']} bars | **Step:** every {p['step_bars']} trading bars",
         f"- **Weights:** `{w_str}` | **Include experimental:** {exp_label}",
-        f"- **Dev calibration (strictly purged `< {p['test_start']}`):** "
+        f"- **Dev calibration (strictly purged `< {p['calibration_before']}`):** "
         f"{s['dev_signals_used']} signals, {s['dev_strategies_evaluated']} strategies "
         f"({s['dev_edge_strategies']} `edge`, {s['dev_decay_window_strategies']} decay window)",
         f"- **Test sample:** {s['scored_observations']} scored observations across "
@@ -1368,6 +1493,7 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         f"tie share {ts['tie_share'] * 100:.1f}%, "
         f"modal score {modal_val} ({ts['modal_count']} rows, {ts['modal_share'] * 100:.1f}%)",
         "",
+        *render_score_v2_markdown(report["score_v2"]),
         *render_within_date_markdown(report["within_date"]),
         "The pooled tables below mix time periods into ties; they are context only.",
         "",
@@ -1553,6 +1679,27 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--calibration-end",
+        type=date.fromisoformat,
+        default=None,
+        help="Calibrate on outcomes resolved before YYYY-MM-DD (default: --test-start).",
+    )
+    parser.add_argument(
+        "--test-end",
+        type=date.fromisoformat,
+        default=None,
+        help="Last day any test forward window may reach, YYYY-MM-DD (default: end of data).",
+    )
+    parser.add_argument(
+        "--holdout-check",
+        action="store_true",
+        help=(
+            "Run the frozen, pre-registered score_v2 holdout check (#221) on JCI and print "
+            "the split used and the verdict. Inactive tickers are always included. Only "
+            "--format, --output and --synthetic may be combined with it."
+        ),
+    )
+    parser.add_argument(
         "--horizon",
         type=int,
         default=DEFAULT_HORIZON,
@@ -1594,6 +1741,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--v2-min-tier",
+        choices=MIN_TIER_CHOICES,
+        default=DEFAULT_MIN_TIER,
+        help=(
+            "Lowest liquidity tercile eligible for score_v2 "
+            f"(default: {DEFAULT_MIN_TIER}, i.e. drop the bottom tier)."
+        ),
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=DEFAULT_SEED,
@@ -1620,9 +1776,39 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _check_frozen(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Refuse options that would change the pre-registered holdout check."""
+    frozen = (
+        "test_start",
+        "calibration_end",
+        "test_end",
+        "direction",
+        "horizon",
+        "step_bars",
+        "deciles",
+        "include_experimental",
+        "weights",
+        "tier_slippage_bps",
+        "v2_min_tier",
+        "seed",
+        "bootstrap",
+        "include_inactive",
+    )
+    changed = [n for n in frozen if getattr(args, n) != parser.get_default(n)]
+    if args.index_code is not None and args.index_code.upper() != HOLDOUT_INDEX:
+        changed.append("index")
+    if changed:
+        flags = ", ".join(f"--{n.replace('_', '-')}" for n in changed)
+        parser.error(f"--holdout-check is frozen; remove {flags}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.holdout_check:
+        _check_frozen(parser, args)
+        args.index_code = HOLDOUT_INDEX
+        args.include_inactive = True
 
     if args.synthetic:
         dataset = generate_synthetic_confluence_dataset(
@@ -1657,11 +1843,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         n_bootstrap=args.bootstrap,
         seed=args.seed,
+        v2_min_tier=args.v2_min_tier,
+        calibration_end=args.calibration_end,
+        test_end=args.test_end,
     )
-    report = evaluate_confluence_walkforward(dataset, cfg)
-    rendered = (
-        format_json_report(report) if args.format == "json" else format_markdown_report(report)
-    )
+    if not dataset.tickers:
+        sys.stderr.write(f"warning: no tickers found for {dataset.data_source}\n")
+    as_json = args.format == "json"
+    if args.holdout_check:
+        result = run_holdout_check(dataset, cfg, evaluate_confluence_walkforward)
+        rendered = format_holdout_json(result) if as_json else format_holdout_markdown(result)
+    else:
+        report = evaluate_confluence_walkforward(dataset, cfg)
+        rendered = format_json_report(report) if as_json else format_markdown_report(report)
     if args.output is not None:
         args.output.write_text(rendered, encoding="utf-8")
     else:
