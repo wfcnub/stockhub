@@ -35,6 +35,8 @@ export interface ScreenerRowAuditPanelProps {
   maturity: DetectorMaturity;
   /** Edge-gate verdict of this row (#186); null when the backend has not reported one. */
   edgeStatus?: EdgeStatus | null;
+  /** The row's own net expectancy, from the same home-index stats as `edgeStatus` (#324); null hides the avg. */
+  expectancyPct?: number | null;
   strategyTrackRecord: AuditStats | null;
   summaryParams: Omit<SignalSummaryParams, 'horizon'>;
   auditHref: string;
@@ -61,6 +63,7 @@ export function ScreenerRowAuditPanel({
   strategyLabel,
   maturity,
   edgeStatus = null,
+  expectancyPct = null,
   strategyTrackRecord,
   summaryParams,
   auditHref,
@@ -84,7 +87,7 @@ export function ScreenerRowAuditPanel({
           <span className="font-semibold text-foreground">Similar setups · {strategyLabel}</span>
           <StatsScopeTag scope={statsScopeFromApi(summaryResult.data?.scope)} />
           <MaturityBadge maturity={maturity} />
-          <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={bucketStats?.expectancy_pct} />
+          <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={expectancyPct} />
           {Object.entries(bucketKeys).map(([k, v]) => (
             <Badge key={k} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
               {k}: {v}

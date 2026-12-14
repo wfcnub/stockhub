@@ -226,6 +226,7 @@ export function DivergenceScreener({
             symbol={row.original.symbol}
             stats={resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20)}
             edgeStatus={resolveTickerEdgeStatus(row.original.edge_status)}
+            expectancyPct={row.original.expectancy_pct ?? null}
             expanded={row.getIsExpanded()}
             onToggle={row.getToggleExpandedHandler()}
           />
@@ -255,6 +256,7 @@ export function DivergenceScreener({
           strategyLabel={strategyLabel}
           maturity={maturity}
           edgeStatus={resolveTickerEdgeStatus(item.edge_status)}
+          expectancyPct={item.expectancy_pct ?? null}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'divergence',

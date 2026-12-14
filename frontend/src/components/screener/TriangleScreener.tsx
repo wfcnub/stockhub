@@ -239,6 +239,7 @@ export function TriangleScreener({
               symbol={row.original.symbol}
               stats={resolveStrategyTrackRecord(detectors, 'triangle', strategyId, 20)}
               edgeStatus={resolveTickerEdgeStatus(row.original.edge_status)}
+              expectancyPct={row.original.expectancy_pct ?? null}
               expanded={row.getIsExpanded()}
               onToggle={row.getToggleExpandedHandler()}
             />
@@ -268,6 +269,7 @@ export function TriangleScreener({
           strategyLabel={`${formatTriangleType(item.triangle_type)} ${item.state}`}
           maturity={maturity}
           edgeStatus={resolveTickerEdgeStatus(item.edge_status)}
+          expectancyPct={item.expectancy_pct ?? null}
           strategyTrackRecord={trackRecord}
           summaryParams={{
             detector_id: 'triangle',

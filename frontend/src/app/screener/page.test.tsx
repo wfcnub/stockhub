@@ -601,7 +601,8 @@ describe('screener URL defaults', () => {
     expect(screen.getByText('1,50 B')).toBeInTheDocument();
     expect(screen.getAllByText('Experimental').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('42% / -1.4% (n=210)')).toBeInTheDocument();
-    expect(screen.getByText('Worse than random days')).toBeInTheDocument();
+    // The compact figure is the pooled strategy track record, so it says "all markets" (#324).
+    expect(screen.getByText('Worse than random days · all markets')).toBeInTheDocument();
 
     // Expand the row to inspect similar setups from GET /signals/summary
     await user.click(screen.getByRole('button', { name: /Inspect historical edge for BBRI/i }));
@@ -612,6 +613,52 @@ describe('screener URL defaults', () => {
       expect.objectContaining({ detector_id: 'divergence', horizon: 20, sub_type: 'regular', grade: 'neutral' }),
       expect.anything(),
     );
+  });
+
+  it("shows the row's own home-index expectancy next to its edge badge and hides it when null (#324)", async () => {
+    const row = (symbol: string, expectancy_pct: number | null) => ({
+      symbol,
+      name: symbol,
+      type: 'regular',
+      strategy_type: 'BULLISH_CONFIRMED',
+      grade: 'neutral',
+      line_style: 'solid',
+      color_hex: '#f472b6',
+      p1: { timestamp: 1700000000, low: 4800, rsi_14: 34 },
+      p2: { timestamp: 1700500000, low: 4750, rsi_14: 39 },
+      signal_timestamp: 1700600000,
+      confirmation_timestamp: 1700600000,
+      invalidation_level: 4650,
+      is_invalidated: false,
+      avg_traded_value_20d: 1_500_000_000,
+      action: 'Potential bottom',
+      edge_status: 'unproven',
+      expectancy_pct,
+    });
+    api.getDivergenceScreener.mockResolvedValue({
+      lookback_days: 7,
+      count: 2,
+      results: [row('BBRI', -0.37), row('BBNI', null)],
+    });
+
+    const user = userEvent.setup();
+    renderScreener();
+    await screen.findByRole('link', { name: 'BBRI' });
+
+    // Only BBRI has a home-index expectancy; the pooled track record never stands in for BBNI's.
+    const cellAvgs = screen.getAllByTestId('edge-expectancy');
+    expect(cellAvgs).toHaveLength(1);
+    expect(cellAvgs[0]).toHaveTextContent('avg -0.37%');
+
+    // The row panel badge uses the same row figure, not the all-markets bucket summary.
+    await user.click(screen.getByRole('button', { name: /Inspect historical edge for BBRI/i }));
+    const panel = await screen.findByTestId('screener-audit-row-BBRI');
+    const panelAvg = panel.querySelector('[data-testid="edge-expectancy"]');
+    expect(panelAvg).toHaveTextContent('avg -0.37%');
+
+    await user.click(screen.getByRole('button', { name: /Inspect historical edge for BBNI/i }));
+    const emptyPanel = await screen.findByTestId('screener-audit-row-BBNI');
+    expect(emptyPanel.querySelector('[data-testid="edge-expectancy"]')).toBeNull();
   });
 
   describe('edge gate (#186)', () => {
@@ -720,6 +767,32 @@ describe('screener URL defaults', () => {
       await screen.findByRole('link', { name: 'TEDGE' });
       expect(screen.getByRole('link', { name: 'TUNPR' })).toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'TNOED' })).not.toBeInTheDocument();
+    });
+
+    it("shows a triangle row's own home-index expectancy and hides it when null (#324)", async () => {
+      api.getTriangleScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 2,
+        results: [
+          { ...triangleRow('TEDGE', 'edge'), expectancy_pct: 0.64 },
+          { ...triangleRow('TPOTN', 'unproven'), state: 'potential', breakout_direction: null, expectancy_pct: null },
+        ],
+      });
+      const user = userEvent.setup();
+      renderScreener('?mode=triangle');
+      await screen.findByRole('link', { name: 'TEDGE' });
+
+      const cellAvgs = screen.getAllByTestId('edge-expectancy');
+      expect(cellAvgs).toHaveLength(1);
+      expect(cellAvgs[0]).toHaveTextContent('avg +0.64%');
+
+      await user.click(screen.getByRole('button', { name: /Inspect historical edge for TEDGE/i }));
+      const panel = await screen.findByTestId('screener-audit-row-TEDGE');
+      expect(panel.querySelector('[data-testid="edge-expectancy"]')).toHaveTextContent('avg +0.64%');
+
+      await user.click(screen.getByRole('button', { name: /Inspect historical edge for TPOTN/i }));
+      const emptyPanel = await screen.findByTestId('screener-audit-row-TPOTN');
+      expect(emptyPanel.querySelector('[data-testid="edge-expectancy"]')).toBeNull();
     });
   });
 });

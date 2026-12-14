@@ -3,19 +3,28 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EdgeStatusBadge } from '@/components/common/EdgeStatusBadge';
 import { Button } from '@/components/ui/button';
-import { HOME_INDEX_SCOPE, formatCompactEdgeCell } from '@/lib/signalAudit';
+import {
+  EDGE_ALL_MARKETS_HINT,
+  EDGE_ALL_MARKETS_LABEL,
+  HOME_INDEX_SCOPE,
+  formatCompactEdgeCell,
+} from '@/lib/signalAudit';
 import type { AuditStats, EdgeStatus } from '@/types';
 
 export interface EdgeCellProps {
   symbol: string;
+  /** The strategy's pooled track record from `GET /detectors` (all markets), for the compact figure. */
   stats: AuditStats | null;
+  /** The row's own edge label, from its home index (#318). */
   edgeStatus: EdgeStatus | null;
+  /** The row's own net expectancy, from the same home-index stats as `edgeStatus` (#324); null hides the avg. */
+  expectancyPct?: number | null;
   expanded: boolean;
   onToggle: () => void;
 }
 
 /** Screener "Edge (+20d)" cell: compact excess return, edge-gate badge (#186) and the audit-row toggle. */
-export function EdgeCell({ symbol, stats, edgeStatus, expanded, onToggle }: EdgeCellProps) {
+export function EdgeCell({ symbol, stats, edgeStatus, expectancyPct = null, expanded, onToggle }: EdgeCellProps) {
   const edge = formatCompactEdgeCell(stats);
   return (
     <div className="flex items-center gap-1.5">
@@ -46,10 +55,12 @@ export function EdgeCell({ symbol, stats, edgeStatus, expanded, onToggle }: Edge
           >
             {edge.primary}
           </span>
-          <span className="text-[10px] text-muted-foreground">{edge.secondary}</span>
+          <span className="text-[10px] text-muted-foreground" title={EDGE_ALL_MARKETS_HINT}>
+            {edge.secondary} · {EDGE_ALL_MARKETS_LABEL}
+          </span>
         </span>
       </Button>
-      <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={stats?.expectancy_pct} />
+      <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={expectancyPct} />
     </div>
   );
 }
