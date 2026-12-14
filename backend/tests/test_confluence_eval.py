@@ -233,6 +233,8 @@ def test_deterministic_json_and_markdown_cli(tmp_path: Path):
                 "100",
                 "--weights",
                 "edge=0.5,agreement=0.2,freshness=0.1,liquidity=0.1,fundamentals=0.1",
+                "--tier-slippage-bps",
+                "high=15,mid=60,low=250",
                 "--format",
                 "markdown",
                 "--output",
@@ -244,7 +246,10 @@ def test_deterministic_json_and_markdown_cli(tmp_path: Path):
     md_text = md_out.read_text(encoding="utf-8")
     assert "# Confluence score walk-forward report (#221)" in md_text
     assert "edge=0.5" in md_text
-    assert "## Monotonicity check" in md_text
+    assert "## Tie-broken score deciles" in md_text
+    assert "## Per-component deciles (tie-broken)" in md_text
+    assert "## Excess return by liquidity tier (net of market fee + tier slippage)" in md_text
+    assert "high=15bps" in md_text
 
 
 def test_spearman_correlation_edge_cases():
@@ -459,3 +464,86 @@ def test_walkforward_skips_null_scored_all_no_edge_observations():
     assert report["summary"]["scored_observations"] == 0
     assert report["summary"]["null_score_observations"] > 0
     assert report["deciles"] == []
+    assert report["deciles_tie_broken"] == []
+    assert report["liquidity_tiers"] == []
+
+
+def test_diagnostics_tie_broken_per_component_and_liquidity_tiers():
+    """#221 diagnostics: tie-broken deciles, tie share, per-component deciles, liquidity tiers."""
+    # Planted dataset with 10 tickers and NO fundamentals -> fundamentals coverage = 0% (skipped),
+    # high liquidity tickers have positive drift and low liquidity tickers have negative drift.
+    ds = _planted_monotonic_dataset()
+    ds.fundamentals = {}  # force 0% fundamentals coverage to test skip rule (<= 50%)
+
+    # Force 6 of 10 tickers to have identical liquidity (60% modal tie compression)
+    for tid in range(4, 10):
+        ts = ds.tickers[tid]
+        ts.medians_20d = np.full_like(ts.medians_20d, 5_000_000_000.0)
+
+    cfg_base = ConfluenceWalkForwardConfig(
+        test_start=date(2024, 1, 1),
+        direction="bullish",
+        horizon=20,
+        step_bars=15,
+        n_deciles=10,
+        n_bootstrap=100,
+        seed=42,
+        tier_slippage_bps={"high": 10.0, "mid": 50.0, "low": 200.0, "unknown": 200.0},
+    )
+    report = evaluate_confluence_walkforward(ds, cfg_base)
+
+    # 1. Tie share & tie-broken deciles
+    ts = report["summary"]["tie_stats"]
+    assert ts["tie_share"] > 0.5
+    assert ts["modal_share"] >= 0.5
+    # Quantile-edge bins collapse because of ties, while tie-broken produces all 10 real bins
+    assert report["plan"]["actual_deciles"] < 10
+    assert report["plan"]["actual_deciles_tie_broken"] == 10
+    assert len(report["deciles_tie_broken"]) == 10
+    # Deterministic tie-breaking: repeating returns identical tie-broken deciles
+    report_repeat = evaluate_confluence_walkforward(ds, cfg_base)
+    assert report["deciles_tie_broken"] == report_repeat["deciles_tie_broken"]
+
+    # 2. Per-component deciles
+    comp = report["component_deciles"]
+    assert set(comp) == {"edge", "agreement", "freshness", "liquidity", "fundamentals"}
+    # edge and freshness are constant 0 here -> flagged constant, 1 bin, no fake slope
+    assert comp["edge"]["is_constant"] is True
+    assert comp["edge"]["actual_deciles"] == 1
+    assert comp["edge"]["monotonicity"]["decile_spearman_rho"] is None
+    # liquidity varies -> 10 tie-broken bins with positive slope on planted data
+    assert comp["liquidity"]["is_constant"] is False
+    assert comp["liquidity"]["actual_deciles"] == 10
+    assert comp["liquidity"]["monotonicity"]["top_minus_bottom_excess_pct"] > 0.0
+    # fundamentals coverage is 0% <= 50% -> skipped
+    assert comp["fundamentals"]["skipped"] is True
+    assert comp["fundamentals"]["coverage_pct"] == 0.0
+
+    # 3. Liquidity tiers net of fee + slippage
+    tiers = {r["tier"]: r for r in report["liquidity_tiers"]}
+    assert "low" in tiers and "high" in tiers
+    assert tiers["high"]["slippage_bps"] == 10.0
+    assert tiers["low"]["slippage_bps"] == 200.0
+    assert tiers["low"]["total_cost_bps"] == pytest.approx(tiers["low"]["fee_bps"] + 200.0)
+
+    # Increasing low-tier slippage by +100 bps lowers low-tier net & excess by exactly 1.00%
+    cfg_higher_slip = ConfluenceWalkForwardConfig(
+        test_start=date(2024, 1, 1),
+        direction="bullish",
+        horizon=20,
+        step_bars=15,
+        n_deciles=10,
+        n_bootstrap=100,
+        seed=42,
+        tier_slippage_bps={"high": 10.0, "mid": 50.0, "low": 300.0, "unknown": 200.0},
+    )
+    report2 = evaluate_confluence_walkforward(ds, cfg_higher_slip)
+    tiers2 = {r["tier"]: r for r in report2["liquidity_tiers"]}
+    assert tiers2["low"]["mean_net_return_pct"] == pytest.approx(
+        tiers["low"]["mean_net_return_pct"] - 1.0, abs=1e-4
+    )
+    assert tiers2["low"]["mean_excess_pct"] == pytest.approx(
+        tiers["low"]["mean_excess_pct"] - 1.0, abs=1e-4
+    )
+    # High tier is unaffected by low-tier slippage change
+    assert tiers2["high"]["mean_excess_pct"] == tiers["high"]["mean_excess_pct"]

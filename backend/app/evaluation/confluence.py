@@ -77,6 +77,8 @@ from app.signals.stats import (
     extract_strategy_id,
     group_rng,
 )
+from app.signals.tiers import MIN_PEERS as TIER_MIN_PEERS
+from app.signals.tiers import TIER_VALUES, tercile_tier
 
 DEFAULT_TEST_START = date(2024, 1, 1)
 DEFAULT_STEP_BARS = 5
@@ -84,6 +86,20 @@ DEFAULT_DECILES = 10
 DEFAULT_BOOTSTRAP = 1000
 DEFAULT_SEED = 42
 LIQUIDITY_WINDOW = 20
+DIAGNOSTIC_COMPONENTS: tuple[str, ...] = ("edge", "agreement", "freshness", "liquidity")
+FUNDAMENTALS_MIN_COVERAGE_PCT = 50.0
+LIQUIDITY_TIER_ORDER: tuple[str, ...] = ("high", "mid", "low", "unknown")
+# Additional round-trip slippage (bps) on top of market fee_bps by liquidity tercile (#221).
+DEFAULT_TIER_SLIPPAGE_BPS: dict[str, float] = {
+    "high": 10.0,
+    "mid": 50.0,
+    "low": 200.0,
+    "unknown": 200.0,
+}
+
+
+def default_tier_slippage_bps() -> dict[str, float]:
+    return dict(DEFAULT_TIER_SLIPPAGE_BPS)
 
 
 # --------------------------------------------------------------------------- data shapes
@@ -99,6 +115,7 @@ class ConfluenceWalkForwardConfig:
     n_deciles: int = DEFAULT_DECILES
     include_experimental: bool = False
     weights: dict[str, float] = field(default_factory=configured_weights)
+    tier_slippage_bps: dict[str, float] = field(default_factory=default_tier_slippage_bps)
     n_bootstrap: int = DEFAULT_BOOTSTRAP
     seed: int = DEFAULT_SEED
 
@@ -116,6 +133,11 @@ class ConfluenceWalkForwardConfig:
             raise ValueError(f"weights missing components: {missing}")
         if any(v < 0 for v in self.weights.values()) or sum(self.weights.values()) <= 0:
             raise ValueError("weights must be non-negative with positive sum")
+        missing_tiers = [t for t in TIER_VALUES if t not in self.tier_slippage_bps]
+        if missing_tiers:
+            raise ValueError(f"tier_slippage_bps missing tiers: {missing_tiers}")
+        if any(v < 0 for v in self.tier_slippage_bps.values()):
+            raise ValueError("tier_slippage_bps values must be non-negative")
 
 
 @dataclass
@@ -180,6 +202,8 @@ class ScoredObservation:
     net_return_pct: float
     baseline_pct: float
     excess_pct: float
+    fee_bps: float = 0.0
+    liquidity_tier: str = "unknown"
 
 
 @dataclass
@@ -346,8 +370,8 @@ def _compute_dev_strategy_stats(
 
 def _asof_liquidity(
     tickers: Mapping[int, TickerSeries], eval_date: date
-) -> tuple[dict[int, float], dict[int, float]]:
-    """Point-in-time 20-bar median traded value and within-index percentile as of ``eval_date``."""
+) -> tuple[dict[int, float], dict[int, float], dict[int, str]]:
+    """Point-in-time 20-bar median traded value, percentile, and tercile tier as of eval_date."""
     values: dict[int, float] = {}
     per_index: dict[int, list[float]] = defaultdict(list)
     for tid, ts in tickers.items():
@@ -359,10 +383,16 @@ def _asof_liquidity(
             fval = float(val)
             values[tid] = fval
             per_index[ts.index_id].append(fval)
+    sorted_per_index = {iid: sorted(vals) for iid, vals in per_index.items()}
     pct = {
-        tid: percentile_rank(per_index[tickers[tid].index_id], val) for tid, val in values.items()
+        tid: percentile_rank(sorted_per_index[tickers[tid].index_id], val)
+        for tid, val in values.items()
     }
-    return values, pct
+    tiers = {
+        tid: tercile_tier(values.get(tid), sorted_per_index.get(ts.index_id, ()))
+        for tid, ts in tickers.items()
+    }
+    return values, pct, tiers
 
 
 def _asof_fundamentals(
@@ -439,6 +469,275 @@ def _assign_deciles(scores: np.ndarray, n_deciles: int) -> np.ndarray:
     q = min(n_deciles, len(unique))
     bins = pd.qcut(scores, q=q, labels=False, duplicates="drop")
     return np.asarray(bins, dtype=np.int64) + 1
+
+
+def _assign_tie_broken_deciles(values: np.ndarray, n_deciles: int) -> np.ndarray:
+    """Assign 1-indexed deciles via ``qcut(rank(method='first'))`` (deterministic input order).
+
+    When every value is identical (constant column), returns a single bin ``1`` rather than
+    fabricating a slope from arbitrary tie order.
+    """
+    n = len(values)
+    if n == 0:
+        return np.array([], dtype=np.int64)
+    if len(np.unique(values)) <= 1:
+        return np.ones(n, dtype=np.int64)
+    q = min(n_deciles, n)
+    ranks = pd.Series(values).rank(method="first")
+    bins = pd.qcut(ranks, q=q, labels=False)
+    return np.asarray(bins, dtype=np.int64) + 1
+
+
+def _compute_tie_stats(values: np.ndarray) -> dict[str, Any]:
+    """Summarize score/component tie compression: unique count, tie share, and modal share."""
+    n = len(values)
+    if n == 0:
+        return {
+            "unique_values": 0,
+            "tie_share": 0.0,
+            "modal_value": None,
+            "modal_count": 0,
+            "modal_share": 0.0,
+        }
+    uniq, counts = np.unique(values, return_counts=True)
+    tied_obs = int(np.sum(counts[counts > 1]))
+    modal_idx = int(np.argmax(counts))
+    modal_count = int(counts[modal_idx])
+    return {
+        "unique_values": int(len(uniq)),
+        "tie_share": round(tied_obs / n, 4),
+        "modal_value": round(float(uniq[modal_idx]), 4),
+        "modal_count": modal_count,
+        "modal_share": round(modal_count / n, 4),
+    }
+
+
+def _aggregate_decile_bins(
+    observations: Sequence[ScoredObservation],
+    values: np.ndarray,
+    bin_ids: np.ndarray,
+    *,
+    seed: int,
+    bucket_prefix: str,
+    horizon: int,
+    n_bootstrap: int,
+    include_component_means: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Aggregate observations into decile rows with cluster-bootstrap CIs and monotonicity."""
+    decile_rows: list[dict[str, Any]] = []
+    if observations:
+        unique_deciles = sorted(int(d) for d in np.unique(bin_ids))
+        for d_id in unique_deciles:
+            mask = bin_ids == d_id
+            grp = [o for o, m_flag in zip(observations, mask, strict=True) if bool(m_flag)]
+            d_vals = values[mask]
+            d_net = np.asarray([o.net_return_pct for o in grp], dtype=np.float64)
+            d_base = np.asarray([o.baseline_pct for o in grp], dtype=np.float64)
+            d_exc = np.asarray([o.excess_pct for o in grp], dtype=np.float64)
+            ci_low: float | None = None
+            ci_high: float | None = None
+            if len(grp) >= 2:
+                rng = group_rng(
+                    seed, "confluence", "walkforward", f"{bucket_prefix}:{d_id}", horizon
+                )
+                cluster_keys = [
+                    (o.symbol, o.eval_date.isocalendar()[0], o.eval_date.isocalendar()[1])
+                    for o in grp
+                ]
+                _, _, _, exc_ci, _ = _cluster_bootstrap(
+                    cluster_keys=cluster_keys,
+                    sig_rets=d_net,
+                    sig_hits=(d_net > 0.0).astype(np.float64),
+                    base_rets=d_base,
+                    base_hits=np.zeros(len(grp), dtype=np.float64),
+                    n_bootstrap=n_bootstrap,
+                    rng=rng,
+                )
+                if exc_ci is not None:
+                    ci_low, ci_high = round(exc_ci[0], 4), round(exc_ci[1], 4)
+
+            row: dict[str, Any] = {
+                "decile": d_id,
+                "n": len(grp),
+                "score_min": round(float(np.min(d_vals)), 4),
+                "score_max": round(float(np.max(d_vals)), 4),
+                "score_mean": round(float(np.mean(d_vals)), 4),
+                "mean_net_return_pct": round(float(np.mean(d_net)), 4),
+                "mean_baseline_pct": round(float(np.mean(d_base)), 4),
+                "mean_excess_pct": round(float(np.mean(d_exc)), 4),
+                "excess_ci_low": ci_low,
+                "excess_ci_high": ci_high,
+            }
+            if include_component_means:
+                row["component_means"] = {
+                    c: round(float(np.mean([o.components[c] for o in grp])), 4) for c in COMPONENTS
+                }
+            decile_rows.append(row)
+
+    decile_excesses = [r["mean_excess_pct"] for r in decile_rows]
+    decile_indices = [float(r["decile"]) for r in decile_rows]
+    decile_rho = spearman_correlation(decile_indices, decile_excesses)
+    obs_rho = spearman_correlation(values.tolist(), [o.excess_pct for o in observations])
+    total_steps = max(0, len(decile_rows) - 1)
+    monotonic_steps = sum(
+        1 for a, b in zip(decile_excesses, decile_excesses[1:], strict=False) if b > a
+    )
+    strictly_monotonic = total_steps > 0 and monotonic_steps == total_steps
+    top_minus_bottom: float | None = (
+        round(decile_excesses[-1] - decile_excesses[0], 4) if len(decile_excesses) >= 2 else None
+    )
+    top_ci_above_bottom_ci = False
+    if len(decile_rows) >= 2:
+        top_lo = decile_rows[-1]["excess_ci_low"]
+        bot_hi = decile_rows[0]["excess_ci_high"]
+        if top_lo is not None and bot_hi is not None:
+            top_ci_above_bottom_ci = bool(top_lo > bot_hi)
+    positive_trend = (
+        decile_rho is not None
+        and decile_rho > 0.0
+        and top_minus_bottom is not None
+        and top_minus_bottom > 0.0
+    )
+    monotonicity = {
+        "decile_spearman_rho": None if decile_rho is None else round(decile_rho, 4),
+        "obs_spearman_rho": None if obs_rho is None else round(obs_rho, 4),
+        "monotonic_steps": monotonic_steps,
+        "total_steps": total_steps,
+        "strictly_monotonic": strictly_monotonic,
+        "top_minus_bottom_excess_pct": top_minus_bottom,
+        "top_ci_above_bottom_ci": top_ci_above_bottom_ci,
+        "positive_trend": positive_trend,
+    }
+    return decile_rows, monotonicity
+
+
+def _evaluate_component_deciles(
+    sorted_obs: Sequence[ScoredObservation],
+    cfg: ConfluenceWalkForwardConfig,
+    fund_cov_pct: float,
+) -> dict[str, Any]:
+    """Evaluate forward excess by tie-broken decile of each component on its own (#221)."""
+    out: dict[str, Any] = {}
+    for comp in DIAGNOSTIC_COMPONENTS:
+        vals = np.asarray([o.components[comp] for o in sorted_obs], dtype=np.float64)
+        tie_stats = _compute_tie_stats(vals)
+        bin_ids = _assign_tie_broken_deciles(vals, cfg.n_deciles)
+        rows, mono = _aggregate_decile_bins(
+            sorted_obs,
+            vals,
+            bin_ids,
+            seed=cfg.seed,
+            bucket_prefix=f"comp:{comp}",
+            horizon=cfg.horizon,
+            n_bootstrap=cfg.n_bootstrap,
+            include_component_means=False,
+        )
+        out[comp] = {
+            "skipped": False,
+            "is_constant": tie_stats["unique_values"] <= 1,
+            "tie_stats": tie_stats,
+            "actual_deciles": len(rows),
+            "deciles": rows,
+            "monotonicity": mono,
+        }
+
+    # Fundamentals stays excluded until point-in-time coverage > 50% (Mirabel, #221).
+    if fund_cov_pct <= FUNDAMENTALS_MIN_COVERAGE_PCT:
+        out["fundamentals"] = {
+            "skipped": True,
+            "reason": (
+                f"point-in-time coverage {fund_cov_pct:.1f}% <= "
+                f"{FUNDAMENTALS_MIN_COVERAGE_PCT:g}% threshold"
+            ),
+            "coverage_pct": fund_cov_pct,
+            "actual_deciles": 0,
+            "deciles": [],
+            "monotonicity": None,
+        }
+    else:
+        vals = np.asarray([o.components["fundamentals"] for o in sorted_obs], dtype=np.float64)
+        tie_stats = _compute_tie_stats(vals)
+        bin_ids = _assign_tie_broken_deciles(vals, cfg.n_deciles)
+        rows, mono = _aggregate_decile_bins(
+            sorted_obs,
+            vals,
+            bin_ids,
+            seed=cfg.seed,
+            bucket_prefix="comp:fundamentals",
+            horizon=cfg.horizon,
+            n_bootstrap=cfg.n_bootstrap,
+            include_component_means=False,
+        )
+        out["fundamentals"] = {
+            "skipped": False,
+            "coverage_pct": fund_cov_pct,
+            "is_constant": tie_stats["unique_values"] <= 1,
+            "tie_stats": tie_stats,
+            "actual_deciles": len(rows),
+            "deciles": rows,
+            "monotonicity": mono,
+        }
+    return out
+
+
+def _evaluate_liquidity_tiers(
+    sorted_obs: Sequence[ScoredObservation],
+    cfg: ConfluenceWalkForwardConfig,
+) -> list[dict[str, Any]]:
+    """Forward excess by liquidity tercile tier, net of market fee + tier slippage bps (#221).
+
+    Trade returns deduct ``fee_bps + tier_slippage_bps``; the past-only baseline deducts
+    ``fee_bps`` only so execution slippage drag is visible in both net and excess returns.
+    """
+    by_tier: dict[str, list[ScoredObservation]] = defaultdict(list)
+    for o in sorted_obs:
+        by_tier[o.liquidity_tier].append(o)
+
+    rows: list[dict[str, Any]] = []
+    for tier in LIQUIDITY_TIER_ORDER:
+        grp = by_tier.get(tier, [])
+        if not grp:
+            continue
+        slip_bps = float(cfg.tier_slippage_bps[tier])
+        slip_pct = slip_bps / 100.0
+        mean_fee_bps = float(np.mean([o.fee_bps for o in grp]))
+        d_net = np.asarray([o.net_return_pct - slip_pct for o in grp], dtype=np.float64)
+        d_base = np.asarray([o.baseline_pct for o in grp], dtype=np.float64)
+        d_exc = d_net - d_base
+        ci_low: float | None = None
+        ci_high: float | None = None
+        if len(grp) >= 2:
+            rng = group_rng(cfg.seed, "confluence", "walkforward", f"liq_tier:{tier}", cfg.horizon)
+            cluster_keys = [
+                (o.symbol, o.eval_date.isocalendar()[0], o.eval_date.isocalendar()[1]) for o in grp
+            ]
+            _, _, _, exc_ci, _ = _cluster_bootstrap(
+                cluster_keys=cluster_keys,
+                sig_rets=d_net,
+                sig_hits=(d_net > 0.0).astype(np.float64),
+                base_rets=d_base,
+                base_hits=np.zeros(len(grp), dtype=np.float64),
+                n_bootstrap=cfg.n_bootstrap,
+                rng=rng,
+            )
+            if exc_ci is not None:
+                ci_low, ci_high = round(exc_ci[0], 4), round(exc_ci[1], 4)
+
+        rows.append(
+            {
+                "tier": tier,
+                "n": len(grp),
+                "fee_bps": round(mean_fee_bps, 2),
+                "slippage_bps": round(slip_bps, 2),
+                "total_cost_bps": round(mean_fee_bps + slip_bps, 2),
+                "mean_net_return_pct": round(float(np.mean(d_net)), 4),
+                "mean_baseline_pct": round(float(np.mean(d_base)), 4),
+                "mean_excess_pct": round(float(np.mean(d_exc)), 4),
+                "excess_ci_low": ci_low,
+                "excess_ci_high": ci_high,
+            }
+        )
+    return rows
 
 
 # --------------------------------------------------------------------------- core evaluator
@@ -555,7 +854,7 @@ def evaluate_confluence_walkforward(
         if not facts_by_tid:
             continue
 
-        traded_vals, liq_pcts = _asof_liquidity(dataset.tickers, eval_date)
+        traded_vals, liq_pcts, liq_tiers = _asof_liquidity(dataset.tickers, eval_date)
         fund_pcts = _asof_fundamentals(dataset.tickers, dataset.fundamentals, eval_date)
 
         for tid, f in facts_by_tid.items():
@@ -619,89 +918,46 @@ def evaluate_confluence_walkforward(
                     net_return_pct=net_ret,
                     baseline_pct=base_ret,
                     excess_pct=net_ret - base_ret,
+                    fee_bps=fee_bps,
+                    liquidity_tier=liq_tiers.get(tid, "unknown"),
                 )
             )
 
-    # Decile aggregation
-    decile_rows: list[dict[str, Any]] = []
-    if observations:
-        scores_arr = np.asarray([o.score for o in observations], dtype=np.float64)
-        decile_ids = _assign_deciles(scores_arr, cfg.n_deciles)
-        unique_deciles = sorted(int(d) for d in np.unique(decile_ids))
-        for d_id in unique_deciles:
-            grp = [o for o, b in zip(observations, decile_ids, strict=True) if int(b) == d_id]
-            d_scores = np.asarray([o.score for o in grp], dtype=np.float64)
-            d_net = np.asarray([o.net_return_pct for o in grp], dtype=np.float64)
-            d_base = np.asarray([o.baseline_pct for o in grp], dtype=np.float64)
-            d_exc = np.asarray([o.excess_pct for o in grp], dtype=np.float64)
-            ci_low: float | None = None
-            ci_high: float | None = None
-            if len(grp) >= 2:
-                rng = group_rng(
-                    cfg.seed, "confluence", "walkforward", f"decile:{d_id}", cfg.horizon
-                )
-                cluster_keys = [
-                    (o.symbol, o.eval_date.isocalendar()[0], o.eval_date.isocalendar()[1])
-                    for o in grp
-                ]
-                _, _, _, exc_ci, _ = _cluster_bootstrap(
-                    cluster_keys=cluster_keys,
-                    sig_rets=d_net,
-                    sig_hits=(d_net > 0.0).astype(np.float64),
-                    base_rets=d_base,
-                    base_hits=np.zeros(len(grp), dtype=np.float64),
-                    n_bootstrap=cfg.n_bootstrap,
-                    rng=rng,
-                )
-                if exc_ci is not None:
-                    ci_low, ci_high = round(exc_ci[0], 4), round(exc_ci[1], 4)
+    # Deterministic order (eval_date, symbol) for rank(method="first") tie-breaking (#221)
+    sorted_obs = sorted(observations, key=lambda o: (o.eval_date, o.symbol))
+    scores_arr = np.asarray([o.score for o in sorted_obs], dtype=np.float64)
+    tie_stats = _compute_tie_stats(scores_arr)
 
-            comp_means = {
-                c: round(float(np.mean([o.components[c] for o in grp])), 4) for c in COMPONENTS
-            }
-            decile_rows.append(
-                {
-                    "decile": d_id,
-                    "n": len(grp),
-                    "score_min": round(float(np.min(d_scores)), 2),
-                    "score_max": round(float(np.max(d_scores)), 2),
-                    "score_mean": round(float(np.mean(d_scores)), 2),
-                    "mean_net_return_pct": round(float(np.mean(d_net)), 4),
-                    "mean_baseline_pct": round(float(np.mean(d_base)), 4),
-                    "mean_excess_pct": round(float(np.mean(d_exc)), 4),
-                    "excess_ci_low": ci_low,
-                    "excess_ci_high": ci_high,
-                    "component_means": comp_means,
-                }
-            )
+    quantile_bins = _assign_deciles(scores_arr, cfg.n_deciles)
+    decile_rows, monotonicity = _aggregate_decile_bins(
+        sorted_obs,
+        scores_arr,
+        quantile_bins,
+        seed=cfg.seed,
+        bucket_prefix="decile",
+        horizon=cfg.horizon,
+        n_bootstrap=cfg.n_bootstrap,
+        include_component_means=True,
+    )
 
-    # Monotonicity metrics
-    decile_excesses = [r["mean_excess_pct"] for r in decile_rows]
-    decile_indices = [float(r["decile"]) for r in decile_rows]
-    decile_rho = spearman_correlation(decile_indices, decile_excesses)
-    obs_rho = spearman_correlation(
-        [o.score for o in observations], [o.excess_pct for o in observations]
-    )
-    total_steps = max(0, len(decile_rows) - 1)
-    monotonic_steps = sum(
-        1 for a, b in zip(decile_excesses, decile_excesses[1:], strict=False) if b > a
-    )
-    strictly_monotonic = total_steps > 0 and monotonic_steps == total_steps
-    top_minus_bottom: float | None = (
-        round(decile_excesses[-1] - decile_excesses[0], 4) if len(decile_excesses) >= 2 else None
-    )
-    positive_trend = (
-        decile_rho is not None
-        and decile_rho > 0.0
-        and top_minus_bottom is not None
-        and top_minus_bottom > 0.0
+    tie_broken_bins = _assign_tie_broken_deciles(scores_arr, cfg.n_deciles)
+    decile_rows_tb, monotonicity_tb = _aggregate_decile_bins(
+        sorted_obs,
+        scores_arr,
+        tie_broken_bins,
+        seed=cfg.seed,
+        bucket_prefix="decile_tb",
+        horizon=cfg.horizon,
+        n_bootstrap=cfg.n_bootstrap,
+        include_component_means=True,
     )
 
     dev_edge_count = sum(1 for st in dev_stats.values() if st.edge_status == EDGE)
     dev_window_count = sum(1 for st in dev_stats.values() if st.edge_window_bars is not None)
-    fund_cov_pct = (
-        round(100.0 * with_any_fundamental / len(observations), 2) if observations else 0.0
-    )
+    fund_cov_pct = round(100.0 * with_any_fundamental / len(sorted_obs), 2) if sorted_obs else 0.0
+
+    component_deciles = _evaluate_component_deciles(sorted_obs, cfg, fund_cov_pct)
+    liquidity_tiers = _evaluate_liquidity_tiers(sorted_obs, cfg)
 
     return {
         "plan": {
@@ -713,8 +969,15 @@ def evaluate_confluence_walkforward(
             "step_bars": cfg.step_bars,
             "requested_deciles": cfg.n_deciles,
             "actual_deciles": len(decile_rows),
+            "actual_deciles_tie_broken": len(decile_rows_tb),
+            "tie_break_order": "(eval_date, symbol) ascending via qcut(rank(method='first'))",
             "include_experimental": cfg.include_experimental,
             "weights": dict(cfg.weights),
+            "tier_definition": (
+                f"within-index 20-bar median traded value terciles as of eval_date "
+                f"(low <= 1/3, mid <= 2/3, high > 2/3; unknown if < {TIER_MIN_PEERS} peers)"
+            ),
+            "tier_slippage_bps": dict(cfg.tier_slippage_bps),
             "n_bootstrap": cfg.n_bootstrap,
             "seed": cfg.seed,
         },
@@ -725,22 +988,19 @@ def evaluate_confluence_walkforward(
             "dev_strategies_evaluated": len(dev_stats),
             "dev_edge_strategies": dev_edge_count,
             "dev_decay_window_strategies": dev_window_count,
-            "scored_observations": len(observations),
+            "scored_observations": len(sorted_obs),
             "null_score_observations": null_score_count,
             "unresolved_observations": unresolved_count,
             "no_baseline_observations": no_baseline_count,
             "fundamentals_coverage_pct": fund_cov_pct,
+            "tie_stats": tie_stats,
         },
         "deciles": decile_rows,
-        "monotonicity": {
-            "decile_spearman_rho": None if decile_rho is None else round(decile_rho, 4),
-            "obs_spearman_rho": None if obs_rho is None else round(obs_rho, 4),
-            "monotonic_steps": monotonic_steps,
-            "total_steps": total_steps,
-            "strictly_monotonic": strictly_monotonic,
-            "top_minus_bottom_excess_pct": top_minus_bottom,
-            "positive_trend": positive_trend,
-        },
+        "monotonicity": monotonicity,
+        "deciles_tie_broken": decile_rows_tb,
+        "monotonicity_tie_broken": monotonicity_tb,
+        "component_deciles": component_deciles,
+        "liquidity_tiers": liquidity_tiers,
     }
 
 
@@ -1034,18 +1294,46 @@ def _fmt_num(val: float | None, signed: bool = False) -> str:
     return f"{val:+.2f}" if signed else f"{val:.2f}"
 
 
+def _render_decile_table(rows: Sequence[dict[str, Any]], *, decimals: int = 1) -> list[str]:
+    lines = [
+        "| Decile | n | Range | Mean | Mean net % | Mean excess % | 95% CI (excess) |",
+        "|---:|---:|:---:|---:|---:|---:|:---:|",
+    ]
+    for r in rows:
+        ci = f"[{_fmt_num(r['excess_ci_low'], True)}, {_fmt_num(r['excess_ci_high'], True)}]"
+        lo = f"{r['score_min']:.{decimals}f}"
+        hi = f"{r['score_max']:.{decimals}f}"
+        mean = f"{r['score_mean']:.{decimals}f}"
+        lines.append(
+            f"| D{r['decile']} | {r['n']} | {lo}–{hi} | {mean} | "
+            f"{_fmt_num(r['mean_net_return_pct'], True)} | "
+            f"{_fmt_num(r['mean_excess_pct'], True)} | {ci} |"
+        )
+    return lines
+
+
 def format_markdown_report(report: dict[str, Any]) -> str:
     """Render a compact Markdown report suitable for Mirabel's #221 review."""
     p = report["plan"]
     s = report["summary"]
     m = report["monotonicity"]
+    m_tb = report["monotonicity_tie_broken"]
+    ts = s["tie_stats"]
     w_str = ", ".join(f"{c}={p['weights'][c]:g}" for c in COMPONENTS)
+    slip_str = ", ".join(f"{t}={p['tier_slippage_bps'][t]:g}bps" for t in LIQUIDITY_TIER_ORDER)
 
     exp_label = "yes" if p["include_experimental"] else "no"
     strict_label = "yes" if m["strictly_monotonic"] else "no"
     pos_label = "yes" if m["positive_trend"] else "no"
     top_bottom_str = _fmt_num(m["top_minus_bottom_excess_pct"], True)
+    ci_sep_label = "yes" if m["top_ci_above_bottom_ci"] else "no"
 
+    strict_tb = "yes" if m_tb["strictly_monotonic"] else "no"
+    pos_tb = "yes" if m_tb["positive_trend"] else "no"
+    top_bottom_tb = _fmt_num(m_tb["top_minus_bottom_excess_pct"], True)
+    ci_sep_tb = "yes" if m_tb["top_ci_above_bottom_ci"] else "no"
+
+    modal_val = "—" if ts["modal_value"] is None else f"{ts['modal_value']:.2f}"
     lines = [
         "# Confluence score walk-forward report (#221)",
         "",
@@ -1058,37 +1346,90 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         f"({s['dev_edge_strategies']} `edge`, {s['dev_decay_window_strategies']} decay window)",
         f"- **Test sample:** {s['scored_observations']} scored observations across "
         f"{s['eval_dates']} dates ({s['tickers']} tickers; "
-        f"{s['null_score_observations']} null-score skipped, "
+        f"{s['null_score_observations']} all-`no_edge` null-score skipped, "
         f"{s['unresolved_observations']} unresolved, "
         f"{s['no_baseline_observations']} without baseline; "
         f"fundamentals coverage {s['fundamentals_coverage_pct']:.1f}%)",
+        f"- **Score ties:** {ts['unique_values']} unique scores, "
+        f"tie share {ts['tie_share'] * 100:.1f}%, "
+        f"modal score {modal_val} ({ts['modal_count']} rows, {ts['modal_share'] * 100:.1f}%)",
         "",
         f"## Forward {p['horizon_bars']}d excess return by score decile "
-        f"({p['actual_deciles']} of {p['requested_deciles']} bins)",
+        f"(quantile edges: {p['actual_deciles']} of {p['requested_deciles']} bins)",
         "",
-        "| Decile | n | Score range | Mean score | Mean net % | Mean excess % | 95% CI (excess) |",
-        "|---:|---:|:---:|---:|---:|---:|:---:|",
+        *_render_decile_table(report["deciles"], decimals=1),
+        "",
+        f"- **Quantile-edge monotonicity:** decile rho {_fmt_num(m['decile_spearman_rho'], True)}, "
+        f"obs rho {_fmt_num(m['obs_spearman_rho'], True)}, "
+        f"top-bottom {top_bottom_str}%, "
+        f"steps {m['monotonic_steps']}/{m['total_steps']} (strict: {strict_label}), "
+        f"top CI > bottom CI: {ci_sep_label}, positive trend: {pos_label}",
+        "",
+        f"## Tie-broken score deciles "
+        f"({p['actual_deciles_tie_broken']} of {p['requested_deciles']} bins; "
+        f"{p['tie_break_order']})",
+        "",
+        *_render_decile_table(report["deciles_tie_broken"], decimals=1),
+        "",
+        f"- **Tie-broken monotonicity:** decile rho {_fmt_num(m_tb['decile_spearman_rho'], True)}, "
+        f"obs rho {_fmt_num(m_tb['obs_spearman_rho'], True)}, "
+        f"top-bottom {top_bottom_tb}%, "
+        f"steps {m_tb['monotonic_steps']}/{m_tb['total_steps']} (strict: {strict_tb}), "
+        f"top CI > bottom CI: {ci_sep_tb}, positive trend: {pos_tb}",
+        "",
+        "## Per-component deciles (tie-broken)",
+        "",
+        "| Component | Bins | Tie share | Decile rho | Obs rho | Top-Bottom % | "
+        "Top CI > Bottom CI |",
+        "|---|---:|---:|---:|---:|---:|:---:|",
     ]
-    for r in report["deciles"]:
-        ci = f"[{_fmt_num(r['excess_ci_low'], True)}, {_fmt_num(r['excess_ci_high'], True)}]"
+    for comp in (*DIAGNOSTIC_COMPONENTS, "fundamentals"):
+        entry = report["component_deciles"][comp]
+        if entry.get("skipped"):
+            lines.append(f"| `{comp}` | 0 | — | — | — | — | skipped ({entry['reason']}) |")
+            continue
+        cm = entry["monotonicity"]
+        ct = entry["tie_stats"]
+        ci_ok = "yes" if cm["top_ci_above_bottom_ci"] else "no"
+        note = " (constant)" if entry.get("is_constant") else ""
         lines.append(
-            f"| D{r['decile']} | {r['n']} | {r['score_min']:.1f}–{r['score_max']:.1f} | "
-            f"{r['score_mean']:.1f} | {_fmt_num(r['mean_net_return_pct'], True)} | "
-            f"{_fmt_num(r['mean_excess_pct'], True)} | {ci} |"
+            f"| `{comp}`{note} | {entry['actual_deciles']} | {ct['tie_share'] * 100:.1f}% | "
+            f"{_fmt_num(cm['decile_spearman_rho'], True)} | "
+            f"{_fmt_num(cm['obs_spearman_rho'], True)} | "
+            f"{_fmt_num(cm['top_minus_bottom_excess_pct'], True)} | {ci_ok} |"
         )
+
+    for comp in DIAGNOSTIC_COMPONENTS:
+        entry = report["component_deciles"][comp]
+        if entry["deciles"] and not entry.get("is_constant"):
+            lines += [
+                "",
+                f"### Component: `{comp}` ({entry['actual_deciles']} bins)",
+                "",
+                *_render_decile_table(entry["deciles"], decimals=2),
+            ]
 
     lines += [
         "",
-        "## Monotonicity check",
+        "## Excess return by liquidity tier (net of market fee + tier slippage)",
         "",
-        f"- **Decile Spearman rho:** {_fmt_num(m['decile_spearman_rho'], True)}",
-        f"- **Observation Spearman rho:** {_fmt_num(m['obs_spearman_rho'], True)}",
-        f"- **Top minus bottom decile excess:** {top_bottom_str}%",
-        f"- **Rising adjacent steps:** {m['monotonic_steps']} / {m['total_steps']} "
-        f"(strictly monotonic: {strict_label})",
-        f"- **Positive trend (rho > 0 and top > bottom):** {pos_label}",
+        f"- **Tier definition:** {p['tier_definition']}",
+        f"- **Tier slippage schedule:** `{slip_str}` "
+        "(trade leg deducts fee + slippage; past-only baseline deducts fee only)",
         "",
+        "| Tier | n | Fee bps | Slippage bps | Total bps | Mean net % | Mean excess % | "
+        "95% CI (excess) |",
+        "|---|---:|---:|---:|---:|---:|---:|:---:|",
     ]
+    for tr in report["liquidity_tiers"]:
+        ci = f"[{_fmt_num(tr['excess_ci_low'], True)}, {_fmt_num(tr['excess_ci_high'], True)}]"
+        lines.append(
+            f"| `{tr['tier']}` | {tr['n']} | {tr['fee_bps']:.0f} | {tr['slippage_bps']:.0f} | "
+            f"{tr['total_cost_bps']:.0f} | {_fmt_num(tr['mean_net_return_pct'], True)} | "
+            f"{_fmt_num(tr['mean_excess_pct'], True)} | {ci} |"
+        )
+
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -1123,6 +1464,30 @@ def _parse_weights(raw: str) -> dict[str, float]:
     if sum(weights.values()) <= 0:
         raise argparse.ArgumentTypeError("weights must have a positive sum")
     return weights
+
+
+def _parse_tier_slippage(raw: str) -> dict[str, float]:
+    slip = default_tier_slippage_bps()
+    for pair in raw.split(","):
+        item = pair.strip()
+        if not item:
+            continue
+        if "=" not in item:
+            raise argparse.ArgumentTypeError(f"expected tier=bps, got {item!r}")
+        k, v = item.split("=", 1)
+        k = k.strip().lower()
+        if k not in TIER_VALUES:
+            raise argparse.ArgumentTypeError(
+                f"unknown liquidity tier {k!r}; expected one of {', '.join(TIER_VALUES)}"
+            )
+        try:
+            fval = float(v.strip())
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(f"invalid slippage bps for {k}: {v!r}") from exc
+        if fval < 0:
+            raise argparse.ArgumentTypeError(f"slippage bps for {k} must be >= 0, got {fval}")
+        slip[k] = fval
+    return slip
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1203,6 +1568,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--tier-slippage-bps",
+        type=_parse_tier_slippage,
+        default=None,
+        help=(
+            "Optional round-trip slippage bps by liquidity tier as CSV "
+            "(default: high=10,mid=50,low=200,unknown=200)."
+        ),
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=DEFAULT_SEED,
@@ -1259,6 +1633,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         n_deciles=args.deciles,
         include_experimental=args.include_experimental,
         weights=args.weights if args.weights is not None else configured_weights(),
+        tier_slippage_bps=(
+            args.tier_slippage_bps
+            if args.tier_slippage_bps is not None
+            else default_tier_slippage_bps()
+        ),
         n_bootstrap=args.bootstrap,
         seed=args.seed,
     )
