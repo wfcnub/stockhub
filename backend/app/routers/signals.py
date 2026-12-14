@@ -876,12 +876,6 @@ def get_signal_confluence(
     min_traded_value: float | None = Query(
         None, ge=0, description="Drop tickers whose 20-day median close x volume is below this"
     ),
-    min_score: float | None = Query(
-        None,
-        ge=0,
-        le=100,
-        description="Drop tickers with null score or score below this threshold",
-    ),
     include_experimental: bool = Query(
         False, description="Include signals from experimental detectors and strategies"
     ),
@@ -889,14 +883,13 @@ def get_signal_confluence(
     offset: int = Query(0, ge=0, le=INT64_MAX),
     db: Session = Depends(get_db),
 ):
-    """Rank tickers by the confluence of their live pending signals (#151). A ranking aid only."""
+    """Rank tickers by agreement count, then freshness (#151, #340). Ranking not validated."""
     scope = _resolve_scope(db, index_code)
     result = compute_confluence(
         db,
         direction=direction,
         index_code=None if scope == SCOPE_ALL else scope,
         min_traded_value=min_traded_value,
-        min_score=min_score,
         include_experimental=include_experimental,
     )
     items = result.pop("items")

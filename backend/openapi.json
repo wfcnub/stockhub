@@ -587,8 +587,13 @@
         "type": "object"
       },
       "ConfluenceItemResponse": {
-        "description": "One ticker's confluence score.",
+        "description": "One ticker's confluence row.",
         "properties": {
+          "agreement_count": {
+            "description": "Distinct detectors firing in the direction minus distinct ones firing the opposite way, floor 0; no_edge signals are not counted. First sort key.",
+            "title": "Agreement Count",
+            "type": "integer"
+          },
           "components": {
             "$ref": "#/components/schemas/ConfluenceComponentsResponse"
           },
@@ -627,6 +632,7 @@
                 "type": "null"
               }
             ],
+            "description": "Always null: the score is not validated (#221).",
             "title": "Score"
           },
           "score_reason": {
@@ -668,6 +674,7 @@
           "index_code",
           "sector",
           "score",
+          "agreement_count",
           "components",
           "median_traded_value_20d",
           "signals",
@@ -11563,7 +11570,7 @@
     },
     "/api/v1/signals/confluence": {
       "get": {
-        "description": "Rank tickers by the confluence of their live pending signals (#151). A ranking aid only.",
+        "description": "Rank tickers by agreement count, then freshness (#151, #340). Ranking not validated.",
         "operationId": "get_signal_confluence_api_v1_signals_confluence_get",
         "parameters": [
           {
@@ -11619,26 +11626,6 @@
               ],
               "description": "Drop tickers whose 20-day median close x volume is below this",
               "title": "Min Traded Value"
-            }
-          },
-          {
-            "description": "Drop tickers with null score or score below this threshold",
-            "in": "query",
-            "name": "min_score",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 100,
-                  "minimum": 0,
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Drop tickers with null score or score below this threshold",
-              "title": "Min Score"
             }
           },
           {

@@ -361,17 +361,17 @@ def test_confluence_ranks_live_signals(client: TestClient, market) -> None:
     assert body["weights"]["edge"] == pytest.approx(0.4)
     symbols = [i["symbol"] for i in body["items"]]
     # DDDD (invalidated) and EEEE (stale) are excluded; BBBB appears once
-    assert symbols == ["AAAA", "BBBB", "CCCC"]
+    assert symbols == ["CCCC", "AAAA", "BBBB"]  # equal agreement: ages 1, 2, 4 sessions
     assert body["total"] == 3
 
-    a, b, c = body["items"]
+    c, a, b = body["items"]
     assert a["components"]["edge"] == 1.0
     assert a["components"]["freshness"] == pytest.approx(1 - 2 / 20)
     assert [s["age_bars"] for s in b["signals"]] == [4]
     assert b["signals"][0]["edge_window_bars"] == 20
     assert b["signals"][0]["expectancy_pct"] == pytest.approx(0.1)  # #302: absolute expectancy
     assert b["signals"][0]["half_edge_bars"] == pytest.approx(7.5)
-    # unproven bucket: edge 0, no decay window (only a 20-bar row), still listed
+    # unproven bucket: edge 0, still listed
     assert c["components"]["edge"] == 0.0
     assert c["signals"][0]["edge_status"] == "unproven"
     # negative-equity P/BV is missing, not cheap; ROE still counts
@@ -381,7 +381,11 @@ def test_confluence_ranks_live_signals(client: TestClient, market) -> None:
     assert c["components"]["fundamentals"] == pytest.approx((roe_rank + 0.5) / 2, abs=1e-4)
     # thin name: lowest traded value in the index
     assert c["components"]["liquidity"] < a["components"]["liquidity"] == 1.0
-    assert 0 <= c["score"] < b["score"] < a["score"] <= 100
+    # #340: no score is served; one detector agrees on each
+    for row in body["items"]:
+        assert row["score"] is None
+        assert row["score_reason"] == "ranking not validated"
+        assert row["agreement_count"] == 1
 
 
 def test_confluence_filters_and_paging(client: TestClient, market) -> None:
@@ -411,51 +415,60 @@ def test_confluence_filters_and_paging(client: TestClient, market) -> None:
     assert client.get("/api/v1/signals/confluence", params={"direction": "up"}).status_code == 422
 
 
-def test_confluence_null_score_sorts_last_and_excluded_from_min_score(
+def test_confluence_ranks_by_agreement_then_freshness_no_edge_last(
     client: TestClient, db_session: Session, market: dict[str, Ticker]
 ) -> None:
-    """#331: all-no_edge tickers return score=null, sort last, and are dropped by min_score."""
-    div = next(d for d in list_detectors() if d.id == "divergence")
-    # FFFF has high liquidity/fundamentals (4M vol, ROE 8, P/BV 1.5), higher than CCCC,
-    # but only a no_edge signal -> must get score=None and sort after CCCC.
-    ev = SignalEvent(
-        ticker_id=market["FFFF"].id,
-        detector_id="divergence",
-        detector_version=div.version,
-        params_hash="p",
-        dedup_key="ffff-no-edge-1",
-        signal_date=TODAY,
-        direction="bullish",
-        sub_type="BULLISH_AGGRESSIVE",
-        entry_price=100.0,
-        invalidation_level=90.0,
-        target_level=None,
-        geometry={},
-        context={"strategy_type": "BULLISH_AGGRESSIVE"},
-        bucket={},
-    )
-    db_session.add(ev)
-    db_session.flush()
-    db_session.add(SignalOutcome(event_id=ev.id, horizon_bars=20, status="pending", fee_bps=0.0))
+    """#340: agreement_count outranks freshness; "no proven signal" rows stay last (#331)."""
+    detectors = {d.id: d for d in list_detectors()}
+    other = next(i for i in detectors if i != "divergence")
+
+    def add(symbol: str, detector_id: str, strategy: str, *, direction="bullish", inv=90.0):
+        ev = SignalEvent(
+            ticker_id=market[symbol].id,
+            detector_id=detector_id,
+            detector_version=detectors[detector_id].version,
+            params_hash="p",
+            dedup_key=f"{symbol}-{detector_id}-{strategy}",
+            signal_date=TODAY,
+            direction=direction,
+            sub_type=strategy,
+            entry_price=100.0,
+            invalidation_level=inv,
+            target_level=None,
+            geometry={},
+            context={"strategy_type": strategy},
+            bucket={},
+        )
+        db_session.add(ev)
+        db_session.flush()
+        db_session.add(
+            SignalOutcome(event_id=ev.id, horizon_bars=20, status="pending", fee_bps=0.0)
+        )
+
+    add("CCCC", other, "OTHER_BULLISH")  # second agreeing detector
+    add("AAAA", other, "OTHER_BEARISH", direction="bearish", inv=120.0)  # cancels AAAA's one
+    add("FFFF", "divergence", "BULLISH_AGGRESSIVE")
+    # no_edge at 20 bars, yet the freshest row (5-bar window, age 0)
+    _stats(db_session, "BULLISH_AGGRESSIVE", 5, excess=1.0, ci=(0.1, 1.0))
     _stats(db_session, "BULLISH_AGGRESSIVE", 20, excess=-1.5, ci=(-2.5, -0.5))
     db_session.commit()
 
-    resp = client.get(
-        "/api/v1/signals/confluence", params={"index_code": "JCI", "include_experimental": True}
-    )
+    params = {"index_code": "JCI", "include_experimental": True}
+    resp = client.get("/api/v1/signals/confluence", params=params)
     assert resp.status_code == 200, resp.text
     items = resp.json()["items"]
-    assert [i["symbol"] for i in items] == ["AAAA", "BBBB", "CCCC", "FFFF"]
-
-    # Numeric rows keep score and score_reason=None
-    for row in items[:3]:
-        assert isinstance(row["score"], float)
-        assert row["score_reason"] is None
-
-    # All-no_edge row has score=None, score_reason="no proven signal", and full component breakdown
+    assert [(i["symbol"], i["agreement_count"]) for i in items] == [
+        ("CCCC", 2),
+        ("BBBB", 1),
+        ("AAAA", 0),
+        ("FFFF", 0),
+    ]
+    assert all(i["score"] is None for i in items)
+    assert [i["score_reason"] for i in items] == ["ranking not validated"] * 3 + [
+        "no proven signal"
+    ]
     ffff = items[3]
-    assert ffff["score"] is None
-    assert ffff["score_reason"] == "no proven signal"
+    assert ffff["components"]["freshness"] > items[2]["components"]["freshness"]
     assert set(ffff["components"]) == {
         "edge",
         "agreement",
@@ -463,14 +476,7 @@ def test_confluence_null_score_sorts_last_and_excluded_from_min_score(
         "liquidity",
         "fundamentals",
     }
-    assert ffff["components"]["liquidity"] > 0.0
 
-    # min_score=0 excludes null-scored rows while keeping all numeric scores (>= 0)
-    filtered = client.get(
-        "/api/v1/signals/confluence",
-        params={"index_code": "JCI", "include_experimental": True, "min_score": 0},
-    )
-    assert filtered.status_code == 200, filtered.text
-    body = filtered.json()
-    assert [i["symbol"] for i in body["items"]] == ["AAAA", "BBBB", "CCCC"]
-    assert body["total"] == 3
+    # min_score is gone: sending it filters nothing
+    ignored = client.get("/api/v1/signals/confluence", params={**params, "min_score": 100})
+    assert ignored.json()["total"] == 4

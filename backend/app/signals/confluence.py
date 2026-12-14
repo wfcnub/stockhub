@@ -1,7 +1,9 @@
-"""Signal confluence score: one 0-100 ranking per ticker over its pending signals (#151).
+"""Signal confluence: one ranked row per ticker over its pending signals (#151, #340).
 
-The score ranks tickers by the weight of evidence behind their pending signals. It is a
-ranking aid, not a recommendation. Formula signed off by Mirabel on #151:
+The 0-100 score did not pass its pre-registered holdout (#221), so the API serves no score:
+rows are ranked by ``agreement_count``, then freshness, and labelled "ranking not validated".
+``score_ticker`` still computes the score for the offline evaluator. It is a ranking aid, not
+a recommendation. Formula signed off by Mirabel on #151:
 
 ``score = 100 * (w_edge*edge + w_agreement*agreement + w_freshness*freshness
                  + w_liquidity*liquidity + w_fundamentals*fundamentals) / sum(w)``
@@ -73,6 +75,7 @@ FUNDAMENTALS_STALE_AFTER_DAYS = 14  # same rule as the fundamentals screener
 PBV_MAX_PLAUSIBLE = 100.0  # e.g. a P/BV of 57,000 is a data error, not a valuation
 MIN_SECTOR_PEERS = 5  # smaller sectors fall back to index-wide percentiles
 NO_PROVEN_SIGNAL_REASON = "no proven signal"
+NOT_VALIDATED_REASON = "ranking not validated"
 
 
 def configured_weights() -> dict[str, float]:
@@ -219,11 +222,9 @@ def score_ticker(
     edge_lows = [s.edge_ci_low for s in same if s.edge_status == EDGE and s.edge_ci_low is not None]
     edge_c = percentile_rank(edge_universe, max(edge_lows)) if edge_lows else 0.0
     # Losing (``no_edge``) signals agreeing with each other is not evidence: count the rest only.
-    agree_c = agreement(
-        len({s.detector.id for s in same if s.edge_status != NO_EDGE}),
-        len({s.detector.id for s in opposite if s.edge_status != NO_EDGE}),
-        able_detectors,
-    )
+    same_count = len({s.detector.id for s in same if s.edge_status != NO_EDGE})
+    opposite_count = len({s.detector.id for s in opposite if s.edge_status != NO_EDGE})
+    agree_c = agreement(same_count, opposite_count, able_detectors)
     fresh_c = max((freshness(s.age_bars, s.edge_window_bars) for s in same), default=0.0)
     if facts.liquidity_pct is None:
         missing.append("liquidity")
@@ -258,6 +259,7 @@ def score_ticker(
         "sector": facts.sector,
         "score": score,
         "score_reason": score_reason,
+        "agreement_count": max(0, same_count - opposite_count),
         "components": {k: round(v, 4) for k, v in components.items()},
         "median_traded_value_20d": facts.traded_value,
         "signals": [
@@ -509,11 +511,10 @@ def compute_confluence(
     direction: str = "bullish",
     index_code: str | None = None,
     min_traded_value: float | None = None,
-    min_score: float | None = None,
     include_experimental: bool = False,
     weights: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Score every ticker with a live pending signal in ``direction``, best first."""
+    """Rank every ticker with a live pending signal in ``direction``; no score is served."""
     weights = dict(weights or configured_weights())
     detectors = {(d.id, d.version): d for d in list_detectors()}
     able = sum(1 for d in detectors.values() if direction in d.directions)
@@ -558,9 +559,18 @@ def compute_confluence(
             if i["median_traded_value_20d"] is not None
             and i["median_traded_value_20d"] >= min_traded_value
         ]
-    if min_score is not None:
-        items = [i for i in items if i["score"] is not None and i["score"] >= min_score]
-    items.sort(key=lambda i: (i["score"] is None, -(i["score"] or 0.0), i["symbol"]))
+    # #221 fallback: the score failed its holdout, so it is withheld and does not order rows.
+    for i in items:
+        i["score"] = None
+        i["score_reason"] = i["score_reason"] or NOT_VALIDATED_REASON
+    items.sort(
+        key=lambda i: (
+            i["score_reason"] == NO_PROVEN_SIGNAL_REASON,
+            -i["agreement_count"],
+            -i["components"]["freshness"],
+            i["symbol"],
+        )
+    )
     return {
         "as_of": as_of.isoformat() if as_of else None,
         "direction": direction,
