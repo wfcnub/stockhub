@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -31,7 +32,9 @@ from app.evaluation.confluence import (
     main,
     spearman_correlation,
 )
+from app.evaluation.within_date import evaluate_within_date, render_within_date_markdown
 from app.models import DailyPrice, Index, KeyMetric, SignalEvent, SignalOutcome, Ticker
+from app.signals.confluence import COMPONENTS
 
 
 def _planted_monotonic_dataset() -> ConfluenceEvalDataset:
@@ -250,6 +253,9 @@ def test_deterministic_json_and_markdown_cli(tmp_path: Path):
     assert "## Per-component deciles (tie-broken)" in md_text
     assert "## Excess return by liquidity tier (net of market fee + tier slippage)" in md_text
     assert "high=15bps" in md_text
+    assert "## Within-date analysis (decision view)" in md_text
+    assert "edge=1 rows only" in md_text
+    assert "within_date" in parsed
 
 
 def test_spearman_correlation_edge_cases():
@@ -547,3 +553,127 @@ def test_diagnostics_tie_broken_per_component_and_liquidity_tiers():
     )
     # High tier is unaffected by low-tier slippage change
     assert tiers2["high"]["mean_excess_pct"] == tiers["high"]["mean_excess_pct"]
+
+
+@dataclass(frozen=True)
+class _Obs:
+    eval_date: date
+    symbol: str
+    score: float
+    components: dict[str, float]
+    excess_pct: float
+
+
+def _period_confounded_obs(*, within_edge: float, agreement_sign: float = 1.0) -> list[_Obs]:
+    """40 weekly dates of 10 tickers where edge rows cluster on good dates.
+
+    The date effect is +10% on even dates and -10% on odd dates; even dates hold 8 edge rows
+    and odd dates 2, so the pooled edge-minus-rest gap is far larger than the within-date one.
+    Agreement takes two values that move excess by ``agreement_sign`` within each date.
+    """
+    rng = np.random.default_rng(5)
+    out: list[_Obs] = []
+    for d, stamp in enumerate(pd.bdate_range("2024-01-01", periods=40, freq="W-MON")):
+        n_edge = 8 if d % 2 == 0 else 2
+        level = 10.0 if d % 2 == 0 else -10.0
+        for k in range(10):
+            edge = 1.0 if k < n_edge else 0.0
+            agree = 0.5 if k % 2 == 0 else 0.25
+            excess = (
+                level
+                + within_edge * edge
+                + agreement_sign * (1.0 if agree == 0.5 else 0.0)
+                + float(rng.normal(0.0, 0.2))
+            )
+            out.append(
+                _Obs(
+                    eval_date=stamp.date(),
+                    symbol=f"S{k}",
+                    score=60.0 * edge + 10.0 * agree + k / 100.0,
+                    components={
+                        "edge": edge,
+                        "agreement": agree,
+                        "freshness": 0.0,
+                        "liquidity": k / 10.0,
+                        "fundamentals": 0.5,
+                    },
+                    excess_pct=excess,
+                )
+            )
+    return out
+
+
+def _within(obs: list[_Obs], n_bootstrap: int = 200) -> dict:
+    return evaluate_within_date(
+        obs,
+        components=COMPONENTS,
+        n_deciles=5,
+        seed=1,
+        horizon=20,
+        n_bootstrap=n_bootstrap,
+    )
+
+
+def test_within_date_removes_period_effects_from_edge_difference():
+    obs = _period_confounded_obs(within_edge=0.0, agreement_sign=0.0)
+    pooled = np.mean([o.excess_pct for o in obs if o.components["edge"] > 0]) - np.mean(
+        [o.excess_pct for o in obs if o.components["edge"] == 0]
+    )
+    assert pooled > 5.0  # the date mix alone fabricates a large gap
+
+    report = _within(obs)
+    edge = report["edge_difference"]
+    assert abs(edge["diff_pct"]) < 0.2
+    assert abs(edge["equal_date_weight_diff_pct"]) < 0.2
+    assert edge["dates_used"] == 40
+    assert (edge["n_edge"], edge["n_no_edge"]) == (200, 200)
+    assert abs(report["score_deciles"]["spread"]["top_minus_bottom_pct"]) < 0.3
+
+
+def test_within_date_pass_rule_and_distinct_values():
+    report = _within(_period_confounded_obs(within_edge=2.0))
+    edge = report["edge_difference"]
+    assert edge["diff_pct"] == pytest.approx(2.0, abs=0.15)
+    assert edge["ci_low"] > 0.0 and edge["ci_above_zero"] is True
+    assert edge["month_block_ci_low"] > 0.0
+
+    agreement_groups = report["components"]["agreement"]["groups"]
+    assert [g["value"] for g in agreement_groups] == [0.25, 0.5]
+    assert report["pass_rule"]["agreement_rises"] is True
+    # Constant freshness: nothing to compare, so it cannot earn weight.
+    assert report["pass_rule"]["freshness_rises"] is None
+    assert "agreement rises within date" in report["pass_rule"]["verdict"]
+
+    distinct = report["distinct_values"]
+    assert distinct["freshness"]["distinct_values"] == 1
+    assert distinct["freshness"]["dates_all_tied"] == 40
+    assert distinct["agreement"]["distinct_values"] == 2
+    assert distinct["liquidity"]["median_distinct_per_date"] == 10.0
+
+    falling = _within(_period_confounded_obs(within_edge=2.0, agreement_sign=-1.0))
+    assert falling["pass_rule"]["agreement_rises"] is False
+    assert "edge gate plus agreement count" in falling["pass_rule"]["verdict"]
+
+    no_edge = _within(_period_confounded_obs(within_edge=-2.0))
+    assert no_edge["pass_rule"]["verdict"].startswith("Not passed")
+
+
+def test_within_date_edge_only_deciles_and_tied_scores():
+    obs = _period_confounded_obs(within_edge=2.0)
+    report = _within(obs)
+    only = report["score_deciles_edge_only"]
+    assert only["n"] == sum(1 for o in obs if o.components["edge"] > 0)
+    assert min(b["value_min"] for b in only["bins"]) >= 60.0
+
+    # Fully tied scores carry no ranking information and must not be cut into bins.
+    tied = [_Obs(o.eval_date, o.symbol, 15.0, o.components, o.excess_pct) for o in obs]
+    deciles = _within(tied)["score_deciles"]
+    assert deciles["bins"] == []
+    assert deciles["dates_without_variation"] == 40
+
+    # Deterministic, and empty input (the default JCI view) renders.
+    assert _within(obs) == report
+    empty = _within([])
+    assert empty["edge_difference"]["diff_pct"] is None
+    assert empty["pass_rule"]["edge_ci_above_zero"] is False
+    assert "Within-date analysis" in "\n".join(render_within_date_markdown(empty))

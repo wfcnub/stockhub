@@ -20,6 +20,9 @@ Point-in-time integrity (zero look-ahead):
   - Forward return is ``close[t + horizon]`` vs ``close[t]`` net of market fee, minus the
     ticker's own trailing 504-bar mean return ending strictly before ``t``.
 
+The decision view is ``within_date`` (see ``app/evaluation/within_date.py``): the pooled
+deciles mix period effects into tied scores.
+
 Never writes to the database. Run via::
 
     cd backend && uv run python -m app.evaluation.confluence --synthetic
@@ -54,6 +57,7 @@ from app.detectors import SignalDetector, list_detectors
 from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
 from app.evaluation.baseline import PastBaseline, signed_baseline
 from app.evaluation.evaluator import _cluster_bootstrap
+from app.evaluation.within_date import evaluate_within_date, render_within_date_markdown
 from app.signals.confluence import (
     COMPONENTS,
     DIRECTIONS,
@@ -959,6 +963,15 @@ def evaluate_confluence_walkforward(
     component_deciles = _evaluate_component_deciles(sorted_obs, cfg, fund_cov_pct)
     liquidity_tiers = _evaluate_liquidity_tiers(sorted_obs, cfg)
 
+    within_date = evaluate_within_date(
+        sorted_obs,
+        components=COMPONENTS,
+        n_deciles=cfg.n_deciles,
+        seed=cfg.seed,
+        horizon=cfg.horizon,
+        n_bootstrap=cfg.n_bootstrap,
+    )
+
     return {
         "plan": {
             "data_source": dataset.data_source,
@@ -1001,6 +1014,7 @@ def evaluate_confluence_walkforward(
         "monotonicity_tie_broken": monotonicity_tb,
         "component_deciles": component_deciles,
         "liquidity_tiers": liquidity_tiers,
+        "within_date": within_date,
     }
 
 
@@ -1353,6 +1367,9 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         f"- **Score ties:** {ts['unique_values']} unique scores, "
         f"tie share {ts['tie_share'] * 100:.1f}%, "
         f"modal score {modal_val} ({ts['modal_count']} rows, {ts['modal_share'] * 100:.1f}%)",
+        "",
+        *render_within_date_markdown(report["within_date"]),
+        "The pooled tables below mix time periods into ties; they are context only.",
         "",
         f"## Forward {p['horizon_bars']}d excess return by score decile "
         f"(quantile edges: {p['actual_deciles']} of {p['requested_deciles']} bins)",
