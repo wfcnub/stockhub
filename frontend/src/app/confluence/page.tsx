@@ -18,7 +18,9 @@ import {
   CONFLUENCE_PATH,
   MIN_TRADED_VALUE_OPTIONS,
   buildConfluenceSearchParams,
+  hasNoScoredRows,
   noProvenEdge,
+  noProvenSignalsHeading,
   parseConfluenceUrlState,
   toConfluenceParams,
   type ConfluenceDirection,
@@ -51,6 +53,8 @@ function ConfluenceContent() {
   const from = total === 0 ? 0 : state.page * CONFLUENCE_PAGE_SIZE + 1;
   const to = Math.min(total, (state.page + 1) * CONFLUENCE_PAGE_SIZE);
   const weights = data?.weights;
+  const showNoScoredNotice = Boolean(data) && hasNoScoredRows(items, state.page);
+  const showNoProvenEdgeNotice = Boolean(data) && !showNoScoredNotice && items.length > 0 && noProvenEdge(items);
 
   return (
     <ControlShell activeSection="confluence" title={TITLE} subtitle={SUBTITLE}>
@@ -150,7 +154,7 @@ function ConfluenceContent() {
             checked={state.includeExperimental}
             onCheckedChange={(checked) => navigate({ ...state, includeExperimental: checked, page: 0 })}
           />
-          <Label htmlFor="confluence-experimental">Include experimental signals</Label>
+          <Label htmlFor="confluence-experimental">Include experimental signals (unvalidated)</Label>
         </div>
       </section>
 
@@ -178,8 +182,24 @@ function ConfluenceContent() {
             ) : null}
           </div>
 
-          {data && items.length > 0 && noProvenEdge(items) ? (
-            <p className="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
+          {showNoScoredNotice ? (
+            <div
+              role="status"
+              data-testid="confluence-no-scored-notice"
+              className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
+            >
+              <p className="font-semibold text-foreground">{noProvenSignalsHeading(state.index)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {items.length > 0
+                  ? 'Every ticker listed below has only no-edge signals in this direction, so no score is shown.'
+                  : 'No ticker currently has a scored live signal with these filters. Experimental signals stay off by default because they are unvalidated.'}
+              </p>
+            </div>
+          ) : showNoProvenEdgeNotice ? (
+            <p
+              data-testid="confluence-no-proven-edge-notice"
+              className="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground"
+            >
               No live signal on this page comes from a strategy with a proven edge yet, so every edge score is 0 and the
               ranking rests on agreement, freshness, liquidity and fundamentals.
             </p>

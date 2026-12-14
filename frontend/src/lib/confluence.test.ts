@@ -6,8 +6,10 @@ import {
   buildConfluenceSearchParams,
   describeMissing,
   describeSignalTiming,
+  hasNoScoredRows,
   hasZeroFreshnessOnly,
   noProvenEdge,
+  noProvenSignalsHeading,
   parseConfluenceUrlState,
   strategyLabel,
   toConfluenceParams,
@@ -81,6 +83,18 @@ describe('confluence copy', () => {
   it('spots a page where no row gets edge credit', () => {
     expect(noProvenEdge([{ components: { edge: 0 } }, { components: { edge: 0 } }])).toBe(true);
     expect(noProvenEdge([{ components: { edge: 0 } }, { components: { edge: 0.4 } }])).toBe(false);
+  });
+
+  it('detects when the current view has no scored rows and formats the heading (#337)', () => {
+    expect(hasNoScoredRows([], 0)).toBe(true);
+    expect(hasNoScoredRows([], 2)).toBe(true);
+    expect(hasNoScoredRows([{ score: null }, { score: null }], 0)).toBe(true);
+    expect(hasNoScoredRows([{ score: 32.5 }, { score: null }], 0)).toBe(false);
+    // Page 2+ can contain trailing null-scored rows even when page 1 had scored rows.
+    expect(hasNoScoredRows([{ score: null }], 1)).toBe(false);
+
+    expect(noProvenSignalsHeading('LQ45')).toBe('No proven signals on LQ45 right now');
+    expect(noProvenSignalsHeading('')).toBe('No proven signals right now');
   });
 
   it('shows the zero-freshness note only for scored rows where no signal has a decay window (#331)', () => {
