@@ -152,7 +152,8 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
 
 ### Confluence (`/confluence`)
 
-- Tickers ranked by `GET /signals/confluence`: score, its five parts (edge, agreement, freshness, liquidity,
+- Tickers in the order of `GET /signals/confluence` (agreement count, then freshness; no score, the ranking is not
+  validated), with the five components (edge, agreement, freshness, liquidity,
   fundamentals), the 20-day median traded value and each live signal with its edge status, age and edge window
 - Labelled as a ranking aid, not a trade recommendation; says plainly when no strategy has proven edge yet, so edge
   scores 0, and shows missing inputs and low-sample rows

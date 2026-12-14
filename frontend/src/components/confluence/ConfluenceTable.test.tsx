@@ -9,6 +9,7 @@ const item: ConfluenceItem = {
   index_code: 'LQ45',
   sector: 'Financials',
   score: 36.2,
+  agreement_count: 1,
   components: { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
   median_traded_value_20d: 1.25e12,
   signals: [
