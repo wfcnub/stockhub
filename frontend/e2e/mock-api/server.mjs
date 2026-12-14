@@ -208,9 +208,16 @@ const DIVERGENCE_EDGE_STATUS = {
   BULLISH_AGGRESSIVE: 'no_edge',
   BULLISH_EMERGING: 'no_edge',
 };
+// Row expectancy (#324, contract v1.28.0): from the same home-index row as edge_status; null without one.
+const DIVERGENCE_ROW_EXPECTANCY = {
+  BULLISH_CONFIRMED: 0.42,
+  BULLISH_AGGRESSIVE: -0.9,
+  BULLISH_EMERGING: null,
+};
 const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   ...divergenceEvents[i % 3],
   edge_status: DIVERGENCE_EDGE_STATUS[divergenceEvents[i % 3].strategy_type],
+  expectancy_pct: DIVERGENCE_ROW_EXPECTANCY[divergenceEvents[i % 3].strategy_type],
   symbol: tk.symbol,
   name: tk.name,
   grade: i % 4 === 0 ? 'oversold' : 'neutral',
@@ -233,6 +240,8 @@ const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
   name: tk.name,
   avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
   edge_status: 'unproven',
+  // Potential triangles are not graded, so they carry no expectancy.
+  expectancy_pct: i % 3 === 0 ? null : 0.31,
   exchange: tk.exchange,
   currency: tk.currency,
   asset_class: tk.asset_class,
