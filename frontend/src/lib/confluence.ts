@@ -130,6 +130,20 @@ export function noProvenEdge(items: readonly { components: { edge: number } }[])
   return items.every((item) => item.components.edge === 0);
 }
 
+/**
+ * True when the current view has no scored row (#337): either no rows at all, or on the first page
+ * every row has `score === null` (null-scored rows sort last, so page 0 having none means the view has none).
+ */
+export function hasNoScoredRows(items: readonly { score: number | null }[], page: number): boolean {
+  if (items.length === 0) return true;
+  return page === 0 && items.every((item) => item.score === null);
+}
+
+/** Heading for the empty-score state on `/confluence` (#337); neutral wording when "All indexes" is selected. */
+export function noProvenSignalsHeading(indexCode: string): string {
+  return indexCode ? `No proven signals on ${indexCode} right now` : 'No proven signals right now';
+}
+
 /** One-line note under the component breakdown when every signal on a scored row has freshness 0 (#331). */
 export const ZERO_FRESHNESS_NOTE =
   'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.';
