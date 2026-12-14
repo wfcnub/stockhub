@@ -1498,6 +1498,10 @@ export interface components {
              * @enum {string}
              */
             edge_status: "edge" | "no_edge" | "unproven";
+            /** Edge Window Bars */
+            edge_window_bars?: number | null;
+            /** Half Edge Bars */
+            half_edge_bars?: number | null;
             /** Id */
             id: string;
             /**

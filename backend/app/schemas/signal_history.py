@@ -58,6 +58,8 @@ class DetectorStrategyResponse(BaseModel):
     id: str
     maturity: MaturityLiteral
     edge_status: EdgeStatusLiteral = "unproven"
+    edge_window_bars: int | None = None
+    half_edge_bars: float | None = None
     track_record: StrategyTrackRecordResponse | None
 
 

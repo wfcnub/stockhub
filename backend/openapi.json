@@ -1156,6 +1156,28 @@
             "title": "Edge Status",
             "type": "string"
           },
+          "edge_window_bars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Window Bars"
+          },
+          "half_edge_bars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Half Edge Bars"
+          },
           "id": {
             "title": "Id",
             "type": "string"

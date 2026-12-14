@@ -30,7 +30,7 @@ from app.schemas.signal_history import (
     VersionCompareResponse,
 )
 from app.services.ticker_lookup import find_ticker
-from app.signals.confluence import compute_confluence
+from app.signals.confluence import compute_confluence, decay_clock
 from app.signals.edge import UNPROVEN, edge_status_of, edge_status_of_row
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
 from app.signals.stats import (
@@ -280,11 +280,19 @@ def get_detectors(db: Session = Depends(get_db)):
         for strat_id, maturity in strategy_map.items():
             s_hash = compute_strategy_bucket_hash(strat_id)
             s_rows = by_key.get((det.id, det.version, s_hash), [])
+            edge_window_bars, half_edge_bars = decay_clock(
+                {
+                    int(r.horizon_bars): (None if r.low_sample else r.baseline_excess_pct)
+                    for r in s_rows
+                }
+            )
             strategies.append(
                 {
                     "id": strat_id,
                     "maturity": maturity,
                     "edge_status": _default_horizon_edge(s_rows, default_h),
+                    "edge_window_bars": edge_window_bars,
+                    "half_edge_bars": half_edge_bars,
                     "track_record": _build_track_record(s_rows, det.version),
                 }
             )
