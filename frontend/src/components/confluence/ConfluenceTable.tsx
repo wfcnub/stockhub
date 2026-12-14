@@ -170,7 +170,7 @@ export function ConfluenceTable({ items, direction, rankOffset, isLoading }: Con
                 </TableCell>
                 <TableCell className="whitespace-normal">
                   <ComponentBars components={item.components} />
-                  {hasZeroFreshnessOnly(item) ? (
+                  {hasZeroFreshnessOnly(item, direction) ? (
                     <p
                       data-testid="confluence-freshness-note"
                       className="mt-1.5 max-w-64 text-[11px] leading-snug text-muted-foreground"
