@@ -232,13 +232,19 @@ class ConfluenceSignalResponse(BaseModel):
 
 
 class ConfluenceItemResponse(BaseModel):
-    """One ticker's confluence score."""
+    """One ticker's confluence row."""
 
     symbol: str
     index_code: str
     sector: str | None
-    score: float | None
+    score: float | None = Field(description="Always null: the score is not validated (#221).")
     score_reason: str | None = None
+    agreement_count: int = Field(
+        description=(
+            "Distinct detectors firing in the direction minus distinct ones firing the opposite "
+            "way, floor 0; no_edge signals are not counted. First sort key."
+        )
+    )
     components: ConfluenceComponentsResponse
     median_traded_value_20d: float | None
     signals: list[ConfluenceSignalResponse]

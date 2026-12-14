@@ -27,6 +27,7 @@ function makeItem(overrides: Partial<ConfluenceItem> = {}): ConfluenceItem {
     sector: 'Technology',
     score: null,
     score_reason: 'no proven signal',
+    agreement_count: 0,
     components: { edge: 0, agreement: 0.5, freshness: 0, liquidity: 1, fundamentals: 0.2 },
     median_traded_value_20d: 6.4e11,
     signals: [

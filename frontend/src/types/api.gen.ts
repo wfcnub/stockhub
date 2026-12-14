@@ -619,7 +619,7 @@ export interface paths {
         };
         /**
          * Get Signal Confluence
-         * @description Rank tickers by the confluence of their live pending signals (#151). A ranking aid only.
+         * @description Rank tickers by agreement count, then freshness (#151, #340). Ranking not validated.
          */
         get: operations["get_signal_confluence_api_v1_signals_confluence_get"];
         put?: never;
@@ -1269,9 +1269,14 @@ export interface components {
         };
         /**
          * ConfluenceItemResponse
-         * @description One ticker's confluence score.
+         * @description One ticker's confluence row.
          */
         ConfluenceItemResponse: {
+            /**
+             * Agreement Count
+             * @description Distinct detectors firing in the direction minus distinct ones firing the opposite way, floor 0; no_edge signals are not counted. First sort key.
+             */
+            agreement_count: number;
             components: components["schemas"]["ConfluenceComponentsResponse"];
             /** Index Code */
             index_code: string;
@@ -1281,7 +1286,10 @@ export interface components {
             median_traded_value_20d: number | null;
             /** Missing */
             missing: string[];
-            /** Score */
+            /**
+             * Score
+             * @description Always null: the score is not validated (#221).
+             */
             score: number | null;
             /** Score Reason */
             score_reason?: string | null;
@@ -5348,8 +5356,6 @@ export interface operations {
                 index_code?: string | null;
                 /** @description Drop tickers whose 20-day median close x volume is below this */
                 min_traded_value?: number | null;
-                /** @description Drop tickers with null score or score below this threshold */
-                min_score?: number | null;
                 /** @description Include signals from experimental detectors and strategies */
                 include_experimental?: boolean;
                 limit?: number;

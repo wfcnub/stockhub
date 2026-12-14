@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.30.0)
+# StockHub API Contract (v1.31.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -34,7 +34,7 @@
 | `/tickers/{symbol}/signals/history` | GET | Persisted historical signals, graded outcomes, and audit summaries for one ticker |
 | `/signals/summary` | GET | Market-wide audit statistics for a detector and optional bucket filters |
 | `/signals/compare` | GET | Two versions of one detector side by side, per horizon (#188) |
-| `/signals/confluence` | GET | Per-ticker confluence score over live pending signals (ranking aid) |
+| `/signals/confluence` | GET | Per-ticker ranking over live pending signals by agreement count (ranking not validated) |
 | `/signals/{event_id}/similar` | GET | Bucket audit statistics and recent similar historical signals for one event |
 | `/watchlists` | GET | List watchlists with item counts |
 | `/watchlists` | POST | Create a named watchlist |
@@ -1288,7 +1288,9 @@ Compares two versions of one detector per grading horizon (#188), using the all-
 
 Ranks tickers by the confluence of their **live pending** signals at the 20-bar default horizon (#151). It is a ranking aid, not a recommendation; the UI must say so. Read-only, no schema change.
 
-`score = 100 x sum(w_c x c) / sum(w)` over five components, each in `[0, 1]`, using data up to the latest session only:
+**Ranking not validated (#340).** The composite score failed its pre-registered holdout (#221), so the API serves no score: `score` is always `null`. Rows are ranked by `agreement_count`, then freshness. `agreement_count` = distinct detectors with a pending signal in `direction` minus distinct detectors with one in the opposite direction, floor 0; signals in a `no_edge` bucket do not count.
+
+The five components are still returned, each in `[0, 1]`, using data up to the latest session only:
 
 | Component | Default weight | Definition |
 |---|---|---|
@@ -1310,7 +1312,6 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
 | direction | string | `bullish` | `bullish` or `bearish`; rows need at least one live signal in this direction |
 | index_code | string | null | Optional index scope (e.g. `JCI`); omit for `ALL` |
 | min_traded_value | float | null | Drop tickers whose 20-day median `close x volume` is below this |
-| min_score | float | null | Drop tickers with `score: null` or `score` below this threshold (`0`-`100`) |
 | include_experimental | bool | false | Include experimental detectors and strategies |
 | limit | int | 50 | 1-200 |
 | offset | int | 0 | Rows to skip |
@@ -1330,8 +1331,9 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
       "symbol": "BBCA",
       "index_code": "JCI",
       "sector": "Financial Services",
-      "score": 81.5,
-      "score_reason": null,
+      "score": null,
+      "score_reason": "ranking not validated",
+      "agreement_count": 1,
       "components": {"edge": 1.0, "agreement": 0.5, "freshness": 0.9, "liquidity": 1.0, "fundamentals": 0.62},
       "median_traded_value_20d": 1250000000000.0,
       "signals": [
@@ -1356,7 +1358,7 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
   ]
 }
 ```
-`signals` lists same-direction signals first, then opposite-direction ones (which only lower `agreement`). `missing` names inputs that were unavailable (`liquidity`, `roe`, `pbv`). `low_sample` is true when every same-direction signal's bucket is low-sample or has no stats. When a ticker has only `no_edge` signals (or no signals) in the requested `direction`, `score` is `null` and `score_reason` is `"no proven signal"` (`null` otherwise); all five `components` remain in the breakdown, `unproven` keeps a numeric score. Items are sorted by numeric `score` descending, `score: null` last, then `symbol`; `total` counts rows after `min_traded_value` and `min_score` (which excludes `score: null`).
+`signals` lists same-direction signals first, then opposite-direction ones (which only lower `agreement`). `missing` names inputs that were unavailable (`liquidity`, `roe`, `pbv`). `low_sample` is true when every same-direction signal's bucket is low-sample or has no stats. `score` is `null` on every row. `score_reason` is `"no proven signal"` when a ticker has only `no_edge` signals (or no signals) in the requested `direction`, else `"ranking not validated"`; all five `components` remain in the breakdown. Items are sorted by `agreement_count` descending, then `components.freshness` descending, then `symbol`, with `"no proven signal"` rows last; `total` counts rows after `min_traded_value`.
 
 **Errors:** `404` unknown `index_code`; `422` invalid `direction` or out-of-range parameters.
 
@@ -1901,6 +1903,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.31.0 | 2026-12-14 | `GET /signals/confluence` (#340), **breaking**: the score failed its holdout (#221), so `items[].score` is `null` on every row and `items[].score_reason` is `"ranking not validated"` (still `"no proven signal"` where it was). New `items[].agreement_count`. Rows sort by `agreement_count` desc, `components.freshness` desc, `symbol`, with `"no proven signal"` rows last. The `min_score` query parameter is removed (ignored if sent). |
 | 1.30.0 | 2026-12-14 | `GET /signals/confluence` (#331), **breaking for `score` nullability**: `items[].score` is now `float \| null` and `items[].score_reason` (`string \| null`, additive) is `"no proven signal"` when a ticker has only `no_edge` signals (or no signals) in `direction` (`unproven` keeps a numeric score; all five `components` remain). Null-scored rows sort last (by `symbol`) and are excluded by the new optional `min_score` query parameter. |
 | 1.29.0 | 2026-12-14 | Additive (#221): `GET /detectors` strategies gain `edge_window_bars` and `half_edge_bars` computed via `decay_clock` over the same pooled `scope="ALL"` horizon stats already returned in `track_record` (`null` when every non-`low_sample` horizon has `baseline_excess_pct <= 0` or no stats exist). |
 | 1.28.0 | 2026-12-12 | Additive (#324): every row of `GET /screener/divergences` and `GET /screener/triangles` adds `expectancy_pct`, the net expectancy of the same 20-bar home-index stats row that sets its `edge_status` (`null` without one), so the badge and its "avg" come from one scope. The confluence `signals[].expectancy_pct` description now says home index, as it has been since v1.27.3. |
