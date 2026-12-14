@@ -98,7 +98,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         + (f" message={outcome.message}" if outcome.message else "")
     )
     if outcome.status == "completed" and not args.skip_signals:
-        _run_post_sync_signals(SessionLocal, index_code=args.index_code, sync_id=outcome.sync_id)
+        scanned = _run_post_sync_signals(
+            SessionLocal, index_code=args.index_code, sync_id=outcome.sync_id
+        )
+        # Only after JCI's own sync and signal scan: a logged day is never rewritten.
+        if scanned == "JCI":
+            _run_post_sync_shadow(SessionLocal)
         _run_post_sync_alerts(SessionLocal)
     return outcome.exit_code
 
@@ -131,8 +136,11 @@ def _run_post_sync_signals(
     *,
     index_code: Optional[str],
     sync_id: Optional[str],
-) -> None:
-    """Run incremental signal scan + pending outcome grading after a completed sync."""
+) -> Optional[str]:
+    """Run incremental signal scan + pending outcome grading. Never fails the sync.
+
+    Returns the scanned index code (upper case), or ``None`` when the update failed.
+    """
     logger = logging.getLogger(__name__)
     try:
         resolved_index = index_code
@@ -164,6 +172,20 @@ def _run_post_sync_signals(
         )
     except Exception:
         logger.exception("Post-sync signal update failed (sync job itself succeeded)")
+        return None
+    return resolved_index.upper() if resolved_index else None
+
+
+def _run_post_sync_shadow(session_factory) -> None:
+    """Write today's hidden score_v2 rows for JCI (#342). Never fails the sync."""
+    logger = logging.getLogger(__name__)
+    try:
+        from app.evaluation.score_v2_shadow import log_shadow_scores
+
+        with session_factory() as db:
+            log_shadow_scores(db)
+    except Exception:
+        logger.exception("score_v2 shadow log failed (sync job itself succeeded)")
 
 
 def _run_post_sync_alerts(session_factory) -> None:

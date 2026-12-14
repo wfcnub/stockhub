@@ -17,6 +17,8 @@ from app.models import DailyPrice, Index, SyncJob, TechnicalIndicator, Ticker
 from tests.conftest import alembic_config
 
 APP_TABLES = {
+    "score_shadow_days",
+    "score_shadow_rows",
     "indexes",
     "tickers",
     "prices",
