@@ -1487,15 +1487,18 @@ function confluenceItem(
   experimental,
   direction = 'bullish',
 ) {
-  const hasScoredSignal = signals.some((s) => s.direction === direction && s.edge_status !== 'no_edge');
-  const rawScore =
-    Object.entries(CONFLUENCE_WEIGHTS).reduce((sum, [key, weight]) => sum + weight * components[key], 0) * 100;
+  const nonNoEdge = signals.filter((s) => s.edge_status !== 'no_edge');
+  const sameDetectors = new Set(nonNoEdge.filter((s) => s.direction === direction).map((s) => s.detector_id)).size;
+  const oppDetectors = new Set(nonNoEdge.filter((s) => s.direction !== direction).map((s) => s.detector_id)).size;
+  const agreementCount = Math.max(0, sameDetectors - oppDetectors);
+  const hasRankedSignal = signals.some((s) => s.direction === direction && s.edge_status !== 'no_edge');
   return {
     symbol,
     index_code: indexCode,
     sector,
-    score: hasScoredSignal ? Math.round(rawScore * 10) / 10 : null,
-    score_reason: hasScoredSignal ? null : 'no proven signal',
+    score: null,
+    score_reason: hasRankedSignal ? 'ranking not validated' : 'no proven signal',
+    agreement_count: agreementCount,
     components,
     median_traded_value_20d: medianTradedValue,
     signals,
@@ -1582,8 +1585,6 @@ function confluence(q) {
   if (indexCode && !indexes.some((x) => x.code === indexCode))
     return [404, { detail: `Index '${indexCode}' not found` }];
   const minTraded = Number(q.get('min_traded_value') || 0);
-  const minScoreParam = q.get('min_score');
-  const minScore = minScoreParam !== null && minScoreParam !== '' ? Number(minScoreParam) : null;
   const experimental = ['1', 'true'].includes((q.get('include_experimental') || '').toLowerCase());
   const limit = Number(q.get('limit') || 50);
   const offset = Number(q.get('offset') || 0);
@@ -1591,12 +1592,15 @@ function confluence(q) {
     .filter((x) => experimental || !x.experimental)
     .filter((x) => !indexCode || indexCode === 'JCI' || x.index_code === indexCode)
     .filter((x) => !minTraded || (x.median_traded_value_20d ?? 0) >= minTraded)
-    .filter((x) => minScore === null || (x.score !== null && x.score >= minScore))
     .sort((a, b) => {
-      if (a.score === null && b.score === null) return a.symbol.localeCompare(b.symbol);
-      if (a.score === null) return 1;
-      if (b.score === null) return -1;
-      return b.score - a.score || a.symbol.localeCompare(b.symbol);
+      const aNoProven = a.score_reason === 'no proven signal' ? 1 : 0;
+      const bNoProven = b.score_reason === 'no proven signal' ? 1 : 0;
+      return (
+        aNoProven - bNoProven ||
+        b.agreement_count - a.agreement_count ||
+        b.components.freshness - a.components.freshness ||
+        a.symbol.localeCompare(b.symbol)
+      );
     })
     .map(({ experimental: _experimental, ...rest }) => rest);
   return {

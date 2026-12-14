@@ -7,18 +7,18 @@ import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { ConfluenceTable } from '@/components/confluence/ConfluenceTable';
 import { ControlShell } from '@/components/layout/ControlShell';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
-  CONFLUENCE_COMPONENTS,
   CONFLUENCE_PAGE_SIZE,
   CONFLUENCE_PATH,
   MIN_TRADED_VALUE_OPTIONS,
   buildConfluenceSearchParams,
-  hasNoScoredRows,
+  hasNoRankedRows,
   noProvenEdge,
   noProvenSignalsHeading,
   parseConfluenceUrlState,
@@ -30,7 +30,8 @@ import { formatDate, formatInteger, formatRupiahCompact } from '@/lib/format';
 import { confluenceQuery, indexesQuery } from '@/lib/queries';
 
 const TITLE = 'Confluence';
-const SUBTITLE = 'Tickers ranked by how their live signals line up. A ranking aid, not a trade recommendation.';
+const SUBTITLE =
+  'Tickers ordered by signal agreement count and freshness. Ranking not validated; not a trade recommendation.';
 // Radix Select items cannot have an empty value, so "all" and "any" use a sentinel.
 const ANY = '__any__';
 
@@ -52,9 +53,8 @@ function ConfluenceContent() {
   const lastPage = Math.max(0, Math.ceil(total / CONFLUENCE_PAGE_SIZE) - 1);
   const from = total === 0 ? 0 : state.page * CONFLUENCE_PAGE_SIZE + 1;
   const to = Math.min(total, (state.page + 1) * CONFLUENCE_PAGE_SIZE);
-  const weights = data?.weights;
-  const showNoScoredNotice = Boolean(data) && hasNoScoredRows(items, state.page);
-  const showNoProvenEdgeNotice = Boolean(data) && !showNoScoredNotice && items.length > 0 && noProvenEdge(items);
+  const showNoRankedNotice = Boolean(data) && hasNoRankedRows(items, state.page);
+  const showNoProvenEdgeNotice = Boolean(data) && !showNoRankedNotice && items.length > 0 && noProvenEdge(items);
 
   return (
     <ControlShell activeSection="confluence" title={TITLE} subtitle={SUBTITLE}>
@@ -67,9 +67,8 @@ function ConfluenceContent() {
         <div className="space-y-1">
           <p className="font-semibold">Ranking aid, not a trade recommendation.</p>
           <p className="text-muted-foreground">
-            The score only orders tickers by how their live signals agree. It does not say what to buy or sell, and
-            StockHub places no orders. Most strategies are still unproven or show no edge, so the edge part (and
-            freshness, when a strategy has no edge window) is often 0.
+            Rows are ordered by net detector agreement count and then freshness, with no composite score. This ranking
+            is not validated, does not say what to buy or sell, and StockHub places no orders.
           </p>
         </div>
       </div>
@@ -172,17 +171,16 @@ function ConfluenceContent() {
                     data?.horizon_bars ?? 20
                   }-bar horizon · as of ${formatDate(data?.as_of ?? null)}`}
             </p>
-            {weights ? (
-              <p>
-                Weights:{' '}
-                {CONFLUENCE_COMPONENTS.map(
-                  ({ key, label }) => `${label.toLowerCase()} ${Math.round(weights[key] * 100)}%`,
-                ).join(', ')}
-              </p>
-            ) : null}
+            <Badge
+              variant="outline"
+              data-testid="confluence-not-validated"
+              className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+            >
+              Ranking not validated
+            </Badge>
           </div>
 
-          {showNoScoredNotice ? (
+          {showNoRankedNotice ? (
             <div
               role="status"
               data-testid="confluence-no-scored-notice"
@@ -191,8 +189,8 @@ function ConfluenceContent() {
               <p className="font-semibold text-foreground">{noProvenSignalsHeading(state.index)}</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {items.length > 0
-                  ? 'Every ticker listed below has only no-edge signals in this direction, so no score is shown.'
-                  : 'No ticker currently has a scored live signal with these filters. Experimental signals stay off by default because they are unvalidated.'}
+                  ? 'Every ticker listed below has only no-edge signals in this direction.'
+                  : 'No ticker currently has a live signal with these filters. Experimental signals stay off by default because they are unvalidated.'}
               </p>
             </div>
           ) : showNoProvenEdgeNotice ? (
@@ -200,8 +198,8 @@ function ConfluenceContent() {
               data-testid="confluence-no-proven-edge-notice"
               className="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground"
             >
-              No live signal on this page comes from a strategy with a proven edge yet, so every edge score is 0 and the
-              ranking rests on agreement, freshness, liquidity and fundamentals.
+              No live signal on this page comes from a strategy with a proven edge yet; rows are ordered by agreement
+              count and freshness.
             </p>
           ) : null}
 
