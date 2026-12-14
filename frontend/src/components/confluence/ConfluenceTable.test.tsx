@@ -110,4 +110,19 @@ describe('ConfluenceTable', () => {
     expect(within(firstRow).getByTestId('confluence-freshness-note')).toHaveTextContent(ZERO_FRESHNESS_NOTE);
     expect(within(secondRow).queryByTestId('confluence-freshness-note')).not.toBeInTheDocument();
   });
+
+  it('still shows the zero-freshness note on a mixed-direction row when only the opposite signal has a decay window (#336)', () => {
+    const mixedRow: ConfluenceItem = {
+      ...item,
+      symbol: 'IEF',
+      score: 28.4,
+      score_reason: null,
+      components: { edge: 0, agreement: 0, freshness: 0, liquidity: 0.8, fundamentals: 0.5 },
+      // Bullish signal has edge_window_bars: null; opposite bearish signal has edge_window_bars: 20.
+      signals: [item.signals[0], item.signals[1]],
+    };
+    render(<ConfluenceTable items={[mixedRow]} direction="bullish" rankOffset={0} isLoading={false} />);
+    const row = screen.getByTestId('confluence-row');
+    expect(within(row).getByTestId('confluence-freshness-note')).toHaveTextContent(ZERO_FRESHNESS_NOTE);
+  });
 });

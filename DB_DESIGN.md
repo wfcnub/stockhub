@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.16.2)
+# StockHub Database Design (v1.17.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -531,6 +531,12 @@ Index membership (#140). One listing can belong to several indexes (e.g. JCI and
 | is_active | BOOLEAN | NOT NULL, DEFAULT true |
 | added_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
 
+### 23. score_shadow_days
+Hidden forward shadow of `score_v2` (#342, pre-registration on #221): one row per logged JCI session, written after the daily JCI sync and signal scan, only on the session's own date (Jakarta). A missed day stays missed. Holds the health counts that may be read before the evaluation: `candidates` (tickers with a live bullish signal), `eligible_rows` (passed the gate), `distinct_scores`, `edge_strategies` (pooled edge status `edge` with at least 1 bullish graded signal behind it; the keys are in `edge_strategy_keys`). Write-once: a trigger rejects UPDATE and DELETE. Not read by any API route.
+
+### 24. score_shadow_rows
+One row per ticker and logged session: `score` (null when the row fails the gate), the three terms, the gate inputs (`has_viable_signal`, `liquidity_tier`, `median_traded_value_20d`) and `signals` (detector versions and the `edge_status` live that day). `ticker_id` has no foreign key, so ticker changes never touch the log. Write-once like the day table. Do not read scores against returns before the evaluation.
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -968,6 +974,40 @@ CREATE UNIQUE INDEX uq_calendar_events_kind_ticker_id_event_date ON calendar_eve
 CREATE UNIQUE INDEX uq_calendar_events_kind_event_date ON calendar_events (kind, event_date) WHERE ticker_id IS NULL;
 CREATE INDEX ix_calendar_events_event_date ON calendar_events (event_date);
 CREATE INDEX ix_calendar_events_ticker_id_event_date ON calendar_events (ticker_id, event_date);
+
+-- Hidden score_v2 forward shadow (#342, migration 0015). Write-once.
+CREATE TABLE score_shadow_days (
+    index_code VARCHAR(16) NOT NULL,
+    log_date DATE NOT NULL,
+    logged_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    candidates INTEGER NOT NULL,
+    eligible_rows INTEGER NOT NULL,
+    distinct_scores INTEGER NOT NULL,
+    edge_strategies INTEGER NOT NULL,
+    edge_strategy_keys JSONB NOT NULL,
+    CONSTRAINT pk_score_shadow_days PRIMARY KEY (index_code, log_date)
+);
+
+CREATE TABLE score_shadow_rows (
+    index_code VARCHAR(16) NOT NULL,
+    log_date DATE NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    symbol VARCHAR(20) NOT NULL,
+    score DOUBLE PRECISION,
+    agreement DOUBLE PRECISION NOT NULL,
+    freshness DOUBLE PRECISION NOT NULL,
+    edge DOUBLE PRECISION NOT NULL,
+    has_viable_signal BOOLEAN NOT NULL,
+    liquidity_tier VARCHAR(8) NOT NULL,
+    median_traded_value_20d DOUBLE PRECISION,
+    signals JSONB NOT NULL,
+    CONSTRAINT pk_score_shadow_rows PRIMARY KEY (index_code, log_date, ticker_id),
+    CONSTRAINT fk_score_shadow_rows_index_code_score_shadow_days FOREIGN KEY(index_code, log_date) REFERENCES score_shadow_days (index_code, log_date)
+);
+
+CREATE FUNCTION score_shadow_write_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'score_v2 shadow log is write-once (#342)'; END $$;
+CREATE TRIGGER score_shadow_days_write_once BEFORE UPDATE OR DELETE ON score_shadow_days FOR EACH ROW EXECUTE FUNCTION score_shadow_write_once();
+CREATE TRIGGER score_shadow_rows_write_once BEFORE UPDATE OR DELETE ON score_shadow_rows FOR EACH ROW EXECUTE FUNCTION score_shadow_write_once();
 ```
 
 ---
@@ -976,6 +1016,7 @@ CREATE INDEX ix_calendar_events_ticker_id_event_date ON calendar_events (ticker_
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.17.0 | 2026-12-14 | Revision `0015` (hidden `score_v2` forward shadow, #342), expand-only: new write-once tables `score_shadow_days` and `score_shadow_rows`, filled after the daily JCI sync. Nothing is backfilled; no API route reads them. Chained onto `0014`. |
 | 1.16.2 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats` bootstrap CIs use one generator per row, seeded from the rebuild seed plus `(detector_id, detector_version, bucket_hash, horizon_bars)` (#319), instead of one generator shared by all rows in key order. Identical events now give identical CIs in every scope and run. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.16.1 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_*` use a past-only rolling **mean** baseline instead of the v1.16.0 median (#302 reopen): the arithmetic mean of the ticker's H-bar simple returns ending before the signal date, last 504, at least 60. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.16.0 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_pct` / `_ci_low` / `_ci_high` are now computed against a past-only baseline (#302): the median of the ticker's H-bar returns ending before each signal date, over the last 504 returns, with at least 60 required. Before, it was the full-history arithmetic mean, which used look-ahead. The median of log returns equals the log of the median simple return, so the two choices agree. Rows refresh at the next `rebuild_bucket_stats`. |
