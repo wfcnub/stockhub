@@ -83,7 +83,7 @@ describe('confluence copy', () => {
     expect(noProvenEdge([{ components: { edge: 0 } }, { components: { edge: 0.4 } }])).toBe(false);
   });
 
-  it('shows the zero-freshness note only for scored rows where no signal has a decay window (#331)', () => {
+  it('shows the zero-freshness note only for scored rows where no signal in the scored direction has a decay window (#331, #336)', () => {
     const baseComponents = { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.5 };
     const noWindow = {
       event_id: 1,
@@ -99,17 +99,44 @@ describe('confluence copy', () => {
       half_edge_bars: null,
     };
     const withWindow = { ...noWindow, event_id: 2, edge_window_bars: 20, half_edge_bars: 10 };
+    const oppositeWithWindow = {
+      ...noWindow,
+      event_id: 3,
+      strategy_id: 'BEARISH_CONFIRMED',
+      direction: 'bearish' as const,
+      edge_window_bars: 20,
+      half_edge_bars: 10,
+    };
 
     expect(ZERO_FRESHNESS_NOTE).toBe(
       'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.',
     );
-    expect(hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow] })).toBe(true);
-    expect(hasZeroFreshnessOnly({ score: null, components: baseComponents, signals: [noWindow] })).toBe(false);
-    expect(hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow, withWindow] })).toBe(
+    expect(hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow] }, 'bullish')).toBe(true);
+    expect(hasZeroFreshnessOnly({ score: null, components: baseComponents, signals: [noWindow] }, 'bullish')).toBe(
       false,
     );
     expect(
-      hasZeroFreshnessOnly({ score: 52, components: { ...baseComponents, freshness: 0.85 }, signals: [withWindow] }),
+      hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow, withWindow] }, 'bullish'),
+    ).toBe(false);
+    // Mixed-direction row (#336, e.g. IEF/EIDO bullish): opposite-direction decay window does not hide the note.
+    expect(
+      hasZeroFreshnessOnly(
+        { score: 35, components: baseComponents, signals: [noWindow, oppositeWithWindow] },
+        'bullish',
+      ),
+    ).toBe(true);
+    // In the opposite direction, that same decay window does count, so the note stays hidden.
+    expect(
+      hasZeroFreshnessOnly(
+        { score: 35, components: baseComponents, signals: [noWindow, oppositeWithWindow] },
+        'bearish',
+      ),
+    ).toBe(false);
+    expect(
+      hasZeroFreshnessOnly(
+        { score: 52, components: { ...baseComponents, freshness: 0.85 }, signals: [withWindow] },
+        'bullish',
+      ),
     ).toBe(false);
   });
 });
