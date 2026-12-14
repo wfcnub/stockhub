@@ -375,3 +375,87 @@ def test_db_loader_is_read_only_and_evaluates_test_split(db_session: Session):
     assert format_markdown_report(report)
     # Keep list_detectors imported/verified against loaded detectors
     assert len(dataset.detectors) == len(list_detectors())
+
+
+def test_walkforward_skips_null_scored_all_no_edge_observations():
+    """#331: tickers whose dev-calibrated signals are all no_edge are skipped cleanly."""
+    det = get_detector("divergence")
+    detectors = {(det.id, det.version): det}
+    dates = [d.date() for d in pd.bdate_range("2021-01-04", periods=1000)]
+    test_start = date(2024, 1, 1)
+    test_idx = next(i for i, d in enumerate(dates) if d >= test_start)
+
+    closes = np.full(len(dates), 1000.0, dtype=np.float64)
+    volumes = np.full(len(dates), 1_000_000.0, dtype=np.float64)
+    tickers = {
+        1: TickerSeries(
+            ticker_id=1,
+            symbol="NEG1",
+            index_id=1,
+            index_code="JCI",
+            sector="Financials",
+            dates=dates,
+            closes=closes,
+            medians_20d=_rolling_median_traded_value(closes, volumes),
+        )
+    }
+    signals: list[HistoricalSignal] = []
+    eid = 1
+    # 40 dev signals with strongly negative returns -> dev strategy is classified no_edge
+    for j in range(100, test_idx - 70, 10):
+        signals.append(
+            HistoricalSignal(
+                event_id=eid,
+                ticker_id=1,
+                symbol="NEG1",
+                index_id=1,
+                index_code="JCI",
+                detector=det,
+                strategy_id="BULLISH_CONFIRMED",
+                direction="bullish",
+                sub_type="regular",
+                signal_date=dates[j],
+                invalidation_level=1.0,
+                outcomes={20: ("miss", -10.0, 40.0)},
+            )
+        )
+        eid += 1
+    # Test signal of that same no_edge strategy -> score_ticker returns score=None
+    signals.append(
+        HistoricalSignal(
+            event_id=eid,
+            ticker_id=1,
+            symbol="NEG1",
+            index_id=1,
+            index_code="JCI",
+            detector=det,
+            strategy_id="BULLISH_CONFIRMED",
+            direction="bullish",
+            sub_type="regular",
+            signal_date=dates[test_idx + 5],
+            invalidation_level=1.0,
+            outcomes={},
+        )
+    )
+
+    ds = ConfluenceEvalDataset(
+        tickers=tickers,
+        signals=signals,
+        fundamentals={},
+        detectors=detectors,
+        data_source="synthetic-no-edge",
+        is_synthetic=True,
+    )
+    cfg = ConfluenceWalkForwardConfig(
+        test_start=test_start,
+        direction="bullish",
+        horizon=20,
+        step_bars=5,
+        n_deciles=5,
+        n_bootstrap=100,
+        seed=42,
+    )
+    report = evaluate_confluence_walkforward(ds, cfg)
+    assert report["summary"]["scored_observations"] == 0
+    assert report["summary"]["null_score_observations"] > 0
+    assert report["deciles"] == []

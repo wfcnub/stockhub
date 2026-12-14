@@ -157,6 +157,56 @@ def test_missing_fundamental_scores_neutral(roe_pct, pbv_pct, expected, missing)
     assert row["missing"] == missing
 
 
+def test_score_is_null_when_only_no_edge_or_no_signals():
+    """#331: all-no_edge or empty direction signals return score=None with components intact."""
+    no_edge_sig = _sig(1, 1)
+    no_edge_sig.edge_status = "no_edge"
+    facts_no_edge = TickerFacts(
+        1, "T1", "JCI", None, liquidity_pct=0.9, roe_pct=0.9, pbv_pct=0.9, signals=[no_edge_sig]
+    )
+    row = score_ticker(
+        facts_no_edge, "bullish", edge_universe=[], able_detectors=2, weights=FUND_ONLY
+    )
+    assert row["score"] is None
+    assert row["score_reason"] == "no proven signal"
+    assert set(row["components"]) == {
+        "edge",
+        "agreement",
+        "freshness",
+        "liquidity",
+        "fundamentals",
+    }
+    assert row["components"]["fundamentals"] == pytest.approx(0.9)
+    assert row["components"]["liquidity"] == pytest.approx(1.0)
+
+    # Empty signals in requested direction -> also null score
+    facts_empty = TickerFacts(2, "T2", "JCI", None, liquidity_pct=0.8, roe_pct=0.8, pbv_pct=0.8)
+    empty_row = score_ticker(
+        facts_empty, "bullish", edge_universe=[], able_detectors=2, weights=FUND_ONLY
+    )
+    assert empty_row["score"] is None
+    assert empty_row["score_reason"] == "no proven signal"
+
+    # Mixing no_edge with one unproven signal keeps a numeric score
+    unproven_sig = _sig(2, 1, strategy="OTHER")
+    unproven_sig.edge_status = "unproven"
+    facts_mixed = TickerFacts(
+        1,
+        "T1",
+        "JCI",
+        None,
+        liquidity_pct=0.9,
+        roe_pct=0.9,
+        pbv_pct=0.9,
+        signals=[no_edge_sig, unproven_sig],
+    )
+    mixed_row = score_ticker(
+        facts_mixed, "bullish", edge_universe=[], able_detectors=2, weights=FUND_ONLY
+    )
+    assert mixed_row["score"] == pytest.approx(90.0)
+    assert mixed_row["score_reason"] is None
+
+
 # ----------------------------------------------------------------------------- API
 
 TODAY = date(2026, 12, 10)
@@ -359,3 +409,68 @@ def test_confluence_filters_and_paging(client: TestClient, market) -> None:
         client.get("/api/v1/signals/confluence", params={"index_code": "NOPE"}).status_code == 404
     )
     assert client.get("/api/v1/signals/confluence", params={"direction": "up"}).status_code == 422
+
+
+def test_confluence_null_score_sorts_last_and_excluded_from_min_score(
+    client: TestClient, db_session: Session, market: dict[str, Ticker]
+) -> None:
+    """#331: all-no_edge tickers return score=null, sort last, and are dropped by min_score."""
+    div = next(d for d in list_detectors() if d.id == "divergence")
+    # FFFF has high liquidity/fundamentals (4M vol, ROE 8, P/BV 1.5), higher than CCCC,
+    # but only a no_edge signal -> must get score=None and sort after CCCC.
+    ev = SignalEvent(
+        ticker_id=market["FFFF"].id,
+        detector_id="divergence",
+        detector_version=div.version,
+        params_hash="p",
+        dedup_key="ffff-no-edge-1",
+        signal_date=TODAY,
+        direction="bullish",
+        sub_type="BULLISH_AGGRESSIVE",
+        entry_price=100.0,
+        invalidation_level=90.0,
+        target_level=None,
+        geometry={},
+        context={"strategy_type": "BULLISH_AGGRESSIVE"},
+        bucket={},
+    )
+    db_session.add(ev)
+    db_session.flush()
+    db_session.add(SignalOutcome(event_id=ev.id, horizon_bars=20, status="pending", fee_bps=0.0))
+    _stats(db_session, "BULLISH_AGGRESSIVE", 20, excess=-1.5, ci=(-2.5, -0.5))
+    db_session.commit()
+
+    resp = client.get(
+        "/api/v1/signals/confluence", params={"index_code": "JCI", "include_experimental": True}
+    )
+    assert resp.status_code == 200, resp.text
+    items = resp.json()["items"]
+    assert [i["symbol"] for i in items] == ["AAAA", "BBBB", "CCCC", "FFFF"]
+
+    # Numeric rows keep score and score_reason=None
+    for row in items[:3]:
+        assert isinstance(row["score"], float)
+        assert row["score_reason"] is None
+
+    # All-no_edge row has score=None, score_reason="no proven signal", and full component breakdown
+    ffff = items[3]
+    assert ffff["score"] is None
+    assert ffff["score_reason"] == "no proven signal"
+    assert set(ffff["components"]) == {
+        "edge",
+        "agreement",
+        "freshness",
+        "liquidity",
+        "fundamentals",
+    }
+    assert ffff["components"]["liquidity"] > 0.0
+
+    # min_score=0 excludes null-scored rows while keeping all numeric scores (>= 0)
+    filtered = client.get(
+        "/api/v1/signals/confluence",
+        params={"index_code": "JCI", "include_experimental": True, "min_score": 0},
+    )
+    assert filtered.status_code == 200, filtered.text
+    body = filtered.json()
+    assert [i["symbol"] for i in body["items"]] == ["AAAA", "BBBB", "CCCC"]
+    assert body["total"] == 3

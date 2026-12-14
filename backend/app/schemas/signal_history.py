@@ -237,7 +237,8 @@ class ConfluenceItemResponse(BaseModel):
     symbol: str
     index_code: str
     sector: str | None
-    score: float
+    score: float | None
+    score_reason: str | None = None
     components: ConfluenceComponentsResponse
     median_traded_value_20d: float | None
     signals: list[ConfluenceSignalResponse]
