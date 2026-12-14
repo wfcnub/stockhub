@@ -246,6 +246,71 @@ def test_detectors_without_stats_are_unproven(db_session: Session):
     for det in resp.json()["detectors"]:
         assert det["edge_status"] == UNPROVEN
         assert all(s["edge_status"] == UNPROVEN for s in det["strategies"])
+        assert all(
+            s["edge_window_bars"] is None and s["half_edge_bars"] is None for s in det["strategies"]
+        )
+
+
+def test_detectors_expose_decay_clock_per_strategy(db_session: Session):
+    """Per-strategy edge_window_bars / half_edge_bars come from pooled ALL track_record (#221)."""
+    h = compute_strategy_bucket_hash
+    db_session.add_all(
+        [
+            # BULLISH_CONFIRMED: E(5)=1, E(10)=2, E(20)=4, E(60)=3 -> peak=20, half=2 -> 10.0
+            _stat("divergence", h("BULLISH_CONFIRMED"), ci=(0.5, 1.5), horizon=5),
+            _stat("divergence", h("BULLISH_CONFIRMED"), ci=(1.5, 2.5), horizon=10),
+            _stat("divergence", h("BULLISH_CONFIRMED"), ci=(3.5, 4.5), horizon=20),
+            _stat("divergence", h("BULLISH_CONFIRMED"), ci=(2.5, 3.5), horizon=60),
+            # BULLISH_AGGRESSIVE: all non-positive -> (None, None)
+            _stat("divergence", h("BULLISH_AGGRESSIVE"), ci=(-2.0, -0.5), horizon=20),
+            # BULLISH_EMERGING: positive only on low_sample row -> ignored -> (None, None)
+            _stat("divergence", h("BULLISH_EMERGING"), ci=(1.0, 3.0), horizon=20, low_sample=True),
+            # Non-ALL scope row must not leak into /detectors decay clock
+            SignalBucketStats(
+                detector_id="divergence",
+                detector_version="1.0.0",
+                bucket_hash=h("BULLISH_AGGRESSIVE"),
+                horizon_bars=60,
+                scope="JCI",
+                bucket={},
+                n=50,
+                hits=30,
+                misses=20,
+                invalidated=0,
+                pending=0,
+                win_rate=0.6,
+                expectancy_pct=5.0,
+                ci_low=3.0,
+                ci_high=7.0,
+                win_rate_ci_low=0.5,
+                win_rate_ci_high=0.7,
+                avg_mfe_pct=None,
+                avg_mae_pct=None,
+                invalidation_rate=0.0,
+                baseline_excess_pct=5.0,
+                baseline_excess_ci_low=3.0,
+                baseline_excess_ci_high=7.0,
+                low_sample=False,
+                computed_at=datetime(2026, 12, 10, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    try:
+        resp = _client_for(db_session).get("/api/v1/detectors")
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 200
+    div = next(d for d in resp.json()["detectors"] if d["id"] == "divergence")
+    by_id = {s["id"]: s for s in div["strategies"]}
+
+    assert by_id["BULLISH_CONFIRMED"]["edge_window_bars"] == 20
+    assert by_id["BULLISH_CONFIRMED"]["half_edge_bars"] == 10.0
+    assert by_id["BULLISH_AGGRESSIVE"]["edge_window_bars"] is None
+    assert by_id["BULLISH_AGGRESSIVE"]["half_edge_bars"] is None
+    assert by_id["BULLISH_EMERGING"]["edge_window_bars"] is None
+    assert by_id["BULLISH_EMERGING"]["half_edge_bars"] is None
 
 
 def test_signals_summary_exposes_edge_status(db_session: Session):

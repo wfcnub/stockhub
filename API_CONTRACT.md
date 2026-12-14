@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.28.0)
+# StockHub API Contract (v1.29.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1131,6 +1131,7 @@ Returns all registered signal detector plugins with per-detector and per-strateg
 
 - Divergence strategies `BULLISH_AGGRESSIVE` and `BULLISH_EMERGING` are marked `experimental`; `BULLISH_CONFIRMED` and triangle `BREAKOUT_BULLISH` / `BREAKOUT_BEARISH` are `stable`.
 - `edge_status` on each detector (current `version`, `bucket_hash="all"`) and each strategy is the status at the detector's `default_horizon` (20 bars), `scope="ALL"`; it is `unproven` when no stats exist. Every `AuditStats` inside `track_record.horizons` also carries its own `edge_status` for that horizon.
+- Each strategy also exposes its decay clock (`edge_window_bars`: `int | null`, `half_edge_bars`: `float | null`) computed via `decay_clock` over the same pooled `scope="ALL"` horizon stats returned in `track_record` (ignoring `low_sample` horizons; both are `null` when every horizon has `baseline_excess_pct <= 0` or no stats exist).
 
 **Response:**
 ```json
@@ -1157,9 +1158,9 @@ Returns all registered signal detector plugins with per-detector and per-strateg
         "horizons": { "20": "<AuditStats>" }
       },
       "strategies": [
-        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "edge_status": "unproven", "track_record": null },
-        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "edge_status": "unproven", "track_record": null },
-        { "id": "BULLISH_EMERGING", "maturity": "experimental", "edge_status": "unproven", "track_record": null }
+        { "id": "BULLISH_CONFIRMED", "maturity": "stable", "edge_status": "unproven", "edge_window_bars": null, "half_edge_bars": null, "track_record": null },
+        { "id": "BULLISH_AGGRESSIVE", "maturity": "experimental", "edge_status": "unproven", "edge_window_bars": null, "half_edge_bars": null, "track_record": null },
+        { "id": "BULLISH_EMERGING", "maturity": "experimental", "edge_status": "unproven", "edge_window_bars": null, "half_edge_bars": null, "track_record": null }
       ]
     }
   ]
@@ -1898,6 +1899,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.29.0 | 2026-12-14 | Additive (#221): `GET /detectors` strategies gain `edge_window_bars` and `half_edge_bars` computed via `decay_clock` over the same pooled `scope="ALL"` horizon stats already returned in `track_record` (`null` when every non-`low_sample` horizon has `baseline_excess_pct <= 0` or no stats exist). |
 | 1.28.0 | 2026-12-12 | Additive (#324): every row of `GET /screener/divergences` and `GET /screener/triangles` adds `expectancy_pct`, the net expectancy of the same 20-bar home-index stats row that sets its `edge_status` (`null` without one), so the badge and its "avg" come from one scope. The confluence `signals[].expectancy_pct` description now says home index, as it has been since v1.27.3. |
 | 1.27.3 | 2026-12-12 | Stricter home scope (#318, quant review of #320): a ticker whose home index scope has no stats row is now `unproven` in screener rows, confluence and alerts, and gets empty similar-bucket stats in the ticker signal history, instead of borrowing the pooled `ALL` row. `ALL` is read only for a listing without a home index. The on-the-fly bootstraps in the ticker signal history and partial-bucket summaries use the per-group seed of v1.27.2. No field changes. |
 | 1.27.2 | 2026-12-12 | Edge labels per home index (#318) with a per-row bootstrap seed (#319). Screener rows, confluence signals and alerts take `edge_status` (and the confluence CI low, expectancy and decay clock) from the ticker's home index scope, falling back to `scope="ALL"` only when that scope has no row; the ticker signal history already did. Each `signal_bucket_stats` row now bootstraps from its own seed (detector, version, bucket, horizon), so identical events give identical CIs across runs and scopes. CI values change at the next stats rebuild; no field changes. |
