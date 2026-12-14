@@ -76,24 +76,26 @@ function renderPage(search = '') {
   );
 }
 
-describe('ConfluencePage empty-score state (#337)', () => {
+describe('ConfluencePage empty state and unvalidated ranking (#337, #341)', () => {
   beforeEach(() => {
     nav.replace.mockReset();
     api.getConfluence.mockReset();
     api.getIndexes.mockReset().mockResolvedValue([{ id: 1, code: 'LQ45', name: 'LQ45', is_active: true }]);
   });
 
-  it('labels the experimental toggle as unvalidated and shows the named-index notice when no rows exist', async () => {
+  it('labels the experimental toggle as unvalidated, shows Ranking not validated without weights, and shows the named-index notice when no rows exist', async () => {
     api.getConfluence.mockResolvedValue(makeResponse([]));
     renderPage('index_code=LQ45');
 
     const notice = await screen.findByTestId('confluence-no-scored-notice');
     expect(notice).toHaveTextContent('No proven signals on LQ45 right now');
     expect(screen.queryByTestId('confluence-no-proven-edge-notice')).not.toBeInTheDocument();
+    expect(screen.getByTestId('confluence-not-validated')).toHaveTextContent('Ranking not validated');
+    expect(screen.queryByText(/Weights:/)).not.toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Include experimental signals (unvalidated)' })).toBeInTheDocument();
   });
 
-  it('uses neutral wording for All indexes when every row on page 1 has a null score, without stacking noProvenEdge', async () => {
+  it('uses neutral wording for All indexes when every row on page 1 has score_reason "no proven signal", without stacking noProvenEdge', async () => {
     api.getConfluence.mockResolvedValue(makeResponse([makeItem()]));
     renderPage('');
 
@@ -104,11 +106,16 @@ describe('ConfluencePage empty-score state (#337)', () => {
     expect(screen.getByRole('link', { name: 'GOTO' })).toBeInTheDocument();
   });
 
-  it('shows the noProvenEdge notice instead of the no-scored notice when a row has a numeric score with 0 edge', async () => {
-    api.getConfluence.mockResolvedValue(makeResponse([makeItem({ symbol: 'BBCA', score: 36.2, score_reason: null })]));
+  it('shows the noProvenEdge notice instead of the no-proven-signals notice when a ranked row exists with 0 edge', async () => {
+    api.getConfluence.mockResolvedValue(
+      makeResponse([
+        makeItem({ symbol: 'BBCA', score: null, score_reason: 'ranking not validated', agreement_count: 2 }),
+      ]),
+    );
     renderPage('');
 
     expect(await screen.findByTestId('confluence-no-proven-edge-notice')).toBeInTheDocument();
     expect(screen.queryByTestId('confluence-no-scored-notice')).not.toBeInTheDocument();
+    expect(screen.getByTestId('confluence-not-validated')).toHaveTextContent('Ranking not validated');
   });
 });

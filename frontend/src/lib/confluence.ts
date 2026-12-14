@@ -3,7 +3,7 @@
  * The page is a ranking aid, never a trade recommendation; the copy here says so in plain words.
  */
 
-import type { ConfluenceComponentKey, ConfluenceItem, ConfluenceParams, ConfluenceSignal } from '@/types';
+import type { ConfluenceItem, ConfluenceParams, ConfluenceSignal } from '@/types';
 import { parseBooleanParam } from '@/lib/urlParams';
 
 export const CONFLUENCE_PATH = '/confluence';
@@ -32,35 +32,6 @@ export const DEFAULT_CONFLUENCE_STATE: ConfluenceUrlState = {
 
 /** Presets for the minimum 20-day median traded value, in rupiah. */
 export const MIN_TRADED_VALUE_OPTIONS = [1e9, 1e10, 5e10, 1e11, 1e12] as const;
-
-/** Order and copy of the five score components. The fifth is "fundamentals", never "quality" (#220). */
-export const CONFLUENCE_COMPONENTS: readonly { key: ConfluenceComponentKey; label: string; description: string }[] = [
-  {
-    key: 'edge',
-    label: 'Edge',
-    description: 'How the best proven strategy among its live signals ranks. Unproven or no-edge strategies score 0.',
-  },
-  {
-    key: 'agreement',
-    label: 'Agreement',
-    description: 'How many detectors point the same way, minus those pointing the other way.',
-  },
-  {
-    key: 'freshness',
-    label: 'Freshness',
-    description: "How young the freshest signal is against its strategy's edge window. 0 when there is no window.",
-  },
-  {
-    key: 'liquidity',
-    label: 'Liquidity',
-    description: '20-day median traded value, ranked within the index.',
-  },
-  {
-    key: 'fundamentals',
-    label: 'Fundamentals',
-    description: 'ROE (higher is better) and P/BV (lower is better), ranked within the sector.',
-  },
-];
 
 const MISSING_LABELS: Record<string, string> = {
   liquidity: '20-day median traded value',
@@ -130,38 +101,45 @@ export function noProvenEdge(items: readonly { components: { edge: number } }[])
   return items.every((item) => item.components.edge === 0);
 }
 
-/**
- * True when the current view has no scored row (#337): either no rows at all, or on the first page
- * every row has `score === null` (null-scored rows sort last, so page 0 having none means the view has none).
- */
-export function hasNoScoredRows(items: readonly { score: number | null }[], page: number): boolean {
-  if (items.length === 0) return true;
-  return page === 0 && items.every((item) => item.score === null);
+/** Backend `score_reason` when a ticker has only `no_edge` (or no) signals in the requested direction (#331, #340). */
+export const NO_PROVEN_SIGNAL_REASON = 'no proven signal';
+
+/** True when a row has only `no_edge` (or no) signals in the requested direction and therefore sorts last (#340). */
+export function isNoProvenSignalRow(item: Pick<ConfluenceItem, 'score_reason'>): boolean {
+  return item.score_reason === NO_PROVEN_SIGNAL_REASON;
 }
 
-/** Heading for the empty-score state on `/confluence` (#337); neutral wording when "All indexes" is selected. */
+/**
+ * True when the current view has no ranked row (#337, #341): either no rows at all, or on the first page
+ * every row has `score_reason === "no proven signal"` (those rows sort last, so page 0 having none means the view has none).
+ */
+export function hasNoRankedRows(items: readonly Pick<ConfluenceItem, 'score_reason'>[], page: number): boolean {
+  if (items.length === 0) return true;
+  return page === 0 && items.every(isNoProvenSignalRow);
+}
+
+/** Heading for the empty-signal state on `/confluence` (#337); neutral wording when "All indexes" is selected. */
 export function noProvenSignalsHeading(indexCode: string): string {
   return indexCode ? `No proven signals on ${indexCode} right now` : 'No proven signals right now';
 }
 
-/** One-line note under the component breakdown when every signal on a scored row has freshness 0 (#331). */
-export const ZERO_FRESHNESS_NOTE =
-  'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.';
+/** One-line note under freshness when every signal in the requested direction lacks a decay window (#331, #341). */
+export const ZERO_FRESHNESS_NOTE = 'Freshness 0: no signal has a proven decay window.';
 
 /**
- * True when a scored row has freshness 0 and no signal in the scored direction carries a proven decay window (#331, #336).
+ * True when a ranked row has freshness 0 and no signal in the requested direction carries a proven decay window (#331, #336, #341).
  * Opposite-direction signals do not contribute to freshness on the backend, so they are ignored here.
- * Null-scored rows already show their `score_reason` ("no proven signal"), so they omit this note.
+ * "no proven signal" rows already show their status, so they omit this note.
  */
 export function hasZeroFreshnessOnly(
-  item: Pick<ConfluenceItem, 'score' | 'components' | 'signals'>,
+  item: Pick<ConfluenceItem, 'score_reason' | 'components' | 'signals'>,
   direction: string,
 ): boolean {
-  const scoredSignals = item.signals.filter((signal) => signal.direction === direction);
+  const directionSignals = item.signals.filter((signal) => signal.direction === direction);
   return (
-    item.score !== null &&
+    !isNoProvenSignalRow(item) &&
     item.components.freshness === 0 &&
-    scoredSignals.length > 0 &&
-    scoredSignals.every((signal) => signal.edge_window_bars === null)
+    directionSignals.length > 0 &&
+    directionSignals.every((signal) => signal.edge_window_bars === null)
   );
 }

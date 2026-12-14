@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONFLUENCE_COMPONENTS,
   DEFAULT_CONFLUENCE_STATE,
+  NO_PROVEN_SIGNAL_REASON,
   ZERO_FRESHNESS_NOTE,
   buildConfluenceSearchParams,
   describeMissing,
   describeSignalTiming,
-  hasNoScoredRows,
+  hasNoRankedRows,
   hasZeroFreshnessOnly,
   noProvenEdge,
   noProvenSignalsHeading,
@@ -57,17 +57,6 @@ describe('confluence URL state', () => {
 });
 
 describe('confluence copy', () => {
-  it('names the fifth component fundamentals, not quality', () => {
-    expect(CONFLUENCE_COMPONENTS.map((c) => c.label)).toEqual([
-      'Edge',
-      'Agreement',
-      'Freshness',
-      'Liquidity',
-      'Fundamentals',
-    ]);
-    expect(CONFLUENCE_COMPONENTS.find((c) => c.key === 'liquidity')?.description).toMatch(/20-day median/);
-  });
-
   it('describes missing inputs, timing and strategies in plain words', () => {
     expect(describeMissing(['liquidity', 'roe', 'pbv', 'other_field'])).toEqual([
       '20-day median traded value',
@@ -85,19 +74,23 @@ describe('confluence copy', () => {
     expect(noProvenEdge([{ components: { edge: 0 } }, { components: { edge: 0.4 } }])).toBe(false);
   });
 
-  it('detects when the current view has no scored rows and formats the heading (#337)', () => {
-    expect(hasNoScoredRows([], 0)).toBe(true);
-    expect(hasNoScoredRows([], 2)).toBe(true);
-    expect(hasNoScoredRows([{ score: null }, { score: null }], 0)).toBe(true);
-    expect(hasNoScoredRows([{ score: 32.5 }, { score: null }], 0)).toBe(false);
-    // Page 2+ can contain trailing null-scored rows even when page 1 had scored rows.
-    expect(hasNoScoredRows([{ score: null }], 1)).toBe(false);
+  it('detects when the current view has no ranked rows and formats the heading (#337, #341)', () => {
+    expect(hasNoRankedRows([], 0)).toBe(true);
+    expect(hasNoRankedRows([], 2)).toBe(true);
+    expect(
+      hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON }, { score_reason: NO_PROVEN_SIGNAL_REASON }], 0),
+    ).toBe(true);
+    expect(
+      hasNoRankedRows([{ score_reason: 'ranking not validated' }, { score_reason: NO_PROVEN_SIGNAL_REASON }], 0),
+    ).toBe(false);
+    // Page 2+ can contain trailing no-proven-signal rows even when page 1 had ranked rows.
+    expect(hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON }], 1)).toBe(false);
 
     expect(noProvenSignalsHeading('LQ45')).toBe('No proven signals on LQ45 right now');
     expect(noProvenSignalsHeading('')).toBe('No proven signals right now');
   });
 
-  it('shows the zero-freshness note only for scored rows where no signal in the scored direction has a decay window (#331, #336)', () => {
+  it('shows the zero-freshness note only for ranked rows where no signal in the requested direction has a decay window (#331, #336, #341)', () => {
     const baseComponents = { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.5 };
     const noWindow = {
       event_id: 1,
@@ -122,33 +115,46 @@ describe('confluence copy', () => {
       half_edge_bars: 10,
     };
 
-    expect(ZERO_FRESHNESS_NOTE).toBe(
-      'Freshness 0: no signal has a proven decay window; score uses agreement, liquidity and fundamentals only.',
-    );
-    expect(hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow] }, 'bullish')).toBe(true);
-    expect(hasZeroFreshnessOnly({ score: null, components: baseComponents, signals: [noWindow] }, 'bullish')).toBe(
-      false,
-    );
+    expect(ZERO_FRESHNESS_NOTE).toBe('Freshness 0: no signal has a proven decay window.');
     expect(
-      hasZeroFreshnessOnly({ score: 35, components: baseComponents, signals: [noWindow, withWindow] }, 'bullish'),
+      hasZeroFreshnessOnly(
+        { score_reason: 'ranking not validated', components: baseComponents, signals: [noWindow] },
+        'bullish',
+      ),
+    ).toBe(true);
+    expect(
+      hasZeroFreshnessOnly(
+        { score_reason: NO_PROVEN_SIGNAL_REASON, components: baseComponents, signals: [noWindow] },
+        'bullish',
+      ),
+    ).toBe(false);
+    expect(
+      hasZeroFreshnessOnly(
+        { score_reason: 'ranking not validated', components: baseComponents, signals: [noWindow, withWindow] },
+        'bullish',
+      ),
     ).toBe(false);
     // Mixed-direction row (#336, e.g. IEF/EIDO bullish): opposite-direction decay window does not hide the note.
     expect(
       hasZeroFreshnessOnly(
-        { score: 35, components: baseComponents, signals: [noWindow, oppositeWithWindow] },
+        { score_reason: 'ranking not validated', components: baseComponents, signals: [noWindow, oppositeWithWindow] },
         'bullish',
       ),
     ).toBe(true);
     // In the opposite direction, that same decay window does count, so the note stays hidden.
     expect(
       hasZeroFreshnessOnly(
-        { score: 35, components: baseComponents, signals: [noWindow, oppositeWithWindow] },
+        { score_reason: 'ranking not validated', components: baseComponents, signals: [noWindow, oppositeWithWindow] },
         'bearish',
       ),
     ).toBe(false);
     expect(
       hasZeroFreshnessOnly(
-        { score: 52, components: { ...baseComponents, freshness: 0.85 }, signals: [withWindow] },
+        {
+          score_reason: 'ranking not validated',
+          components: { ...baseComponents, freshness: 0.85 },
+          signals: [withWindow],
+        },
         'bullish',
       ),
     ).toBe(false);

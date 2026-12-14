@@ -121,34 +121,43 @@ test.describe('navigation', () => {
   });
 });
 
-test.describe('confluence (#220)', () => {
-  test('ranks tickers, shows the ranking-aid label and keeps filters in the URL', async ({ page, problems }) => {
+test.describe('confluence (#220, #341)', () => {
+  test('ranks tickers by agreement count and freshness, shows Ranking not validated and keeps filters in the URL', async ({
+    page,
+    problems,
+  }) => {
     await page.goto('/confluence');
     await expect(page.getByRole('note', { name: 'Ranking aid, not a trade recommendation' })).toBeVisible();
+    await expect(page.getByTestId('confluence-not-validated')).toHaveText('Ranking not validated');
+    await expect(page.getByRole('columnheader', { name: 'Agreement' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Freshness' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Score' })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: '20-day median traded value' })).toBeVisible();
     const rows = page.getByTestId('confluence-row');
     await expect(rows).toHaveCount(3);
     await expect(rows.first().getByRole('link', { name: 'BBCA' })).toBeVisible();
-    await expect(rows.first().getByText('Fundamentals', { exact: true })).toBeVisible();
+    await expect(rows.first().getByTestId('confluence-agreement')).toHaveText('2');
+    await expect(rows.first().getByTestId('confluence-freshness')).toHaveText('0%');
     await expect(rows.first().getByTestId('confluence-freshness-note')).toContainText('Freshness 0:');
-    await expect(page.getByText(/every edge score is 0/)).toBeVisible();
+    await expect(page.getByTestId('confluence-no-proven-edge-notice')).toBeVisible();
     await expect(page.getByTestId('confluence-missing').first()).toContainText('ROE, P/BV');
     await expect(page.getByTestId('confluence-low-sample')).toHaveCount(1);
 
-    await page.getByRole('switch', { name: 'Include experimental signals' }).click();
+    await page.getByRole('switch', { name: 'Include experimental signals (unvalidated)' }).click();
     await expect(page).toHaveURL(/include_experimental=true/);
     await expect(rows).toHaveCount(4);
     await expect(rows.last().getByRole('link', { name: 'GOTO' })).toBeVisible();
-    await expect(rows.last().getByTestId('confluence-score')).toHaveText('—');
-    await expect(rows.last().getByTestId('confluence-score-reason')).toHaveText('no proven signal');
+    await expect(rows.last().getByTestId('confluence-agreement')).toHaveText('0');
+    await expect(rows.last().getByTestId('confluence-no-proven-signal')).toHaveText('no proven signal');
 
     await page.getByRole('radio', { name: 'Bearish' }).click();
     await expect(page).toHaveURL(/direction=bearish/);
     await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByTestId('confluence-freshness')).toHaveText('85%');
     await expect(rows.first().locator('[data-edge-status="edge"]')).toBeVisible();
     await expect(rows.first().locator('[data-edge-status="edge"]')).toContainText('Beats random entry');
     await expect(rows.first().getByTestId('confluence-freshness-note')).toHaveCount(0);
-    await expect(page.getByText(/every edge score is 0/)).toHaveCount(0);
+    await expect(page.getByTestId('confluence-no-proven-edge-notice')).toHaveCount(0);
 
     await page.goto('/confluence?min_traded_value=1000000000000');
     await expect(rows).toHaveCount(1);

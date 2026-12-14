@@ -8,17 +8,17 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
-  CONFLUENCE_COMPONENTS,
   ZERO_FRESHNESS_NOTE,
   describeMissing,
   describeSignalTiming,
   hasZeroFreshnessOnly,
+  isNoProvenSignalRow,
   strategyLabel,
 } from '@/lib/confluence';
-import { formatDecimal, formatInteger, formatRupiahCompact } from '@/lib/format';
+import { formatInteger, formatRupiahCompact } from '@/lib/format';
 import { tickerHref } from '@/lib/symbols';
 import { cn } from '@/lib/utils';
-import type { ConfluenceComponents, ConfluenceItem } from '@/types';
+import type { ConfluenceItem } from '@/types';
 
 function Bar({ value, className }: { value: number; className?: string }) {
   const pct = Math.max(0, Math.min(1, value)) * 100;
@@ -26,22 +26,6 @@ function Bar({ value, className }: { value: number; className?: string }) {
     <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-muted', className)} aria-hidden="true">
       <div className="h-full rounded-full bg-foreground/70" style={{ width: `${pct}%` }} />
     </div>
-  );
-}
-
-function ComponentBars({ components }: { components: ConfluenceComponents }) {
-  return (
-    <dl className="grid min-w-52 gap-1">
-      {CONFLUENCE_COMPONENTS.map(({ key, label, description }) => (
-        <div key={key} className="grid grid-cols-[5.5rem_1fr_2.5rem] items-center gap-2 text-xs">
-          <dt className="text-muted-foreground" title={description}>
-            {label}
-          </dt>
-          <Bar value={components[key]} />
-          <dd className="text-right tabular-nums">{formatInteger(Math.round(components[key] * 100))}%</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -106,8 +90,8 @@ export function ConfluenceTable({ items, direction, rankOffset, isLoading }: Con
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-12 pl-5">Rank</TableHead>
             <TableHead>Ticker</TableHead>
-            <TableHead className="text-right">Score</TableHead>
-            <TableHead>Score parts</TableHead>
+            <TableHead className="text-right">Agreement</TableHead>
+            <TableHead>Freshness</TableHead>
             <TableHead className="text-right">20-day median traded value</TableHead>
             <TableHead className="pr-5">Live signals</TableHead>
           </TableRow>
@@ -145,35 +129,32 @@ export function ConfluenceTable({ items, direction, rankOffset, isLoading }: Con
                   </div>
                 </TableCell>
                 <TableCell className="text-right whitespace-normal">
-                  {item.score === null ? (
-                    <>
-                      <div
-                        data-testid="confluence-score"
-                        className="text-base font-semibold tabular-nums text-muted-foreground"
-                      >
-                        —
-                      </div>
-                      {item.score_reason ? (
-                        <div data-testid="confluence-score-reason" className="text-xs text-muted-foreground">
-                          {item.score_reason}
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      <div data-testid="confluence-score" className="text-base font-semibold tabular-nums">
-                        {formatDecimal(item.score, 1)}
-                      </div>
-                      <Bar value={item.score / 100} className="ml-auto w-16" />
-                    </>
-                  )}
+                  <div
+                    data-testid="confluence-agreement"
+                    className={cn(
+                      'text-base font-semibold tabular-nums',
+                      isNoProvenSignalRow(item) && 'text-muted-foreground',
+                    )}
+                  >
+                    {formatInteger(item.agreement_count)}
+                  </div>
+                  {isNoProvenSignalRow(item) ? (
+                    <div data-testid="confluence-no-proven-signal" className="text-xs text-muted-foreground">
+                      {item.score_reason}
+                    </div>
+                  ) : null}
                 </TableCell>
                 <TableCell className="whitespace-normal">
-                  <ComponentBars components={item.components} />
+                  <div className="flex min-w-28 items-center gap-2">
+                    <Bar value={item.components.freshness} className="w-16 shrink-0" />
+                    <span data-testid="confluence-freshness" className="text-xs font-medium tabular-nums">
+                      {formatInteger(Math.round(item.components.freshness * 100))}%
+                    </span>
+                  </div>
                   {hasZeroFreshnessOnly(item, direction) ? (
                     <p
                       data-testid="confluence-freshness-note"
-                      className="mt-1.5 max-w-64 text-[11px] leading-snug text-muted-foreground"
+                      className="mt-1.5 max-w-56 text-[11px] leading-snug text-muted-foreground"
                     >
                       {ZERO_FRESHNESS_NOTE}
                     </p>

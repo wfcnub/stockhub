@@ -8,7 +8,8 @@ const item: ConfluenceItem = {
   symbol: 'BBCA',
   index_code: 'LQ45',
   sector: 'Financials',
-  score: 36.2,
+  score: null,
+  score_reason: 'ranking not validated',
   agreement_count: 1,
   components: { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
   median_traded_value_20d: 1.25e12,
@@ -45,16 +46,17 @@ const item: ConfluenceItem = {
 };
 
 describe('ConfluenceTable', () => {
-  it('shows score, five parts, liquidity, signals and data gaps', () => {
+  it('shows agreement count, freshness, liquidity, signals and data gaps without a score column (#341)', () => {
     render(<ConfluenceTable items={[item]} direction="bullish" rankOffset={50} isLoading={false} />);
     const row = screen.getByTestId('confluence-row');
     expect(within(row).getByText('51')).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'BBCA' })).toHaveAttribute('href', '/tickers/BBCA');
-    expect(within(row).getByText('36,2')).toBeInTheDocument();
-    for (const label of ['Edge', 'Agreement', 'Freshness', 'Liquidity', 'Fundamentals']) {
-      expect(within(row).getAllByText(label).length).toBeGreaterThan(0);
-    }
-    expect(within(row).getByText('62%')).toBeInTheDocument();
+    expect(within(row).getByTestId('confluence-agreement')).toHaveTextContent('1');
+    expect(within(row).getByTestId('confluence-freshness')).toHaveTextContent('0%');
+    expect(screen.queryByRole('columnheader', { name: 'Score' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Score parts' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Agreement' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Freshness' })).toBeInTheDocument();
     expect(within(row).getByText('Rp 1,25 T')).toBeInTheDocument();
     expect(within(row).getByText('2 bars old · no edge window')).toBeInTheDocument();
     expect(within(row).getByText('opposite, bearish')).toBeInTheDocument();
@@ -68,55 +70,58 @@ describe('ConfluenceTable', () => {
     expect(screen.getByText('No ticker has a live signal in this direction with these filters.')).toBeInTheDocument();
   });
 
-  it('renders an empty score and reason when score is null while keeping all five components (#331)', () => {
-    const nullScored: ConfluenceItem = {
+  it('marks no-proven-signal rows and omits the zero-freshness note on them (#331, #341)', () => {
+    const noProven: ConfluenceItem = {
       ...item,
       symbol: 'GOTO',
       score: null,
       score_reason: 'no proven signal',
+      agreement_count: 0,
       signals: [{ ...item.signals[0], edge_status: 'no_edge' }],
     };
-    render(<ConfluenceTable items={[nullScored]} direction="bullish" rankOffset={0} isLoading={false} />);
+    render(<ConfluenceTable items={[noProven]} direction="bullish" rankOffset={0} isLoading={false} />);
     const row = screen.getByTestId('confluence-row');
-    expect(within(row).getByTestId('confluence-score')).toHaveTextContent('—');
-    expect(within(row).getByTestId('confluence-score-reason')).toHaveTextContent('no proven signal');
-    for (const label of ['Edge', 'Agreement', 'Freshness', 'Liquidity', 'Fundamentals']) {
-      expect(within(row).getAllByText(label).length).toBeGreaterThan(0);
-    }
+    expect(within(row).getByTestId('confluence-agreement')).toHaveTextContent('0');
+    expect(within(row).getByTestId('confluence-no-proven-signal')).toHaveTextContent('no proven signal');
+    expect(within(row).getByTestId('confluence-freshness')).toHaveTextContent('0%');
     expect(within(row).queryByTestId('confluence-freshness-note')).not.toBeInTheDocument();
   });
 
-  it('shows the zero-freshness note only when every signal lacks a decay window and freshness is 0 (#331)', () => {
+  it('shows the zero-freshness note only when every signal in the requested direction lacks a decay window and freshness is 0 (#331, #341)', () => {
     const zeroFreshness: ConfluenceItem = {
       ...item,
       symbol: 'BBCA',
-      score: 36.2,
-      score_reason: null,
+      score: null,
+      score_reason: 'ranking not validated',
+      agreement_count: 2,
       components: { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
       signals: [item.signals[0]],
     };
     const withWindow: ConfluenceItem = {
       ...item,
       symbol: 'TLKM',
-      score: 68.5,
-      score_reason: null,
+      score: null,
+      score_reason: 'ranking not validated',
+      agreement_count: 1,
       components: { edge: 1, agreement: 0.5, freshness: 0.85, liquidity: 1, fundamentals: 0.55 },
-      signals: [item.signals[1]],
+      signals: [{ ...item.signals[1], direction: 'bullish' }],
     };
     render(
       <ConfluenceTable items={[zeroFreshness, withWindow]} direction="bullish" rankOffset={0} isLoading={false} />,
     );
     const [firstRow, secondRow] = screen.getAllByTestId('confluence-row');
     expect(within(firstRow).getByTestId('confluence-freshness-note')).toHaveTextContent(ZERO_FRESHNESS_NOTE);
+    expect(within(secondRow).getByTestId('confluence-freshness')).toHaveTextContent('85%');
     expect(within(secondRow).queryByTestId('confluence-freshness-note')).not.toBeInTheDocument();
   });
 
-  it('still shows the zero-freshness note on a mixed-direction row when only the opposite signal has a decay window (#336)', () => {
+  it('still shows the zero-freshness note on a mixed-direction row when only the opposite signal has a decay window (#336, #341)', () => {
     const mixedRow: ConfluenceItem = {
       ...item,
       symbol: 'IEF',
-      score: 28.4,
-      score_reason: null,
+      score: null,
+      score_reason: 'ranking not validated',
+      agreement_count: 0,
       components: { edge: 0, agreement: 0, freshness: 0, liquidity: 0.8, fundamentals: 0.5 },
       // Bullish signal has edge_window_bars: null; opposite bearish signal has edge_window_bars: 20.
       signals: [item.signals[0], item.signals[1]],
