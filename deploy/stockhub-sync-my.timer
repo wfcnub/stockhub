@@ -1,5 +1,5 @@
 [Unit]
-Description=StockHub data sync on weekdays after the Kuala Lumpur close (KLSE)
+Description=StockHub data sync on weekdays after the Kuala Lumpur close (KLCI)
 
 [Timer]
 # Bursa Malaysia closes at 17:00 MYT (no DST in Malaysia): 18:15 MYT = 17:15 WIB Monday to Friday.

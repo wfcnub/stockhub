@@ -61,10 +61,10 @@ else
   case "$REGION" in
     jci) INDEX_CODES=("JCI") ;;
     us) INDEX_CODES=("SP500" "NDX" "US_ETF") ;;
-    jp) INDEX_CODES=("NIKKEI") ;;
-    hk) INDEX_CODES=("HKEX") ;;
-    sg) INDEX_CODES=("SGX") ;;
-    my) INDEX_CODES=("KLSE") ;;
+    jp) INDEX_CODES=("N225") ;;
+    hk) INDEX_CODES=("HSI") ;;
+    sg) INDEX_CODES=("STI") ;;
+    my) INDEX_CODES=("KLCI") ;;
     *)
       echo "ERROR: unknown sync region '$REGION' (expected jci, us, jp, hk, sg, my)" >&2
       exit 2

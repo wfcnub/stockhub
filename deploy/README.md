@@ -71,10 +71,10 @@ All sync timers run `Mon..Fri` with `Persistent=true`, use explicit IANA timezon
 | Native schedule | WIB equivalent | Job | Status / Owner |
 |---|---|---|---|
 | every 10 min | every 10 min | `stockhub-deploy.timer`: look for a new release tag | Enabled (`Kanae` files, `Elymas` host) |
-| Mon-Fri `16:30 Asia/Tokyo` | `14:30 WIB` | `stockhub-sync-jp.timer` (`NIKKEI`) | Disabled until Asia wave (#142) |
-| Mon-Fri `17:30 Asia/Hong_Kong` | `16:30 WIB` | `stockhub-sync-hk.timer` (`HKEX`) | Disabled until Asia wave (#142) |
-| Mon-Fri `18:00 Asia/Singapore` | `17:00 WIB` | `stockhub-sync-sg.timer` (`SGX`) | Disabled until Asia wave (#142) |
-| Mon-Fri `18:15 Asia/Kuala_Lumpur` | `17:15 WIB` | `stockhub-sync-my.timer` (`KLSE`) | Disabled until Asia wave (#142) |
+| Mon-Fri `16:30 Asia/Tokyo` | `14:30 WIB` | `stockhub-sync-jp.timer` (`N225`) | Disabled until Asia wave (#142) |
+| Mon-Fri `17:30 Asia/Hong_Kong` | `16:30 WIB` | `stockhub-sync-hk.timer` (`HSI`) | Disabled until Asia wave (#142) |
+| Mon-Fri `18:00 Asia/Singapore` | `17:00 WIB` | `stockhub-sync-sg.timer` (`STI`) | Disabled until Asia wave (#142) |
+| Mon-Fri `18:15 Asia/Kuala_Lumpur` | `17:15 WIB` | `stockhub-sync-my.timer` (`KLCI`) | Disabled until Asia wave (#142) |
 | Mon-Fri `17:30 Asia/Jakarta` | `17:30 WIB` | `stockhub-sync-jci.timer` (`JCI`) | **Enabled** (`Kanae` files, `Elymas` host) |
 | daily `06:30 Asia/Jakarta` | `06:30 WIB` | `stockhub-data-jobs.timer`: `data-jobs.sh` runs `python -m app.macro sync`, `python -m app.regime compute`, `python -m app.actions sync`, then the read-only `python -m app.actions check` (#143, #192), one after another under `heavy-job.lock`; exit 2 (some series or tickers failed) only warns, the check never rewrites prices | Files by `Kanae`; **enable on the host only after the release with migrations 0011/0012 is deployed** (`Elymas`) |
 | daily `00:30 Asia/Jakarta` | `00:30 WIB` | `stockhub-backup.timer`: `pg_dump` on the guest | **Enabled** (`Kanae`) |
