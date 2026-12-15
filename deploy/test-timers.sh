@@ -233,6 +233,15 @@ grep -q 'mode=sync index=US_ETF' "$MOCK_LOG" || fail "wave did not continue to U
 grep -q 'ERROR: sync wave failed for region=us failed=SP500:1' <<<"$out_fail" || fail "missing wave failure summary: $out_fail"
 rm -f "$WORK/rc/SP500"
 
+# 5b) Asia Wave 2 regions map to the #142/#348 large-cap index codes by default
+for pair in jp:N225 hk:HSI sg:STI my:KLCI; do
+  region="${pair%%:*}"
+  expected_code="${pair##*:}"
+  : > "$MOCK_LOG"
+  run_sync "$region" >/dev/null
+  grep -q "mode=sync index=${expected_code}" "$MOCK_LOG" || fail "region ${region} did not sync ${expected_code}: $(cat "$MOCK_LOG")"
+done
+
 # 6) Unknown region fails fast (exit 2) without calling docker
 : > "$MOCK_LOG"
 set +e

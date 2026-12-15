@@ -1,5 +1,5 @@
 [Unit]
-Description=StockHub data sync on weekdays after the Tokyo close (NIKKEI)
+Description=StockHub data sync on weekdays after the Tokyo close (N225)
 
 [Timer]
 # TSE closes at 15:30 JST (no DST in Japan): 16:30 JST = 14:30 WIB Monday to Friday.

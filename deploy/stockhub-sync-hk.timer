@@ -1,5 +1,5 @@
 [Unit]
-Description=StockHub data sync on weekdays after the Hong Kong close (HKEX)
+Description=StockHub data sync on weekdays after the Hong Kong close (HSI)
 
 [Timer]
 # HKEX closes at 16:00 HKT (no DST in Hong Kong): 17:30 HKT = 16:30 WIB Monday to Friday.
