@@ -44,20 +44,31 @@ def test_fee_profiles_match_signed_off_costs() -> None:
     assert (us.name, us.round_trip_bps) == ("id_retail", 70.0)
     etf = resolve_fee_profile("NYSEARCA", "etf", {"US_ETF": "us_zero_commission"})
     assert (etf.name, etf.round_trip_bps) == ("us_zero_commission", 25.0)
-    for ex in ("SGX", "KLSE", "HKEX", "TSE"):
-        assert resolve_fee_profile(ex, "equity", {}).round_trip_bps == 70.0
+    # Asia Wave 2 signed-off intl_broker defaults (#142).
+    for ex, expected_bps in (
+        ("SGX", 55.0),
+        ("HKEX", 55.0),
+        ("TSE", 30.0),
+        ("KLSE", 100.0),
+    ):
+        prof = resolve_fee_profile(ex, "equity", {})
+        assert (prof.name, prof.round_trip_bps) == ("intl_broker", expected_bps)
     # Unknown market: conservative placeholder, never the cheaper IDX cost.
-    assert resolve_fee_profile("LSE", "equity", {}).round_trip_bps == 70.0
+    unknown = resolve_fee_profile("LSE", "equity", {})
+    assert (unknown.name, unknown.round_trip_bps) == ("placeholder", 70.0)
 
 
 def test_fee_override_validation() -> None:
-    assert validate_fee_overrides({"us_eq": "us_zero_commission"}) == {
-        "US_EQ": "us_zero_commission"
+    assert validate_fee_overrides({"us_eq": "us_zero_commission", "sgx": "intl_broker"}) == {
+        "US_EQ": "us_zero_commission",
+        "SGX": "intl_broker",
     }
     with pytest.raises(ValueError, match="unknown market"):
         validate_fee_overrides({"MARS": "idx"})
     with pytest.raises(ValueError, match="unknown fee profile"):
         validate_fee_overrides({"IDX": "us_zero_commission"})
+    with pytest.raises(ValueError, match="unknown fee profile"):
+        validate_fee_overrides({"SGX": "placeholder"})
 
 
 def test_canonical_id_round_trip() -> None:

@@ -1,0 +1,33 @@
+# FTSE Bursa Malaysia KLCI (KLSE) constituents snapshot, used only when the live Wikipedia read fails (#142).
+# Source: https://en.wikipedia.org/wiki/FTSE_Bursa_Malaysia_KLCI (column Stock Code), taken 2026-12-15, 30 constituents.
+# Refresh: rerun the fetcher and replace the list.
+1023
+1066
+1082
+1155
+1295
+1961
+2445
+3816
+4065
+4197
+4677
+4707
+4863
+5183
+5211
+5225
+5285
+5296
+5326
+5347
+5398
+5681
+5819
+6012
+6033
+6742
+6888
+6947
+7084
+8869

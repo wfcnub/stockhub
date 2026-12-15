@@ -178,7 +178,7 @@ export function mergeMarkers(...groups: SeriesMarker<Time>[][]): SeriesMarker<Ti
 // ============ Market regime badge (#144, #149) ============
 
 /** Indexes with a stored regime (API section 19). */
-export const REGIME_INDEXES = new Set(['JCI', 'SP500', 'NDX']);
+export const REGIME_INDEXES = new Set(['JCI', 'SP500', 'NDX', 'STI', 'HSI', 'N225', 'KLCI']);
 
 // Mirrors the backend's EXCHANGE_BROAD_INDEX; `US` is the composite exchange of SP500/NDX/US_ETF (#142).
 const REGIME_INDEX_BY_EXCHANGE: Record<string, string> = {
@@ -189,6 +189,10 @@ const REGIME_INDEX_BY_EXCHANGE: Record<string, string> = {
   NYSEARCA: 'SP500',
   BATS: 'SP500',
   AMEX: 'SP500',
+  SGX: 'STI',
+  HKEX: 'HSI',
+  TSE: 'N225',
+  KLSE: 'KLCI',
 };
 
 /**

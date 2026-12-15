@@ -85,6 +85,43 @@ SERIES: tuple[MacroSeriesDef, ...] = (
     MacroSeriesDef(
         "NDX100", "Nasdaq-100 index level", "yahoo", "^NDX", "index", final_after=_NY_FUTURES
     ),
+    # Asia Wave 2 large-cap index levels (#142); cutoffs match DEFAULT_BAR_FINAL_AFTER.
+    MacroSeriesDef(
+        "STI",
+        "Straits Times Index level",
+        "yahoo",
+        "^STI",
+        "index",
+        tz="Asia/Singapore",
+        final_after=time(17, 30),
+    ),
+    MacroSeriesDef(
+        "HSI",
+        "Hang Seng Index level",
+        "yahoo",
+        "^HSI",
+        "index",
+        tz="Asia/Hong_Kong",
+        final_after=time(16, 40),
+    ),
+    MacroSeriesDef(
+        "N225",
+        "Nikkei 225 index level",
+        "yahoo",
+        "^N225",
+        "index",
+        tz="Asia/Tokyo",
+        final_after=time(16, 0),
+    ),
+    MacroSeriesDef(
+        "KLCI",
+        "FTSE Bursa Malaysia KLCI level",
+        "yahoo",
+        "^KLSE",
+        "index",
+        tz="Asia/Kuala_Lumpur",
+        final_after=time(17, 30),
+    ),
     MacroSeriesDef("US10Y", "US 10-year Treasury yield (constant maturity)", "fred", "DGS10", "%"),
     MacroSeriesDef(
         "COAL_M",
@@ -119,7 +156,15 @@ FX_SERIES: dict[str, str] = {
 FX_CURRENCIES: tuple[str, ...] = ("USD", *FX_SERIES)
 
 # Index code -> macro series code of its level (#144 regime, #150 relative strength).
-INDEX_LEVEL_SERIES: dict[str, str] = {"JCI": "JKSE", "SP500": "SPX", "NDX": "NDX100"}
+INDEX_LEVEL_SERIES: dict[str, str] = {
+    "JCI": "JKSE",
+    "SP500": "SPX",
+    "NDX": "NDX100",
+    "STI": "STI",
+    "HSI": "HSI",
+    "N225": "N225",
+    "KLCI": "KLCI",
+}
 
 # Exchange -> its broad index, for tickers whose home index has no level series (an LQ45
 # stock falls back to JCI). Mirrors the frontend's ``regimeIndexFor`` (#278). ``US`` is the
@@ -133,6 +178,10 @@ EXCHANGE_BROAD_INDEX: dict[str, str] = {
     "NYSEARCA": "SP500",
     "BATS": "SP500",
     "AMEX": "SP500",
+    "SGX": "STI",
+    "HKEX": "HSI",
+    "TSE": "N225",
+    "KLSE": "KLCI",
 }
 
 

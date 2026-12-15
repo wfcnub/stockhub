@@ -1,0 +1,33 @@
+# Straits Times Index (SGX) constituents snapshot, used only when the live Wikipedia read fails (#142).
+# Source: https://en.wikipedia.org/wiki/Straits_Times_Index (column Stock symbol), taken 2026-12-15, 30 constituents.
+# Refresh: rerun the fetcher and replace the list.
+5E2
+9CI
+A17U
+AJBU
+BN4
+BS6
+BUOU
+C09
+C38U
+C6L
+D01
+D05
+F34
+G13
+H78
+J36
+J69U
+M44U
+ME8U
+N2IU
+O39
+S58
+S63
+S68
+U11
+U14
+U96
+V03
+Y92
+Z74
