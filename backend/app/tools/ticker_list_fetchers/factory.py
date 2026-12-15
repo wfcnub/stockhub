@@ -1,5 +1,11 @@
 from typing import Dict, Type
 
+from .asia import (
+    HsiTickerListFetcher,
+    KlciTickerListFetcher,
+    N225TickerListFetcher,
+    StiTickerListFetcher,
+)
 from .base import TickerListFetcher
 from .jci import JciTickerListFetcher
 from .wikipedia import (
@@ -13,6 +19,10 @@ FETCHER_REGISTRY: Dict[str, Type[TickerListFetcher]] = {
     "SP500": Sp500TickerListFetcher,
     "NDX": Ndx100TickerListFetcher,
     "US_ETF": UsEtfTickerListFetcher,
+    "STI": StiTickerListFetcher,
+    "HSI": HsiTickerListFetcher,
+    "N225": N225TickerListFetcher,
+    "KLCI": KlciTickerListFetcher,
 }
 
 

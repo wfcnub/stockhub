@@ -3,14 +3,16 @@
 A *market* is the cost/calendar profile of a listing: the exchange it trades on plus its
 asset class (US equities and US ETFs share exchanges but are separate markets).
 
-Round-trip costs come from Mirabel's sign-off on #140 (bps, buy + sell, deducted from net
-return the same way as the JCI 40 bps):
+Round-trip costs come from Mirabel's sign-off on #140 and #142 (bps, buy + sell, deducted from
+net return the same way as the JCI 40 bps):
 
 - ``IDX``: 40 bps (unchanged).
 - ``US_EQ`` / ``US_ETF``: ``id_retail`` 70 bps (default; Indonesian retail app, fee + VAT +
   spread) or ``us_zero_commission`` 25 bps (assumption, not measured).
-- Asia (``SGX``, ``KLSE``, ``HKEX``, ``TSE``): 70 bps conservative placeholder until profiles
-  are posted. Unknown markets get the same conservative placeholder.
+- Asia (``intl_broker`` default, large-cap lists only; IBKR Singapore 0.08%/side + exchange
+  fees/stamp duty + spread/slippage assumption, #142): ``SGX`` 55 bps, ``HKEX`` 55 bps,
+  ``TSE`` 30 bps, ``KLSE`` 100 bps.
+- Unknown markets keep the 70 bps conservative ``placeholder``.
 
 IDR/USD conversion is a funding cost, not a per-trade one, so it is not in grading.
 The profile used is stored on each graded outcome (``fee_profile`` + ``fee_bps``).
@@ -81,20 +83,44 @@ MARKET_FEE_PROFILES: Final[Mapping[str, Mapping[str, FeeProfile]]] = {
     "IDX": {"idx": FeeProfile("idx", 40.0, "IDX round trip (existing default)")},
     "US_EQ": _US_PROFILES,
     "US_ETF": _US_PROFILES,
-    "SGX": {"placeholder": PLACEHOLDER_PROFILE},
-    "KLSE": {"placeholder": PLACEHOLDER_PROFILE},
-    "HKEX": {"placeholder": PLACEHOLDER_PROFILE},
-    "TSE": {"placeholder": PLACEHOLDER_PROFILE},
+    "SGX": {
+        "intl_broker": FeeProfile(
+            "intl_broker",
+            55.0,
+            "IBKR SG 0.08%/side + SGX fees + 25 bps spread/slippage (assumption; large-cap)",
+        )
+    },
+    "KLSE": {
+        "intl_broker": FeeProfile(
+            "intl_broker",
+            100.0,
+            "IBKR SG 0.08%/side + KLSE stamp/levies + MYR 43.40/25k flat + 20 bps spread",
+        )
+    },
+    "HKEX": {
+        "intl_broker": FeeProfile(
+            "intl_broker",
+            55.0,
+            "IBKR SG 0.08%/side + HKEX stamp/levies + 15 bps spread/slippage (assumption)",
+        )
+    },
+    "TSE": {
+        "intl_broker": FeeProfile(
+            "intl_broker",
+            30.0,
+            "IBKR SG 0.08%/side + TSE fees + 10 bps spread/slippage (assumption; large-cap)",
+        )
+    },
 }
 
 DEFAULT_FEE_PROFILE: Final[Mapping[str, str]] = {
     "IDX": "idx",
     "US_EQ": "id_retail",
     "US_ETF": "id_retail",
-    "SGX": "placeholder",
-    "KLSE": "placeholder",
-    "HKEX": "placeholder",
-    "TSE": "placeholder",
+    "SGX": "intl_broker",
+    "KLSE": "intl_broker",
+    "HKEX": "intl_broker",
+    "TSE": "intl_broker",
 }
 
 

@@ -101,7 +101,13 @@ def test_us_composite_exchange_falls_back_to_the_sp500_level() -> None:
     assert index_level_series_for("US_ETF", "US") == "SPX"
     assert index_level_series_for("US_ETF", "BATS") == "SPX"
     assert index_level_series_for("NDX", "US") == "NDX100"
-    assert index_level_series_for(None, "HKEX") is None
+    # Asia Wave 2 large-cap indexes and exchange fallbacks (#142).
+    assert index_level_series_for("STI", "SGX") == "STI"
+    assert index_level_series_for("HSI", "HKEX") == "HSI"
+    assert index_level_series_for("N225", "TSE") == "N225"
+    assert index_level_series_for("KLCI", "KLSE") == "KLCI"
+    assert index_level_series_for(None, "HKEX") == "HSI"
+    assert index_level_series_for(None, "LSE") is None
 
 
 def test_non_equity_etfs_are_in_the_list_and_need_the_etf_flag() -> None:

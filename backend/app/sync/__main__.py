@@ -58,7 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("recover", help="mark sync jobs without a live worker as failed")
     init = sub.add_parser(
-        "init-index", help="create a known index row (JCI, SP500, NDX, US_ETF) if missing"
+        "init-index",
+        help="create a known index row (JCI, SP500, NDX, US_ETF, STI, HSI, N225, KLCI) if missing",
     )
     init.add_argument("--index", dest="index_code", required=True, help="index code, e.g. US_ETF")
     return parser

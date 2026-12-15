@@ -120,7 +120,11 @@ describe('regimeIndexFor', () => {
     expect(regimeIndexFor({ index: 'NDX', exchange: 'NASDAQ' })).toBe('NDX');
     expect(regimeIndexFor({ index: null, exchange: 'NASDAQ' })).toBe('SP500');
     expect(regimeIndexFor({ index: 'US_ETF', exchange: 'US' })).toBe('SP500');
-    expect(regimeIndexFor({ index: null, exchange: 'HKEX' })).toBeNull();
+    expect(regimeIndexFor({ index: 'STI', exchange: 'SGX' })).toBe('STI');
+    expect(regimeIndexFor({ index: null, exchange: 'HKEX' })).toBe('HSI');
+    expect(regimeIndexFor({ index: null, exchange: 'TSE' })).toBe('N225');
+    expect(regimeIndexFor({ index: null, exchange: 'KLSE' })).toBe('KLCI');
+    expect(regimeIndexFor({ index: null, exchange: 'LSE' })).toBeNull();
     expect(regimeIndexFor(null)).toBeNull();
   });
 });

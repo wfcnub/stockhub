@@ -31,6 +31,10 @@ INDEX_PRESETS: dict[str, IndexPreset] = {
         IndexPreset("SP500", "S&P 500", "US"),
         IndexPreset("NDX", "Nasdaq-100", "US"),
         IndexPreset("US_ETF", "US ETFs", "US", "etf"),
+        IndexPreset("STI", "Straits Times Index", "SGX"),
+        IndexPreset("HSI", "Hang Seng Index", "HKEX"),
+        IndexPreset("N225", "Nikkei 225", "TSE"),
+        IndexPreset("KLCI", "FTSE Bursa Malaysia KLCI", "KLSE"),
     )
 }
 
