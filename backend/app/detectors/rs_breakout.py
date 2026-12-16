@@ -14,7 +14,7 @@ new highs, ideally before the price does).
 - Buckets: sub_type; trend, meaning the close vs its 50-day SMA (``above``/``below``).
 
 Bars without an index close on the same date (index holiday, or the index bar not synced yet)
-have no RS value and are skipped, never filled. The index level comes from the 06:30 WIB macro
+have no RS value and are skipped, never filled. The index level comes from the 07:15 WIB macro
 sync, so a live signal on day t appears with the next day's scan (#254); the incremental
 scan revisits the last 10 bars, so it is not lost. Every input uses bars up to and including
 bar ``i`` only, so the signal is causal. The dedup key is the signal date.
