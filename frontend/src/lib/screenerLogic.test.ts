@@ -13,6 +13,7 @@ import {
   formatTriangleType,
   getMaxPage,
   getVisibleRange,
+  isTriangleResultTruncated,
   normalizeDivergenceResults,
   normalizeGrade,
   normalizeIndexCode,
@@ -624,5 +625,15 @@ describe('parseLiquidityInput', () => {
     expect(parseLiquidityInput('500X')).toEqual({ status: 'invalid', value: null });
     expect(parseLiquidityInput('1,2')).toEqual({ status: 'invalid', value: null });
     expect(parseMinTradedValue('abc')).toBeNull();
+  });
+});
+
+describe('isTriangleResultTruncated (#362)', () => {
+  it('flags responses that reach the 500-row API cap', () => {
+    expect(isTriangleResultTruncated(0)).toBe(false);
+    expect(isTriangleResultTruncated(280)).toBe(false);
+    expect(isTriangleResultTruncated(499)).toBe(false);
+    expect(isTriangleResultTruncated(500)).toBe(true);
+    expect(isTriangleResultTruncated(501)).toBe(true);
   });
 });
