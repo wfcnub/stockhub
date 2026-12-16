@@ -221,6 +221,28 @@
             "title": "Low Sample",
             "type": "boolean"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -230,6 +252,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "misses": {
             "title": "Misses",
@@ -990,6 +1045,28 @@
             "title": "Info Only",
             "type": "boolean"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -999,6 +1076,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "net_ci_high": {
             "anyOf": [
@@ -1811,6 +1921,28 @@
             "title": "Logic Type",
             "type": "string"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -1820,6 +1952,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "name": {
             "anyOf": [
@@ -6104,6 +6269,28 @@
             ],
             "title": "Invalidation Level"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -6113,6 +6300,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "net_ci_high": {
             "anyOf": [
@@ -6338,6 +6558,28 @@
             ],
             "title": "Invalidation Level"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -6347,6 +6589,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "maturity": {
             "enum": [
@@ -6819,6 +7094,28 @@
             "title": "Low Sample",
             "type": "boolean"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -6828,6 +7125,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "matched_keys": {
             "additionalProperties": {
@@ -8050,6 +8380,28 @@
             "title": "Lower Touch Count",
             "type": "integer"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
           "market_edge_status": {
             "default": "unproven",
             "enum": [
@@ -8059,6 +8411,39 @@
             ],
             "title": "Market Edge Status",
             "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
           },
           "name": {
             "anyOf": [

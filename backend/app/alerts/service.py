@@ -48,11 +48,13 @@ class AlertFilter:
         return self.include_experimental or status != "no_edge"
 
     def allows_alert(self, alert: Mapping[str, Any]) -> bool:
-        if not self.allows_edge(str(alert["edge_status"])):
-            return False
-        if self.actionable_only and not bool(alert.get("actionable", False)):
-            return False
-        return True
+        if self.actionable_only:
+            if not bool(alert.get("actionable", False)):
+                return False
+            if self.edge_statuses is not None:
+                return str(alert["edge_status"]) in self.edge_statuses
+            return True
+        return self.allows_edge(str(alert["edge_status"]))
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> AlertFilter:

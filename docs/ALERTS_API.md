@@ -11,9 +11,12 @@ signed webhook. Both use the same rules, so they always agree.
   and `python -m app.signals backfill` never triggers a delivery.
 - **Edge gate (#186).** Every alert has `edge_status`: `edge`, `no_edge` or `unproven`
   (measured at the 20-bar horizon). `no_edge` signals are excluded unless the client passes
-  `include_experimental=true` (webhooks: `include_experimental` filter). The status comes from
-  the strategy's 20-bar bucket stats (`app.signals.edge`); it stays `unproven` until stats with
-  baseline-excess CIs exist (rebuilt after each sync).
+  `include_experimental=true` (webhooks: `include_experimental` filter), an explicit
+  `edge_status` / `edge_statuses` filter, or `actionable_only=true` (which filters to 20-bar
+  per-market `edge` + `profitable` signals and does not apply the default hiding of pooled
+  `no_edge`, while still honoring an explicit `edge_status` / `edge_statuses` filter). The
+  legacy `edge_status` comes from the strategy's 20-bar bucket stats (`app.signals.edge`); it
+  stays `unproven` until stats with baseline-excess CIs exist (rebuilt after each sync).
 - **Audit.** Each alert carries the strategy's `audit` stats (`n`, `win_rate`, `expectancy_pct`,
   `baseline_excess_pct`, `low_sample`). `low_sample` means fewer than 30 resolved outcomes: read it
   as anecdotal.
@@ -32,6 +35,7 @@ curl -H "Authorization: Bearer $STOCKHUB_API_KEY" \
 | `edge_status` | none | Only this status (overrides `include_experimental`). |
 | `include_experimental` | `false` | Also return `no_edge`. |
 | `include_backfill` | `false` | Also return signals older than latest session - 1. |
+| `actionable_only` | `false` | Only return 20-bar per-market `edge` + `profitable` (`actionable`) signals (#351). Bypasses the default hiding of pooled `no_edge`; an explicit `edge_status` filter still applies. |
 | `limit` | `50` | 1 to 200. |
 
 Response: `{"items": [...], "next_cursor": <int|null>}`. `next_cursor` is the highest id examined,
@@ -54,7 +58,7 @@ Errors: `401` missing, wrong or revoked key (`WWW-Authenticate: Bearer`); `403` 
 
 A subscription is a URL, the **name** of an environment variable holding the signing secret
 (`secret_ref`, which must match `STOCKHUB_WEBHOOK_[A-Z0-9_]{1,46}` so it can never name an unrelated variable such as `POSTGRES_PASSWORD`), and filters (`index_codes`, `detector_ids`, `edge_statuses`,
-`include_experimental`). The database never holds the secret, and logs never print it or any
+`include_experimental`, `actionable_only`). The database never holds the secret, and logs never print it or any
 signature.
 
 Request: `POST` with a JSON body
@@ -113,7 +117,7 @@ python -m app.alerts keys create --name openbot      # prints the key ONCE: stor
 python -m app.alerts keys list
 python -m app.alerts keys revoke --name openbot
 python -m app.alerts subs add --name hook --url https://example.com/in \
-    --secret-ref STOCKHUB_WEBHOOK_HOOK --index JCI
+    --secret-ref STOCKHUB_WEBHOOK_HOOK --index JCI [--actionable-only]
 python -m app.alerts subs list | disable --name hook | enable --name hook
 python -m app.alerts deliver
 ```

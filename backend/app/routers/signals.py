@@ -461,6 +461,7 @@ def get_ticker_signal_history(
         detector_ids=list(detector_by_id.keys()),
         horizons=[horizon],
         rating_markets=[ticker_market],
+        bucket_keys=[ALL_BUCKET_HASH],
     )
 
     ticker_summary: dict[str, dict[str, Any]] = {}
@@ -527,20 +528,17 @@ def get_ticker_signal_history(
             latest_strat = extract_strategy_id(
                 latest_ev.detector_id, latest_ev.direction, latest_ev.sub_type, latest_ev.context
             )
-            for b_hash in candidate_hashes:
-                mr_sim = mr_by_key.get(
-                    (
-                        det.id,
-                        det.version,
-                        latest_strat,
-                        latest_ev.direction,
-                        b_hash,
-                        horizon,
-                        ticker_market,
-                    )
+            mr_sim = mr_by_key.get(
+                (
+                    det.id,
+                    latest_ev.detector_version,
+                    latest_strat,
+                    latest_ev.direction,
+                    ALL_BUCKET_HASH,
+                    horizon,
+                    ticker_market,
                 )
-                if mr_sim is not None:
-                    break
+            )
         sim_mr_fields = rating_fields_dict(
             mr_sim, rating_market=ticker_market, horizon_bars=horizon
         )
@@ -1046,24 +1044,11 @@ def get_similar_signals(
                 event.detector_version,
                 ev_strat,
                 event.direction,
-                b_hash,
+                ALL_BUCKET_HASH,
                 horizon,
                 ev_market,
             ),
         )
-        if mr_row is None and b_hash != ALL_BUCKET_HASH:
-            mr_row = db.get(
-                SignalMarketRating,
-                (
-                    event.detector_id,
-                    event.detector_version,
-                    ev_strat,
-                    event.direction,
-                    ALL_BUCKET_HASH,
-                    horizon,
-                    ev_market,
-                ),
-            )
     stats_dict.update(rating_fields_dict(mr_row, rating_market=ev_market, horizon_bars=horizon))
 
     examples_stmt = (

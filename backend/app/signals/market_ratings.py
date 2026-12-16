@@ -369,6 +369,7 @@ class MarketRatingAcc:
         horizon_bars: int,
         n_bootstrap: int,
         rng: np.random.Generator | None = None,
+        bucket_key: str = ALL_BUCKET_HASH,
     ) -> dict[str, Any]:
         block_count = len(self.net_block_counts)
         avg_net, net_lo, net_hi = calendar_block_t_ci(self.net_block_sums, self.net_block_counts)
@@ -390,7 +391,11 @@ class MarketRatingAcc:
             ci_low=net_lo,
             ci_high=net_hi,
         )
-        actionable = is_actionable(horizon_bars, edge_status, profit_status)
+        actionable = (
+            is_actionable(horizon_bars, edge_status, profit_status)
+            if bucket_key == ALL_BUCKET_HASH
+            else False
+        )
         stock_avg = self.stock_ret_sum / self.stock_ret_n if self.stock_ret_n > 0 else None
 
         week_lo: float | None = None
@@ -496,7 +501,7 @@ def rating_fields_dict(
     rating_market: str | None,
     horizon_bars: int,
 ) -> dict[str, Any]:
-    """Standard 11 market-rating fields shared across all API endpoints (#351–#353)."""
+    """Standard 16 market-rating fields shared across all API endpoints (#351–#353)."""
     mkt = row.rating_market if row is not None else rating_market
     if row is None:
         return {
@@ -506,10 +511,15 @@ def rating_fields_dict(
             "profit_status": PROFIT_UNPROVEN,
             "actionable": False,
             "info_only": is_info_only(horizon_bars),
+            "market_sample_count": None,
             "block_count": None,
             "block_unit": None,
+            "market_avg_net_return_pct": None,
             "net_ci_low": None,
             "net_ci_high": None,
+            "market_avg_excess_return_pct": None,
+            "market_excess_ci_low": None,
+            "market_excess_ci_high": None,
             "stock_avg_return_pct": None,
         }
     return {
@@ -519,10 +529,15 @@ def rating_fields_dict(
         "profit_status": row.profit_status,
         "actionable": bool(row.actionable),
         "info_only": is_info_only(int(row.horizon_bars)),
+        "market_sample_count": int(row.sample_count),
         "block_count": int(row.block_count),
         "block_unit": row.block_unit,
+        "market_avg_net_return_pct": row.avg_net_return_pct,
         "net_ci_low": row.net_ci_low,
         "net_ci_high": row.net_ci_high,
+        "market_avg_excess_return_pct": row.avg_excess_return_pct,
+        "market_excess_ci_low": row.excess_ci_low,
+        "market_excess_ci_high": row.excess_ci_high,
         "stock_avg_return_pct": row.stock_avg_return_pct,
     }
 

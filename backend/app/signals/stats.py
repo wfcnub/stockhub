@@ -518,6 +518,7 @@ def rebuild_bucket_stats(
                     if mr_acc.track_week_clusters
                     else None
                 ),
+                bucket_key=b_key,
             )
             mr_row = SignalMarketRating(
                 detector_id=det_id,

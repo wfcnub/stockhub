@@ -51,10 +51,15 @@ class DivergenceScreenerEvent(DivergenceEvent):
     profit_status: Literal["profitable", "losing", "unproven"] = "unproven"
     actionable: bool = False
     info_only: bool = False
+    market_sample_count: int | None = None
     block_count: int | None = None
     block_unit: Literal["month", "quarter"] | None = None
+    market_avg_net_return_pct: float | None = None
     net_ci_low: float | None = None
     net_ci_high: float | None = None
+    market_avg_excess_return_pct: float | None = None
+    market_excess_ci_low: float | None = None
+    market_excess_ci_high: float | None = None
     stock_avg_return_pct: float | None = None
 
 
@@ -122,10 +127,15 @@ class TriangleScreenerEvent(TriangleEvent):
     profit_status: Literal["profitable", "losing", "unproven"] = "unproven"
     actionable: bool = False
     info_only: bool = False
+    market_sample_count: int | None = None
     block_count: int | None = None
     block_unit: Literal["month", "quarter"] | None = None
+    market_avg_net_return_pct: float | None = None
     net_ci_low: float | None = None
     net_ci_high: float | None = None
+    market_avg_excess_return_pct: float | None = None
+    market_excess_ci_low: float | None = None
+    market_excess_ci_high: float | None = None
     stock_avg_return_pct: float | None = None
 
 

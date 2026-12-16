@@ -651,17 +651,357 @@ def test_api_endpoints_and_alerts_actionable_only(db, client):
     assert rows[0]["actionable"] is False
     assert rows[0]["stock_avg_return_pct"] == pytest.approx(0.5)
 
-    # 6. alerts actionable_only filter
-    alerts_all, _ = select_alerts(
-        db, after_id=0, flt=AlertFilter(include_experimental=True, include_backfill=True), limit=10
+    # 6. alerts actionable_only filter (without include_experimental, even if pooled is no_edge)
+    bull_bucket_hash = compute_strategy_bucket_hash("BREAKOUT_BULLISH")
+    db.add(
+        SignalBucketStats(
+            detector_id="triangle",
+            detector_version="1.0.0",
+            bucket_hash=bull_bucket_hash,
+            horizon_bars=20,
+            scope="JCI",
+            bucket={"strategy": "BREAKOUT_BULLISH"},
+            n=100,
+            hits=40,
+            misses=60,
+            invalidated=0,
+            pending=0,
+            baseline_excess_pct=-1.5,
+            baseline_excess_ci_low=-2.5,
+            baseline_excess_ci_high=-0.5,
+            low_sample=False,
+        )
     )
-    assert len(alerts_all) == 2
-    alerts_act, _ = select_alerts(
+    db.commit()
+
+    alerts_default, _ = select_alerts(
+        db, after_id=0, flt=AlertFilter(include_backfill=True), limit=10
+    )
+    # Pooled no_edge hides ev_bull when actionable_only is off and include_experimental is off
+    assert [a["event_id"] for a in alerts_default] == [ev_bear.id]
+
+    alerts_act_default, _ = select_alerts(
         db,
         after_id=0,
-        flt=AlertFilter(include_experimental=True, include_backfill=True, actionable_only=True),
+        flt=AlertFilter(include_backfill=True, actionable_only=True),
         limit=10,
     )
-    assert len(alerts_act) == 1
-    assert alerts_act[0]["event_id"] == ev_bull.id
-    assert alerts_act[0]["actionable"] is True
+    # actionable_only=True without include_experimental still returns ev_bull despite pooled no_edge
+    assert len(alerts_act_default) == 1
+    assert alerts_act_default[0]["event_id"] == ev_bull.id
+    assert alerts_act_default[0]["edge_status"] == "no_edge"
+    assert alerts_act_default[0]["actionable"] is True
+
+    alerts_act_explicit_edge, _ = select_alerts(
+        db,
+        after_id=0,
+        flt=AlertFilter(
+            include_backfill=True,
+            actionable_only=True,
+            edge_statuses=frozenset({"edge"}),
+        ),
+        limit=10,
+    )
+    # Explicit edge_statuses still filters when actionable_only=True
+    assert alerts_act_explicit_edge == []
+
+    # 7. New 5 rating fields populated on row-level responses and null without a rating
+    assert alerts_act_default[0]["market_sample_count"] == 60
+    assert alerts_act_default[0]["market_avg_net_return_pct"] == pytest.approx(2.0)
+    assert alerts_act_default[0]["market_avg_excess_return_pct"] == pytest.approx(2.5)
+    assert alerts_act_default[0]["market_excess_ci_low"] == pytest.approx(0.8)
+    assert alerts_act_default[0]["market_excess_ci_high"] == pytest.approx(4.2)
+
+    from app.signals.market_ratings import rating_fields_dict
+
+    empty_fields = rating_fields_dict(None, rating_market="IDX", horizon_bars=20)
+    assert empty_fields["market_sample_count"] is None
+    assert empty_fields["market_avg_net_return_pct"] is None
+    assert empty_fields["market_avg_excess_return_pct"] is None
+    assert empty_fields["market_excess_ci_low"] is None
+    assert empty_fields["market_excess_ci_high"] is None
+
+
+def test_detail_row_never_actionable_in_finalize() -> None:
+    """Detail rows (bucket_key != 'all') always store actionable=False while keeping numbers."""
+    from app.signals.market_ratings import MarketRatingAcc
+
+    acc_all = MarketRatingAcc(block_unit=BLOCK_MONTH, track_week_clusters=False)
+    acc_detail = MarketRatingAcc(block_unit=BLOCK_MONTH, track_week_clusters=False)
+    for m in range(24):
+        d = date(2022 + m // 12, (m % 12) + 1, 10)
+        for _ in range(2):
+            for acc in (acc_all, acc_detail):
+                acc.add(
+                    status="hit",
+                    signal_date=d,
+                    direction="bullish",
+                    exit_return_pct=4.0,
+                    raw_return_pct=4.3,
+                    fee_bps=30.0,
+                    base_ret=0.5,
+                    week_cluster=d.strftime("%Y-W%V"),
+                )
+
+    res_all = acc_all.finalize(horizon_bars=20, n_bootstrap=0, bucket_key=ALL_BUCKET_HASH)
+    res_detail = acc_detail.finalize(horizon_bars=20, n_bootstrap=0, bucket_key="detail_bucket_1")
+    assert res_all["edge_status"] == "edge"
+    assert res_all["profit_status"] == "profitable"
+    assert res_all["actionable"] is True
+
+    assert res_detail["edge_status"] == "edge"
+    assert res_detail["profit_status"] == "profitable"
+    assert res_detail["avg_net_return_pct"] == pytest.approx(res_all["avg_net_return_pct"])
+    assert res_detail["avg_excess_return_pct"] == pytest.approx(res_all["avg_excess_return_pct"])
+    assert res_detail["actionable"] is False
+
+
+def test_similar_endpoints_use_whole_strategy_rating_only(db, client) -> None:
+    """Both ticker history similar_summary and /signals/{id}/similar use bucket_key='all'."""
+    from app.signals.grader import compute_bucket_hash
+
+    idx = Index(code="JCI", name="IDX Composite")
+    db.add(idx)
+    db.flush()
+    t = Ticker(symbol="BBCA", name="BCA", exchange="IDX", currency="IDR", index_id=idx.id)
+    db.add(t)
+    db.flush()
+
+    bucket = {"pattern": "ascending", "vol": "high"}
+    detail_hash = compute_bucket_hash(bucket)
+
+    ev_a = SignalEvent(
+        ticker_id=t.id,
+        detector_id="triangle",
+        detector_version="1.0.0",
+        params_hash="p",
+        dedup_key="sim-tri-a",
+        signal_date=date(2025, 4, 10),
+        direction="bullish",
+        sub_type="BREAKOUT_BULLISH",
+        entry_price=1000.0,
+        bucket=bucket,
+        geometry={},
+        context={"strategy_type": "BREAKOUT_BULLISH"},
+    )
+    ev_b = SignalEvent(
+        ticker_id=t.id,
+        detector_id="divergence",
+        detector_version="1.0.0",
+        params_hash="p",
+        dedup_key="sim-div-b",
+        signal_date=date(2025, 4, 10),
+        direction="bullish",
+        sub_type="BULLISH_CONFIRMED",
+        entry_price=1000.0,
+        bucket=bucket,
+        geometry={},
+        context={"strategy_type": "BULLISH_CONFIRMED"},
+    )
+    db.add_all([ev_a, ev_b])
+    db.flush()
+
+    # Legacy detail bucket stats (must remain untouched on both endpoints)
+    db.add_all(
+        [
+            SignalBucketStats(
+                detector_id="triangle",
+                detector_version="1.0.0",
+                bucket_hash=detail_hash,
+                horizon_bars=20,
+                scope="JCI",
+                bucket=bucket,
+                n=77,
+                hits=50,
+                misses=27,
+                invalidated=0,
+                pending=0,
+                win_rate=50 / 77,
+                expectancy_pct=3.33,
+                low_sample=False,
+            ),
+            SignalBucketStats(
+                detector_id="divergence",
+                detector_version="1.0.0",
+                bucket_hash=detail_hash,
+                horizon_bars=20,
+                scope="JCI",
+                bucket=bucket,
+                n=88,
+                hits=44,
+                misses=44,
+                invalidated=0,
+                pending=0,
+                win_rate=0.5,
+                expectancy_pct=1.11,
+                low_sample=False,
+            ),
+        ]
+    )
+
+    # Direction 1 (triangle): detail passes, strategy does not -> False + strategy numbers
+    db.add_all(
+        [
+            SignalMarketRating(
+                detector_id="triangle",
+                detector_version="1.0.0",
+                strategy_id="BREAKOUT_BULLISH",
+                direction="bullish",
+                bucket_key=detail_hash,
+                horizon_bars=20,
+                rating_market="IDX",
+                bucket=bucket,
+                sample_count=55,
+                block_count=30,
+                block_unit=BLOCK_MONTH,
+                avg_excess_return_pct=4.5,
+                excess_ci_low=2.0,
+                excess_ci_high=7.0,
+                avg_net_return_pct=5.5,
+                net_ci_low=3.0,
+                net_ci_high=8.0,
+                stock_avg_return_pct=6.0,
+                edge_status="edge",
+                profit_status="profitable",
+                actionable=False,
+            ),
+            SignalMarketRating(
+                detector_id="triangle",
+                detector_version="1.0.0",
+                strategy_id="BREAKOUT_BULLISH",
+                direction="bullish",
+                bucket_key=ALL_BUCKET_HASH,
+                horizon_bars=20,
+                rating_market="IDX",
+                bucket={},
+                sample_count=410,
+                block_count=60,
+                block_unit=BLOCK_MONTH,
+                avg_excess_return_pct=-0.4,
+                excess_ci_low=-1.5,
+                excess_ci_high=0.7,
+                avg_net_return_pct=-1.2,
+                net_ci_low=-2.4,
+                net_ci_high=-0.1,
+                stock_avg_return_pct=0.9,
+                edge_status="unproven",
+                profit_status="losing",
+                actionable=False,
+            ),
+        ]
+    )
+
+    # Direction 2 (divergence): whole-strategy passes (edge/profitable, actionable=True),
+    # detail does NOT pass (no_edge/losing, actionable=False) -> must return True + strategy numbers
+    db.add_all(
+        [
+            SignalMarketRating(
+                detector_id="divergence",
+                detector_version="1.0.0",
+                strategy_id="BULLISH_CONFIRMED",
+                direction="bullish",
+                bucket_key=detail_hash,
+                horizon_bars=20,
+                rating_market="IDX",
+                bucket=bucket,
+                sample_count=45,
+                block_count=25,
+                block_unit=BLOCK_MONTH,
+                avg_excess_return_pct=-3.0,
+                excess_ci_low=-5.0,
+                excess_ci_high=-1.0,
+                avg_net_return_pct=-2.5,
+                net_ci_low=-4.0,
+                net_ci_high=-1.0,
+                stock_avg_return_pct=-1.5,
+                edge_status="no_edge",
+                profit_status="losing",
+                actionable=False,
+            ),
+            SignalMarketRating(
+                detector_id="divergence",
+                detector_version="1.0.0",
+                strategy_id="BULLISH_CONFIRMED",
+                direction="bullish",
+                bucket_key=ALL_BUCKET_HASH,
+                horizon_bars=20,
+                rating_market="IDX",
+                bucket={},
+                sample_count=320,
+                block_count=58,
+                block_unit=BLOCK_MONTH,
+                avg_excess_return_pct=2.2,
+                excess_ci_low=0.8,
+                excess_ci_high=3.6,
+                avg_net_return_pct=3.1,
+                net_ci_low=1.4,
+                net_ci_high=4.8,
+                stock_avg_return_pct=3.8,
+                edge_status="edge",
+                profit_status="profitable",
+                actionable=True,
+            ),
+        ]
+    )
+    db.commit()
+
+    # Check GET /tickers/BBCA/signals/history similar_summary
+    hist = client.get("/api/v1/tickers/BBCA/signals/history?horizon=20&include_pending=true")
+    assert hist.status_code == 200
+    sim_summary = hist.json()["similar_summary"]
+
+    # Direction 1: detail passes, strategy does not -> actionable=False + strategy numbers
+    tri_sim = sim_summary["triangle"]
+    assert tri_sim["n"] == 77
+    assert tri_sim["expectancy_pct"] == pytest.approx(3.33)
+    assert tri_sim["matched_keys"] == bucket
+    assert tri_sim["actionable"] is False
+    assert tri_sim["market_edge_status"] == "unproven"
+    assert tri_sim["profit_status"] == "losing"
+    assert tri_sim["market_sample_count"] == 410
+    assert tri_sim["market_avg_net_return_pct"] == pytest.approx(-1.2)
+    assert tri_sim["market_avg_excess_return_pct"] == pytest.approx(-0.4)
+    assert tri_sim["market_excess_ci_low"] == pytest.approx(-1.5)
+    assert tri_sim["market_excess_ci_high"] == pytest.approx(0.7)
+
+    # Direction 2: strategy passes, detail does not -> actionable=True + strategy numbers
+    div_sim = sim_summary["divergence"]
+    assert div_sim["n"] == 88
+    assert div_sim["expectancy_pct"] == pytest.approx(1.11)
+    assert div_sim["matched_keys"] == bucket
+    assert div_sim["actionable"] is True
+    assert div_sim["market_edge_status"] == "edge"
+    assert div_sim["profit_status"] == "profitable"
+    assert div_sim["market_sample_count"] == 320
+    assert div_sim["market_avg_net_return_pct"] == pytest.approx(3.1)
+    assert div_sim["market_avg_excess_return_pct"] == pytest.approx(2.2)
+    assert div_sim["market_excess_ci_low"] == pytest.approx(0.8)
+    assert div_sim["market_excess_ci_high"] == pytest.approx(3.6)
+
+    # Check GET /signals/{event_id}/similar for both events
+    sim_a = client.get(f"/api/v1/signals/{ev_a.id}/similar?horizon=20&index_code=JCI")
+    assert sim_a.status_code == 200
+    sa = sim_a.json()["stats"]
+    assert sim_a.json()["matched_keys"] == bucket
+    assert sa["n"] == 77
+    assert sa["expectancy_pct"] == pytest.approx(3.33)
+    assert sa["actionable"] is False
+    assert sa["market_edge_status"] == "unproven"
+    assert sa["market_sample_count"] == 410
+    assert sa["market_avg_net_return_pct"] == pytest.approx(-1.2)
+    assert sa["market_excess_ci_low"] == pytest.approx(-1.5)
+
+    sim_b = client.get(f"/api/v1/signals/{ev_b.id}/similar?horizon=20&index_code=JCI")
+    assert sim_b.status_code == 200
+    sb = sim_b.json()["stats"]
+    assert sim_b.json()["matched_keys"] == bucket
+    assert sb["n"] == 88
+    assert sb["expectancy_pct"] == pytest.approx(1.11)
+    assert sb["actionable"] is True
+    assert sb["market_edge_status"] == "edge"
+    assert sb["profit_status"] == "profitable"
+    assert sb["market_sample_count"] == 320
+    assert sb["market_avg_net_return_pct"] == pytest.approx(3.1)
+    assert sb["market_avg_excess_return_pct"] == pytest.approx(2.2)
+    assert sb["market_excess_ci_low"] == pytest.approx(0.8)
+    assert sb["market_excess_ci_high"] == pytest.approx(3.6)

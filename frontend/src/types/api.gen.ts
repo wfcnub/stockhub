@@ -1142,12 +1142,22 @@ export interface components {
             invalidation_rate: number | null;
             /** Low Sample */
             low_sample: boolean;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Misses */
             misses: number;
             /** N */
@@ -1415,12 +1425,22 @@ export interface components {
              * @default false
              */
             info_only: boolean;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Net Ci High */
             net_ci_high?: number | null;
             /** Net Ci Low */
@@ -1757,12 +1777,22 @@ export interface components {
              * @enum {string}
              */
             logic_type: "regular" | "hidden";
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Name */
             name: string | null;
             /** Net Ci High */
@@ -3112,12 +3142,22 @@ export interface components {
             info_only: boolean;
             /** Invalidation Level */
             invalidation_level?: number | null;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Net Ci High */
             net_ci_high?: number | null;
             /** Net Ci Low */
@@ -3202,12 +3242,22 @@ export interface components {
             info_only: boolean;
             /** Invalidation Level */
             invalidation_level: number | null;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /**
              * Maturity
              * @enum {string}
@@ -3345,12 +3395,22 @@ export interface components {
             invalidation_rate: number | null;
             /** Low Sample */
             low_sample: boolean;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Matched Keys */
             matched_keys: {
                 [key: string]: string;
@@ -3790,12 +3850,22 @@ export interface components {
             lower_line: components["schemas"]["TriangleLine"];
             /** Lower Touch Count */
             lower_touch_count: number;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
             /**
              * Market Edge Status
              * @default unproven
              * @enum {string}
              */
             market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Name */
             name: string | null;
             /** Net Ci High */
