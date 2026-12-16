@@ -41,7 +41,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.macro.series import SERIES_BY_CODE, MacroSeriesDef
+from app.macro.series import (
+    EXCHANGE_BROAD_INDEX,
+    INDEX_LEVEL_SERIES,
+    SERIES_BY_CODE,
+    MacroSeriesDef,
+)
 from app.markets import market_code
 from app.models import (
     DailyPrice,
@@ -84,6 +89,8 @@ SUSPENDED_BARS = 20
 SESSION_SHARE = 0.5
 # sync_missed looks back at most this many trading days.
 MAX_MISSED_DAYS = 10
+# late_macro_series looks back at most this many calendar days.
+MACRO_LOOKBACK_DAYS = 30
 # price_spikes: a one-day close move above this percent ...
 SPIKE_PCT = 40.0
 # ... that the next bar reverses by at least this share of the move (in log terms).
@@ -442,26 +449,69 @@ def _expected_macro_date(series_def: MacroSeriesDef, now: datetime) -> date:
     return _prev_weekday(local_today)
 
 
-def _missed_macro_sessions(series_def: MacroSeriesDef, latest: date | None, expected: date) -> int:
-    """Count expected sessions strictly after ``latest`` up to ``expected``."""
+# Index-level series -> the market whose calendar it follows ("JKSE" -> "IDX").
+_LEVEL_SERIES_MARKET: dict[str, str] = {
+    INDEX_LEVEL_SERIES[index_code]: market_code(exchange)
+    for exchange, index_code in EXCHANGE_BROAD_INDEX.items()
+}
+
+
+def _macro_market(series_def: MacroSeriesDef) -> str | None:
+    """Market whose sessions a daily macro series follows; None for FX and crypto."""
+    if series_def.code in _LEVEL_SERIES_MARKET:
+        return _LEVEL_SERIES_MARKET[series_def.code]
+    # US futures, the Nasdaq-100 level, VIX and FRED yields: no bar is expected on a US holiday.
+    return "US_EQ" if series_def.tz == "America/New_York" else None
+
+
+def _recent_market_days(db: Session, start: date) -> dict[str, set[date]]:
+    """Per market: days since ``start`` with bars for half as many listings as its fullest day."""
+    per_day: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
+    rows = db.execute(
+        select(Ticker.exchange, Ticker.asset_class, DailyPrice.date, func.count())
+        .join(Ticker, Ticker.id == DailyPrice.ticker_id)
+        .where(DailyPrice.date >= start, Ticker.is_active.is_(True))
+        .group_by(Ticker.exchange, Ticker.asset_class, DailyPrice.date)
+    ).all()
+    for exchange, asset_class, day, n in rows:
+        per_day[market_code(exchange, asset_class)][day] += int(n)
+    return {
+        market: {d for d, n in days.items() if n >= max(days.values()) * SESSION_SHARE}
+        for market, days in per_day.items()
+    }
+
+
+def _missed_macro_sessions(
+    series_def: MacroSeriesDef,
+    latest: date | None,
+    expected: date,
+    market_days: dict[str, set[date]],
+) -> int:
+    """Sessions after ``latest`` up to ``expected``, capped at ``MAX_MISSED_DAYS``.
+
+    A series that follows a market we hold prices for counts that market's traded days, so an
+    exchange holiday never looks late (a price sync that did not run is ``sync_missed``). Other
+    series count weekdays outside ``MARKET_HOLIDAYS``; crypto counts every day.
+    """
     if latest is None:
         return MAX_MISSED_DAYS
-    if latest >= expected:
-        return 0
-    is_crypto = series_def.code in ("BTC", "ETH")
-    if is_crypto:
-        return (expected - latest).days
+    market = _macro_market(series_def)
+    traded = market_days.get(market) if market else None
+    holidays = set(settings.MARKET_HOLIDAYS.get(market, ())) if market else set()
+    every_day = series_def.code in ("BTC", "ETH")
     missed = 0
-    cur = latest + timedelta(days=1)
-    while cur <= expected:
-        if cur.weekday() < 5:
+    day = max(latest, expected - timedelta(days=MACRO_LOOKBACK_DAYS)) + timedelta(days=1)
+    while day <= expected and missed < MAX_MISSED_DAYS:
+        if traded is not None:
+            missed += day in traded
+        elif every_day or (day.weekday() < 5 and day not in holidays):
             missed += 1
-        cur += timedelta(days=1)
+        day += timedelta(days=1)
     return missed
 
 
 def _late_macro_series(db: Session, now: datetime) -> dict:
-    """Warn when any seeded daily macro series is more than 1 expected session behind (#356)."""
+    """Warn when a stored daily macro series is more than 1 expected session behind (#356)."""
     rows = db.execute(
         select(MacroSeries.code, func.max(MacroObservation.date))
         .outerjoin(MacroObservation, MacroObservation.series_id == MacroSeries.id)
@@ -469,21 +519,25 @@ def _late_macro_series(db: Session, now: datetime) -> dict:
         .group_by(MacroSeries.code)
         .order_by(MacroSeries.code)
     ).all()
+    market_days = (
+        _recent_market_days(db, now.date() - timedelta(days=MACRO_LOOKBACK_DAYS)) if rows else {}
+    )
     late: list[tuple[int, str, str]] = []
     for code, latest in rows:
         series_def = SERIES_BY_CODE.get(code)
         if series_def is None or series_def.frequency != "daily":
             continue
-        expected = _expected_macro_date(series_def, now)
-        missed = _missed_macro_sessions(series_def, latest, expected)
+        missed = _missed_macro_sessions(
+            series_def, latest, _expected_macro_date(series_def, now), market_days
+        )
         if missed > 1:
-            latest_str = latest.isoformat() if latest is not None else "none"
-            exp_str = expected.isoformat()
-            msg = f"{code} {missed} behind (latest {latest_str}, expected {exp_str})"
-            late.append((missed, code, msg))
-    late.sort(key=lambda item: (-item[0], item[1]))
-    detail = ", ".join(item[2] for item in late[:MAX_SAMPLES]) if late else None
-    return _check("late_macro_series", len(late), [item[1] for item in late], detail)
+            latest_text = latest.isoformat() if latest is not None else "none"
+            late.append((missed, code, f"{code} {missed} (latest {latest_text})"))
+    late.sort(key=lambda x: (-x[0], x[1]))
+    detail = None
+    if late:
+        detail = "Sessions behind: " + "; ".join(x[2] for x in late[:MAX_SAMPLES]) + "."
+    return _check("late_macro_series", len(late), [x[1] for x in late], detail)
 
 
 def run_data_checks(db: Session, index: Index | None = None, now: datetime | None = None) -> dict:

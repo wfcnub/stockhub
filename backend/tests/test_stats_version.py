@@ -14,7 +14,7 @@ from app import get_version
 from app.db.database import get_db
 from app.health.checks import run_data_checks
 from app.main import app
-from app.models import MacroObservation, MacroSeries
+from app.models import DailyPrice, Index, MacroObservation, MacroSeries, Ticker
 
 # Wednesday 2026-12-16 07:15 WIB = 2026-12-16 00:15 UTC (and 00:15 Europe/London)
 NOW_WED_0715_WIB = datetime(2026, 12, 16, 0, 15, tzinfo=timezone.utc)
@@ -91,5 +91,56 @@ def test_late_macro_series_warns_only_when_more_than_one_session_behind(
     assert check["status"] == "warn"
     assert check["count"] == 2
     assert set(check["sample_tickers"]) == {"USDIDR", "BTC"}
-    assert "USDIDR 2 behind" in (check["detail"] or "")
-    assert "BTC 2 behind" in (check["detail"] or "")
+    assert "USDIDR 2 (latest 2026-12-11)" in (check["detail"] or "")
+    assert "BTC 2 (latest 2026-12-13)" in (check["detail"] or "")
+
+
+def _seed_idx_bars(db: Session, days: list[date]) -> None:
+    index = Index(
+        code="JCI",
+        name="Jakarta Composite Index",
+        yfinance_suffix=".JK",
+        exchange="IDX",
+        currency="IDR",
+        timezone="Asia/Jakarta",
+        asset_class="equity",
+        is_active=True,
+    )
+    db.add(index)
+    db.flush()
+    ticker = Ticker(
+        symbol="BBCA",
+        name="BBCA",
+        index_id=index.id,
+        exchange="IDX",
+        currency="IDR",
+        timezone="Asia/Jakarta",
+        asset_class="equity",
+        is_active=True,
+    )
+    db.add(ticker)
+    db.flush()
+    db.add_all(DailyPrice(ticker_id=ticker.id, date=d, close=100.0) for d in days)
+    db.commit()
+
+
+@pytest.mark.parametrize(
+    ("traded", "count"),
+    [
+        # 24 and 25 Dec are exchange holidays: only Mon 28 Dec is missing, which is normal
+        # between the evening price sync and the next morning's data job.
+        ([date(2026, 12, 23), date(2026, 12, 28)], 0),
+        # The exchange traded on both days, so the index level really is late.
+        ([date(2026, 12, 23), date(2026, 12, 24), date(2026, 12, 28)], 1),
+    ],
+)
+def test_exchange_holidays_do_not_make_an_index_level_late(
+    db_session: Session, traded: list[date], count: int
+) -> None:
+    _seed_series(db_session, "JKSE", "daily", date(2026, 12, 23))
+    _seed_idx_bars(db_session, traded)
+    now = datetime(2026, 12, 28, 11, 0, tzinfo=timezone.utc)  # Monday 18:00 WIB
+    check = {c["id"]: c for c in run_data_checks(db_session, None, now)["checks"]}[
+        "late_macro_series"
+    ]
+    assert check["count"] == count

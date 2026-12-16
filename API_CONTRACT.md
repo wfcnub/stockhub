@@ -1687,7 +1687,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 | `history_rewrites` | tickers | A stored close changed by more than `DATA_HEALTH_REWRITE_PCT` (default 1%) within the window (from `price_revisions`) |
 | `price_spikes` | tickers | A bar in the window whose close moved more than 40% in one day and the next bar gave at least half of that move back (log terms): a bad print or placeholder bar (#247, like TMAS 2023-05-23 in #249). An unadjusted split does not reverse and is left to `python -m app.actions check`. The newest bar has no next bar yet and is judged on the next run. `detail` names the largest move |
 | `sync_missed` | trading days | The most trading days one active index missed: days whose bar cutoff plus `DATA_HEALTH_SYNC_GRACE_MINUTES` (default 60) passed with no `completed` sync job finishing after that cutoff. Samples are index codes; an index that never synced is listed with a `warn`. Capped at 10 days |
-| `late_macro_series` | daily series | Seeded daily macro series (`frequency='daily'`) more than 1 expected session behind (`warn` at 1; #356) |
+| `late_macro_series` | daily series | Seeded daily macro series (`frequency='daily'`) more than 1 expected session behind (`warn` at 1; #356). Index levels and US-clocked series count the days on which that market traded (from stored prices), so exchange holidays are not late; the others count weekdays, crypto every day. Samples are series codes |
 
 - `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
 - `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
