@@ -129,6 +129,7 @@ def test_checks_find_each_problem_and_skip_holidays(
         "history_rewrites",
         "price_spikes",
         "sync_missed",
+        "obsolete_corrections",
     ]
     assert checks["stale_bars"]["sample_tickers"] == ["STAL"]
     assert checks["stale_bars"]["status"] == "warn"
@@ -290,7 +291,7 @@ def test_endpoint_empty_database(client: TestClient) -> None:
     body = client.get(URL).json()
     assert body["status"] == "ok"
     assert body["last_run_at"] is None
-    assert [c["count"] for c in body["checks"]] == [0, 0, 0, 0, 0, 0]
+    assert [c["count"] for c in body["checks"]] == [0, 0, 0, 0, 0, 0, 0]
 
 
 def test_cli(

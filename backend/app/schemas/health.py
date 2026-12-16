@@ -18,7 +18,8 @@ class DataHealthThreshold(BaseModel):
 class DataHealthCheck(BaseModel):
     id: str = Field(
         description="stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | "
-        "price_spikes | sync_missed; clients should show unknown ids as they are"
+        "price_spikes | sync_missed | obsolete_corrections; "
+        "clients should show unknown ids as they are"
     )
     status: DataHealthStatus
     count: int = Field(

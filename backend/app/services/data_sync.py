@@ -26,6 +26,11 @@ from app.models.price_revision import PriceRevision
 from app.models.ticker import IndexTicker, Ticker, in_index
 from app.services.company_info import parse_key_metrics, parse_profile
 from app.sync.market_time import drop_unfinished_bars, local_today, now_wib
+from app.sync.price_corrections import (
+    CorrectionOutcome,
+    apply_price_corrections,
+    record_correction_outcomes,
+)
 from app.tools.ticker_list_fetchers import get_ticker_list_fetcher
 from app.tools.ticker_list_fetchers.snapshot import (
     load_snapshot_tickers,
@@ -313,6 +318,15 @@ class DataSyncService:
 
             prices_written = 0
             indicators_written = 0
+            correction_outcomes: list[CorrectionOutcome] = []
+            if df is not None and not df.empty:
+                df, correction_outcomes = apply_price_corrections(
+                    df,
+                    exchange=ticker.exchange,
+                    symbol=ticker.symbol,
+                )
+                if correction_outcomes:
+                    record_correction_outcomes(self.db, correction_outcomes, now)
             if df is not None and not df.empty:
                 prices_written, earliest_changed = self._upsert_prices(ticker_id, df)
                 if full_recompute or last_stored is None:
@@ -322,6 +336,8 @@ class DataSyncService:
                 if full_recompute or earliest_changed is not None:
                     indicators_written = self._calculate_and_upsert_indicators(ticker_id, since)
                 # Commit prices and indicators atomically in one transaction (#53).
+                self.db.commit()
+            elif correction_outcomes:
                 self.db.commit()
 
             # Prices and indicators are committed at this point; company info is best effort
