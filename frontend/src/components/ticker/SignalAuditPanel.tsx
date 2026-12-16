@@ -107,6 +107,7 @@ function AuditStatsCard({
   stats,
   horizon,
   matchedKeys,
+  direction = null,
   maturity,
   scope,
 }: {
@@ -114,6 +115,7 @@ function AuditStatsCard({
   stats: AuditStats | SimilarAuditStats | undefined;
   horizon: SignalAuditHorizon;
   matchedKeys?: Record<string, string>;
+  direction?: string | null;
   maturity?: DetectorRegistryEntry['maturity'];
   /** Where the numbers come from (#323). */
   scope?: StatsScope;
@@ -217,7 +219,7 @@ function AuditStatsCard({
             <span className="text-[10px] text-muted-foreground">
               Strategy rating{stats.rating_market_label ? ` (${stats.rating_market_label})` : ''}:
             </span>
-            <EdgeStatusBadge rating={stats} />
+            <EdgeStatusBadge rating={stats} direction={direction} />
           </div>
         ) : null}
       </div>
@@ -756,6 +758,8 @@ export function SignalAuditPanel({
           <TabsContent value="similar" className="space-y-3">
             {activeDetectors.map((detector) => {
               const similar = history?.similar_summary?.[detector.id];
+              const latestEvent = [...events].reverse().find((ev) => ev.detector_id === detector.id);
+              const similarDirection = similar?.matched_keys?.direction ?? latestEvent?.direction ?? null;
               return (
                 <AuditStatsCard
                   key={detector.id}
@@ -763,6 +767,7 @@ export function SignalAuditPanel({
                   stats={similar}
                   horizon={horizon}
                   matchedKeys={similar?.matched_keys}
+                  direction={similarDirection}
                   maturity={detector.maturity}
                   scope={{ kind: 'index', code: homeIndex?.trim().toUpperCase() || null }}
                 />

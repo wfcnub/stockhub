@@ -526,4 +526,44 @@ describe('SignalAuditPanel', () => {
     expect(screen.getByTestId('detector-rating-horizon-volatility_squeeze')).toHaveTextContent('20-bar rating');
     expect(screen.queryByTestId('pinned-strategy-rating')).not.toBeInTheDocument();
   });
+
+  it('shows stock average move on a bearish similar-setups strategy rating (#351)', async () => {
+    const user = userEvent.setup();
+    render(
+      <SignalAuditPanel
+        symbol="BBCA"
+        homeIndex="JCI"
+        detectors={HYDRATED_DETECTORS}
+        histLayers={['divergence']}
+        horizon={20}
+        selectedSignalId={null}
+        history={{
+          ...LOW_SAMPLE_HISTORY,
+          events: [{ ...SAMPLE_EVENT, direction: 'bearish' }],
+          similar_summary: {
+            divergence: {
+              ...LOW_SAMPLE_HISTORY.similar_summary.divergence,
+              matched_keys: { direction: 'bearish', sub_type: 'regular' },
+              rating_market: 'IDX',
+              rating_market_label: 'IDX',
+              market_edge_status: 'edge',
+              profit_status: 'losing',
+              actionable: false,
+              info_only: false,
+              stock_avg_return_pct: 2.2,
+            },
+          },
+        }}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Similar setups' }));
+    const similarRating = screen.getByTestId('similar-strategy-rating');
+    expect(similarRating).toHaveTextContent('Strategy rating (IDX):');
+    expect(similarRating).toHaveTextContent('Loses less than random');
+    expect(similarRating).toHaveTextContent('stock avg +2.20%');
+  });
 });
