@@ -41,11 +41,14 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.macro.series import SERIES_BY_CODE, MacroSeriesDef
 from app.markets import market_code
 from app.models import (
     DailyPrice,
     Index,
     IndexTicker,
+    MacroObservation,
+    MacroSeries,
     PriceRevision,
     SyncJob,
     Ticker,
@@ -61,6 +64,7 @@ CHECK_IDS = (
     "history_rewrites",
     "price_spikes",
     "sync_missed",
+    "late_macro_series",
 )
 THRESHOLDS: dict[str, dict[str, int]] = {
     "stale_bars": {"warn": 1, "fail": 20},
@@ -70,6 +74,8 @@ THRESHOLDS: dict[str, dict[str, int]] = {
     "price_spikes": {"warn": 1, "fail": 5},
     # In trading days missed by one index (#226: warn after one, fail after two).
     "sync_missed": {"warn": 1, "fail": 2},
+    # Daily macro series more than 1 expected session behind (#356).
+    "late_macro_series": {"warn": 1, "fail": 999},
 }
 MAX_SAMPLES = 10
 # stale_bars skips a ticker whose last this-many stored bars all traded zero volume (suspended).
@@ -410,6 +416,76 @@ def last_run_at(db: Session, index: Index | None) -> datetime | None:
     return db.scalar(stmt)
 
 
+def _prev_weekday(d: date) -> date:
+    cur = d - timedelta(days=1)
+    while cur.weekday() >= 5:
+        cur -= timedelta(days=1)
+    return cur
+
+
+def _expected_macro_date(series_def: MacroSeriesDef, now: datetime) -> date:
+    """Latest date expected to be final for a daily macro series at ``now`` (#356)."""
+    local_now = now.astimezone(zone(series_def.tz))
+    local_today = local_now.date()
+    # Crypto trades 7 days a week; bar is final once UTC midnight passes.
+    if series_def.code in ("BTC", "ETH"):
+        return local_today - timedelta(days=1)
+    # FRED daily series (e.g. US10Y) publish on the next US business day.
+    if series_def.source == "fred":
+        return _prev_weekday(local_today)
+    # FX (final_after=None, Europe/London) is final after local midnight.
+    if series_def.final_after is None:
+        return _prev_weekday(local_today)
+    # Fixed-close daily series: today's bar is expected once final_after has passed on a weekday.
+    if local_today.weekday() < 5 and local_now.time() >= series_def.final_after:
+        return local_today
+    return _prev_weekday(local_today)
+
+
+def _missed_macro_sessions(series_def: MacroSeriesDef, latest: date | None, expected: date) -> int:
+    """Count expected sessions strictly after ``latest`` up to ``expected``."""
+    if latest is None:
+        return MAX_MISSED_DAYS
+    if latest >= expected:
+        return 0
+    is_crypto = series_def.code in ("BTC", "ETH")
+    if is_crypto:
+        return (expected - latest).days
+    missed = 0
+    cur = latest + timedelta(days=1)
+    while cur <= expected:
+        if cur.weekday() < 5:
+            missed += 1
+        cur += timedelta(days=1)
+    return missed
+
+
+def _late_macro_series(db: Session, now: datetime) -> dict:
+    """Warn when any seeded daily macro series is more than 1 expected session behind (#356)."""
+    rows = db.execute(
+        select(MacroSeries.code, func.max(MacroObservation.date))
+        .outerjoin(MacroObservation, MacroObservation.series_id == MacroSeries.id)
+        .where(MacroSeries.frequency == "daily")
+        .group_by(MacroSeries.code)
+        .order_by(MacroSeries.code)
+    ).all()
+    late: list[tuple[int, str, str]] = []
+    for code, latest in rows:
+        series_def = SERIES_BY_CODE.get(code)
+        if series_def is None or series_def.frequency != "daily":
+            continue
+        expected = _expected_macro_date(series_def, now)
+        missed = _missed_macro_sessions(series_def, latest, expected)
+        if missed > 1:
+            latest_str = latest.isoformat() if latest is not None else "none"
+            exp_str = expected.isoformat()
+            msg = f"{code} {missed} behind (latest {latest_str}, expected {exp_str})"
+            late.append((missed, code, msg))
+    late.sort(key=lambda item: (-item[0], item[1]))
+    detail = ", ".join(item[2] for item in late[:MAX_SAMPLES]) if late else None
+    return _check("late_macro_series", len(late), [item[1] for item in late], detail)
+
+
 def run_data_checks(db: Session, index: Index | None = None, now: datetime | None = None) -> dict:
     """The ``GET /health/data`` body for one index, or every active index when ``None``."""
     now = now or datetime.now(timezone.utc)
@@ -433,8 +509,13 @@ def run_data_checks(db: Session, index: Index | None = None, now: datetime | Non
             _price_spikes(listings, closes),
         ]
     else:
-        checks = [_check(c, 0, [], None) for c in CHECK_IDS if c != "sync_missed"]
+        checks = [
+            _check(c, 0, [], None)
+            for c in CHECK_IDS
+            if c not in ("sync_missed", "late_macro_series")
+        ]
     checks.append(_sync_missed(db, indexes, now))
+    checks.append(_late_macro_series(db, now))
     return {
         "generated_at": now,
         "last_run_at": last_run_at(db, index),
