@@ -29,7 +29,7 @@ record() { # result, detail (single line of key=value pairs, read by the host's 
   mv -f "$STATE_DIR/last-restore-test.tmp" "$STATE_DIR/last-restore-test"
   echo "restore test $1: $2"
 }
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -fv "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 fail() { record FAIL "tables=0 rows=0 error=\"${1// /_}\""; exit 1; }
 

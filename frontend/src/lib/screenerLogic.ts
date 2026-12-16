@@ -713,6 +713,14 @@ export function triangleTickerHref(ticker: ScreenerTicker, triangle: TriangleFil
   return tickerHref(ticker, params);
 }
 
+/** Maximum rows requested from `GET /screener/triangles` in one call (#362). */
+export const TRIANGLE_SCREENER_LIMIT = 500;
+
+/** True when the triangle screener response hit the 500-row API cap and may omit older/lower-ranked rows (#362). */
+export function isTriangleResultTruncated(rawCount: number, limit = TRIANGLE_SCREENER_LIMIT): boolean {
+  return rawCount >= limit;
+}
+
 /** The API parameters for the triangle screener. */
 export function buildTriangleQueryParams(
   triangle: TriangleFilters,
@@ -734,7 +742,7 @@ export function buildTriangleQueryParams(
       ? { min_traded_value: minTradedValue }
       : {}),
     ...marketQueryParams(market),
-    limit: 500,
+    limit: TRIANGLE_SCREENER_LIMIT,
   };
 }
 

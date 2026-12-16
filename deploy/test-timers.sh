@@ -409,4 +409,186 @@ set -e
   grep -q 'timed out waiting for' <<<"$out" || fail "missing data-jobs lock timeout message"
 )
 
+echo "== #361: lock timeout invariants vs stockhub-deploy.service TimeoutStartSec"
+python3 - "$DEPLOY_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+deploy_dir = Path(sys.argv[1])
+unit = (deploy_dir / "stockhub-deploy.service").read_text(encoding="utf-8")
+m = re.search(r"^TimeoutStartSec=(\d+)(min|s|h)?$", unit, re.MULTILINE)
+assert m, "missing TimeoutStartSec in stockhub-deploy.service"
+val, suf = int(m.group(1)), m.group(2) or "s"
+deploy_timeout_s = val * {"s": 1, "min": 60, "h": 3600}[suf]
+
+scripts = {
+    "heavy-job.sh": r'LOCK_TIMEOUT="\$\{STOCKHUB_LOCK_TIMEOUT:-(\d+)\}"',
+    "sync.sh": r'LOCK_TIMEOUT="\$\{STOCKHUB_LOCK_TIMEOUT:-(\d+)\}"',
+    "backup.sh": r'LOCK_TIMEOUT="\$\{STOCKHUB_LOCK_TIMEOUT:-(\d+)\}"',
+    "restore-test.sh": r'LOCK_TIMEOUT="\$\{STOCKHUB_LOCK_TIMEOUT:-(\d+)\}"',
+    "backfill-signals.sh": r'LOCK_TIMEOUT="\$\{BACKFILL_LOCK_TIMEOUT:-\$\{STOCKHUB_LOCK_TIMEOUT:-(\d+)\}\}"',
+    "data-jobs.sh": r'LOCK_TIMEOUT="\$\{DATA_JOBS_LOCK_TIMEOUT:-\$\{STOCKHUB_LOCK_TIMEOUT:-(\d+)\}\}"',
+}
+shortest = None
+for name, pat in scripts.items():
+    body = (deploy_dir / name).read_text(encoding="utf-8")
+    mm = re.search(pat, body)
+    assert mm, f"{name} missing default LOCK_TIMEOUT"
+    t = int(mm.group(1))
+    assert t > deploy_timeout_s, f"{name} default LOCK_TIMEOUT ({t}s) <= deploy TimeoutStartSec ({deploy_timeout_s}s)"
+    if shortest is None or t < shortest[1]:
+        shortest = (name, t)
+print(f"lock timeouts verified: shortest={shortest[0]} ({shortest[1]}s) > deploy TimeoutStartSec ({deploy_timeout_s}s)")
+PY
+
+echo "== #361: deploy.sh lock coordination (defer, job waits, killed deploy)"
+DWORK="$WORK/deploy-lock-test"
+mkdir -p "$DWORK/bin" "$DWORK/opt"
+: > "$DWORK/opt/.env"
+printf 'STOCKHUB_TAG=1.0.0\n' > "$DWORK/opt/release.env"
+printf 'services: {}\n' > "$DWORK/opt/docker-compose.prod.yml"
+printf '1.0.0\n' > "$DWORK/opt/deployed-tag"
+printf 'v1.0.1\n' > "$DWORK/opt/pin"
+DLOG="$DWORK/docker.log"
+: > "$DLOG"
+
+cat > "$DWORK/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+start_ns="$(date +%s%N)"
+# Verify child processes never inherit .deploy.lock or heavy-job.lock descriptors
+if [[ -d /proc/$$/fd ]]; then
+  for fd in /proc/$$/fd/*; do
+    target="$(readlink "$fd" 2>/dev/null || true)"
+    case "$target" in
+      *.deploy.lock|*heavy-job.lock)
+        echo "ERROR: child docker inherited lock fd $fd -> $target" >&2
+        exit 99
+        ;;
+    esac
+  done
+fi
+if [[ "${1:-}" == "compose" ]]; then
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -f|--env-file) shift 2 ;;
+      *) break ;;
+    esac
+  done
+  cmd="${1:-}"
+  if [[ "$cmd" == "ps" ]]; then
+    echo "mock-cid"
+    exit 0
+  fi
+  if [[ "$cmd" == "up" && -n "${MOCK_DEPLOY_SLEEP:-}" ]]; then
+    sleep "$MOCK_DEPLOY_SLEEP"
+  fi
+  end_ns="$(date +%s%N)"
+  printf 'deploy_compose cmd=%s start=%s end=%s\n' "$cmd" "$start_ns" "$end_ns" >> "$DLOG"
+  exit 0
+elif [[ "${1:-}" == "inspect" ]]; then
+  echo "healthy"
+  exit 0
+elif [[ "${1:-}" == "image" ]]; then
+  exit 0
+fi
+exit 0
+EOF
+chmod +x "$DWORK/bin/docker"
+
+# (a) Deploy during a held heavy-job.lock defers cleanly (exit 0) without restarting anything
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  defer_out="$(PATH="$DWORK/bin:$PATH" DLOG="$DLOG" STOCKHUB_DIR="$DWORK/opt" DEPLOY_HEAVY_LOCK_TIMEOUT=1 DEPLOY_SKIP_REGISTRY=1 bash "$DEPLOY_DIR/deploy.sh" 8>&- 2>&1)"
+  grep -q 'deferring deploy of 1.0.1' <<<"$defer_out" || fail "deploy.sh did not defer: $defer_out"
+)
+[[ ! -s "$DLOG" ]] || fail "deploy.sh invoked docker compose while heavy-job.lock was held: $(cat "$DLOG")"
+[[ "$(cat "$DWORK/opt/deployed-tag")" == "1.0.0" ]] || fail "deployed-tag changed while deferred"
+
+# (b) A heavy job started during a deploy waits behind the deploy and runs immediately afterwards
+: > "$DLOG"
+PATH="$DWORK/bin:$PATH" DLOG="$DLOG" MOCK_DEPLOY_SLEEP=0.4 STOCKHUB_DIR="$DWORK/opt" DEPLOY_HEAVY_LOCK_TIMEOUT=5 DEPLOY_SKIP_REGISTRY=1 bash "$DEPLOY_DIR/deploy.sh" >/dev/null &
+dpid=$!
+sleep 0.15
+JOB_LOG="$DWORK/job.log"
+STOCKHUB_LOCK_TIMEOUT=10 bash "$DEPLOY_DIR/heavy-job.sh" bash -c 'printf "job start=%s\n" "$(date +%s%N)"' > "$JOB_LOG" &
+jpid=$!
+wait "$dpid" "$jpid"
+[[ "$(cat "$DWORK/opt/deployed-tag")" == "1.0.1" ]] || fail "deploy did not complete"
+python3 - "$DLOG" "$JOB_LOG" <<'PY'
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    deploy_ends = [int(m.group(1)) for line in fh for m in [re.search(r"end=(\d+)", line)] if m]
+with open(sys.argv[2], encoding="utf-8") as fh:
+    job_start = int(re.search(r"start=(\d+)", fh.read()).group(1))
+assert deploy_ends and job_start >= max(deploy_ends), f"job ran before deploy finished: job={job_start} deploy_max={max(deploy_ends)}"
+print("deploy -> heavy-job serialization verified (no leaked lock fds)")
+PY
+
+# (c) Killing a deploy (SIGKILL on process group, as systemd KillMode=control-group does) leaves both locks free
+printf 'v1.0.2\n' > "$DWORK/opt/pin"
+setsid env PATH="$DWORK/bin:$PATH" DLOG="$DLOG" MOCK_DEPLOY_SLEEP=5 STOCKHUB_DIR="$DWORK/opt" DEPLOY_HEAVY_LOCK_TIMEOUT=5 DEPLOY_SKIP_REGISTRY=1 bash "$DEPLOY_DIR/deploy.sh" >/dev/null 2>&1 &
+kpid=$!
+sleep 0.2
+kill -9 -- -"$kpid" 2>/dev/null || kill -9 "$kpid" 2>/dev/null || true
+wait "$kpid" 2>/dev/null || true
+flock -n "$DWORK/opt/.deploy.lock" true || fail ".deploy.lock remained held after SIGKILL"
+STOCKHUB_LOCK_TIMEOUT=2 bash "$DEPLOY_DIR/heavy-job.sh" true || fail "heavy-job.lock remained held after SIGKILL"
+echo "SIGKILL lock release verified"
+
+# (d) The registry path pulls every compose image (the database too) before it asks for heavy-job.lock,
+# and a relative script path works.
+cat > "$DWORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "-o" ]]; then printf 'services: {new: {}}\n' > "$2"; exit 0; fi
+  shift
+done
+exit 1
+EOF
+chmod +x "$DWORK/bin/curl"
+printf 'v1.0.3\n' > "$DWORK/opt/pin"
+run_relative() {
+  (cd "$DEPLOY_DIR" && PATH="$DWORK/bin:$PATH" DLOG="$DLOG" STOCKHUB_DIR="$DWORK/opt" DEPLOY_HEAVY_LOCK_TIMEOUT=1 ./deploy.sh 2>&1)
+}
+: > "$DLOG"
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  pull_out="$(run_relative 8>&-)"
+  grep -q 'deferring deploy of 1.0.3' <<<"$pull_out" || fail "deploy.sh did not defer after the pull: $pull_out"
+)
+[[ "$(sed -E 's/.*cmd=([^ ]*).*/\1/' "$DLOG")" == "pull" ]] || fail "expected only a compose pull before the lock: $(cat "$DLOG")"
+run_relative >/dev/null || fail "deploy.sh failed when started with a relative path"
+[[ "$(cat "$DWORK/opt/deployed-tag")" == "1.0.3" ]] || fail "deploy with a relative path did not complete"
+grep -q 'new' "$DWORK/opt/docker-compose.prod.yml" || fail "the new compose file was not installed"
+echo "compose pull before the lock and relative path verified"
+
+echo "== #361: host-units.sh install and read-only drift check"
+HWORK="$WORK/host-units-test"
+HBIN="$HWORK/bin"
+HSYS="$HWORK/systemd"
+bash "$DEPLOY_DIR/host-units.sh" install --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" --no-reload >/dev/null
+[[ ! -e "$HSYS/stockhub-sync-sg.timer" ]] || fail "Asian timer was installed without --region"
+bash "$DEPLOY_DIR/host-units.sh" check --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" >/dev/null
+bash "$DEPLOY_DIR/host-units.sh" install --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" --region sg --no-reload >/dev/null
+[[ -f "$HSYS/stockhub-sync-sg.timer" ]] || fail "opt-in --region sg did not install timer"
+bash "$DEPLOY_DIR/host-units.sh" check --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" >/dev/null
+echo "# drift" >> "$HBIN/deploy.sh"
+if bash "$DEPLOY_DIR/host-units.sh" check --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" >/dev/null; then
+  fail "host-units.sh check missed script drift"
+fi
+bash "$DEPLOY_DIR/host-units.sh" install --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" --no-reload >/dev/null
+: > "$HSYS/stockhub-sync.timer"
+if bash "$DEPLOY_DIR/host-units.sh" check --source-dir "$DEPLOY_DIR" --bin-dir "$HBIN" --systemd-dir "$HSYS" >/dev/null; then
+  fail "host-units.sh check missed legacy stockhub-sync.timer"
+fi
+echo "host-units.sh install and drift check verified"
+
 echo "timer and sync wave tests passed"

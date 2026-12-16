@@ -877,5 +877,34 @@ describe('screener URL defaults', () => {
         'No actionable divergence signals today',
       );
     });
+
+    it('shows a truncation notice when the triangle screener hits its 500-row limit (#362)', async () => {
+      const fiveHundredRows = Array.from({ length: 500 }, (_, i) => ({
+        ...triangleRow(`T${String(i).padStart(4, '0')}`, 'unproven'),
+        signal_timestamp: 1_765_000_000 + i,
+      }));
+      api.getTriangleScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 500,
+        results: fiveHundredRows,
+      });
+      renderScreener('?mode=triangle');
+
+      const notice = await screen.findByTestId('triangle-limit-notice');
+      expect(notice).toHaveTextContent('Showing the first 500 triangle results.');
+      expect(notice).toHaveAttribute('role', 'status');
+    });
+
+    it('hides the truncation notice when triangle results are below 500 rows (#362)', async () => {
+      api.getTriangleScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 2,
+        results: [triangleRow('TEDGE', 'edge'), triangleRow('TUNPR', 'unproven')],
+      });
+      renderScreener('?mode=triangle');
+
+      await screen.findByRole('link', { name: 'TEDGE' });
+      expect(screen.queryByTestId('triangle-limit-notice')).not.toBeInTheDocument();
+    });
   });
 });

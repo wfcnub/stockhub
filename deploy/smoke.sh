@@ -139,10 +139,13 @@ step "backup.sh (custom format -Fc) and restore-test.sh (.dump)"
 STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" bash "$ROOT/deploy/backup.sh"
 dump_file="$(find "$WORK/backups" -maxdepth 1 -type f -name 'daily-*.dump' | head -n1 || true)"
 [[ -n "$dump_file" && -s "$dump_file" ]] || { echo "missing custom dump in $WORK/backups" >&2; exit 1; }
+docker volume ls -q | sort > "$WORK/vols-before"
 REQUIRE_SIGNAL_TABLES=1 BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/state" bash "$ROOT/deploy/restore-test.sh"
 cat "$WORK/state/last-restore-test"
 grep -qE 'result=OK tables=(1[1-9]|[2-9][0-9]+|[1-9][0-9]{2,}) ' "$WORK/state/last-restore-test"
 grep -q 'signal_tables=3 ' "$WORK/state/last-restore-test"
+leaked_dump_vols="$(comm -13 "$WORK/vols-before" <(docker volume ls -q | sort))"
+[[ -z "$leaked_dump_vols" ]] || { echo "ERROR: restore-test.sh (.dump) leaked Docker volume(s): $leaked_dump_vols" >&2; exit 1; }
 
 step "restore-test.sh legacy .sql.gz compatibility"
 compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --clean --if-exists' \
@@ -152,6 +155,8 @@ cat "$WORK/state/last-restore-test"
 grep -q 'file=legacy-smoke.sql.gz' "$WORK/state/last-restore-test"
 grep -qE 'result=OK tables=(1[1-9]|[2-9][0-9]+|[1-9][0-9]{2,}) ' "$WORK/state/last-restore-test"
 grep -q 'signal_tables=3 ' "$WORK/state/last-restore-test"
+leaked_legacy_vols="$(comm -13 "$WORK/vols-before" <(docker volume ls -q | sort))"
+[[ -z "$leaked_legacy_vols" ]] || { echo "ERROR: restore-test.sh (.sql.gz) leaked Docker volume(s): $leaked_legacy_vols" >&2; exit 1; }
 
 step "shared heavy-job flock contention check (sync, backfill, backup, restore-test)"
 (
@@ -181,6 +186,25 @@ step "shared heavy-job flock contention check (sync, backfill, backup, restore-t
   check_locked "data-jobs.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 DATA_JOBS_STEPS="actions-check" bash "$ROOT/deploy/data-jobs.sh"
   check_locked "backup.sh" env STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backup.sh"
   check_locked "restore-test.sh" env BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/lock-test-state" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/restore-test.sh"
+
+  # #361: deploy.sh defers cleanly (exit 0) when heavy-job.lock is held and restarts no containers
+  printf '0.0.0\n' > "$WORK/deployed-tag"
+  printf 'v0.0.1\n' > "$WORK/pin"
+  before_state=""
+  for svc in db backend frontend; do
+    cid="$(compose ps -q "$svc")"
+    before_state+="${svc}:${cid}:$(docker inspect --format '{{.State.StartedAt}}' "$cid") "
+  done
+  deploy_out="$(STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_FILE="$STOCKHUB_LOCK_FILE" DEPLOY_HEAVY_LOCK_TIMEOUT=1 DEPLOY_SKIP_REGISTRY=1 bash "$ROOT/deploy/deploy.sh" 8>&- 2>&1)"
+  grep -q 'deferring deploy of 0.0.1' <<<"$deploy_out" || { echo "ERROR: deploy.sh did not defer under held lock: $deploy_out" >&2; exit 1; }
+  [[ "$(cat "$WORK/deployed-tag")" == "0.0.0" ]] || { echo "ERROR: deploy.sh changed deployed-tag while locked" >&2; exit 1; }
+  after_state=""
+  for svc in db backend frontend; do
+    cid="$(compose ps -q "$svc")"
+    after_state+="${svc}:${cid}:$(docker inspect --format '{{.State.StartedAt}}' "$cid") "
+  done
+  [[ "$before_state" == "$after_state" ]] || { echo "ERROR: deploy.sh restarted containers while locked" >&2; exit 1; }
+  echo "lock held deferred deploy.sh cleanly (containers unchanged)"
 )
 
 echo; echo "smoke test passed"
