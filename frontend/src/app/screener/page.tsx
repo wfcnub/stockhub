@@ -42,6 +42,7 @@ import {
   filterTriangleResults,
   getMaxPage,
   getVisibleRange,
+  isTriangleResultTruncated,
   normalizeDivergenceResults,
   paginate,
   parseScreenerUrlState,
@@ -554,6 +555,7 @@ function ScreenerContent() {
             onPivotRightWindowChange={setTrianglePivotRightWindow}
             indexCode={triangleIndexCode}
             onIndexCodeChange={setTriangleIndexCode}
+            isTruncated={isTriangleResultTruncated(triangleResults.length)}
             onReset={handleResetTriangleDefaults}
             onApply={handleApply}
             getTickerHref={buildTriangleTickerHref}

@@ -25,7 +25,7 @@ import { Separator } from '@/components/ui/separator';
 import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chartPageState';
 import { Amount } from '@/components/screener/AmountCurrency';
 import { isoDateFromUnix } from '@/lib/journal';
-import { formatDecimal, formatNumber } from '@/lib/format';
+import { formatDecimal, formatInteger, formatNumber } from '@/lib/format';
 import {
   getTriangleConfidenceTier,
   getTriangleVolumeTier,
@@ -34,6 +34,7 @@ import {
   resolveStrategyTrackRecord,
 } from '@/lib/signalAudit';
 import {
+  TRIANGLE_SCREENER_LIMIT,
   formatBreakoutDirection,
   formatTimestamp,
   formatTriangleType,
@@ -87,6 +88,8 @@ export interface TriangleScreenerProps {
   onPivotRightWindowChange: (value: number) => void;
   indexCode: string;
   onIndexCodeChange: (value: string) => void;
+  /** True when the API returned `TRIANGLE_SCREENER_LIMIT` rows and results may be truncated (#362). */
+  isTruncated?: boolean;
   onReset: () => void;
   onApply: () => void;
   getTickerHref: (ticker: ScreenerTicker) => string;
@@ -143,6 +146,7 @@ export function TriangleScreener({
   onPivotRightWindowChange,
   indexCode,
   onIndexCodeChange,
+  isTruncated = false,
   onReset,
   onApply,
   getTickerHref,
@@ -438,6 +442,17 @@ export function TriangleScreener({
       </Card>
 
       {error ? <ErrorNotice title="Failed to load signals" message={error} /> : null}
+
+      {!error && isTruncated ? (
+        <p
+          role="status"
+          data-testid="triangle-limit-notice"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200"
+        >
+          Showing the first {formatInteger(TRIANGLE_SCREENER_LIMIT)} triangle results. Narrow the market, index,
+          lookback, or signal filters to see the rest.
+        </p>
+      ) : null}
 
       <Card className="gap-0 py-0">
         <ResultsTable
