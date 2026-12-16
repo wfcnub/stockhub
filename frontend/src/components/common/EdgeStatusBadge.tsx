@@ -20,8 +20,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { cn } from '@/lib/utils';
 
 const STATUS_CLASSES: Record<EdgeStatus, string> = {
-  // text-positive on its own 10% tint is 4.3:1 in the light theme; teal-800 keeps it above 4.5:1.
-  edge: 'border-positive/40 bg-positive/10 text-teal-800 dark:text-positive',
+  // #351: green is reserved exclusively for 20-bar `actionable`; legacy pooled `edge` stays neutral.
+  edge: 'border-border bg-muted/40 text-muted-foreground',
   no_edge: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
   unproven: 'border-border bg-muted/40 text-muted-foreground',
 };
@@ -41,13 +41,13 @@ function BadgeIcon({
   infoOnly?: boolean;
   legacyStatus?: EdgeStatus;
 }) {
-  if (tone === 'positive' || (!tone && legacyStatus === 'edge')) {
+  if (tone === 'positive') {
     return <TrendingUp className="size-2.5 shrink-0" aria-hidden="true" />;
   }
   if (tone === 'warning' || (!tone && legacyStatus === 'no_edge')) {
     return <FlaskConical className="size-2.5 shrink-0" aria-hidden="true" />;
   }
-  if (infoOnly) {
+  if (infoOnly || (!tone && legacyStatus === 'edge')) {
     return <Info className="size-2.5 shrink-0" aria-hidden="true" />;
   }
   return <CircleHelp className="size-2.5 shrink-0" aria-hidden="true" />;

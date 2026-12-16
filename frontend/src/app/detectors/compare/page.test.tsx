@@ -196,4 +196,24 @@ describe('DetectorVersionComparePage', () => {
     expect(screen.getByText(/only one version/)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /trading days/ })).not.toBeInTheDocument();
   });
+
+  it('shows legacy edge_status labels when /signals/compare sends default market_edge_status with rating_market null (#351)', async () => {
+    api.getVersionCompare.mockResolvedValue({
+      ...COMPARE,
+      horizons: [
+        {
+          ...COMPARE.horizons[0],
+          a: stats(20, { edge_status: 'no_edge', rating_market: null, market_edge_status: 'unproven' }),
+          b: stats(20, { edge_status: 'edge', rating_market: null, market_edge_status: 'unproven' }),
+        },
+      ],
+    });
+    renderPage();
+
+    const h20 = await screen.findByRole('region', { name: '+20 trading days' });
+    const edgeRow = within(h20).getByRole('row', { name: /Edge status/ });
+    expect(within(edgeRow).getByText('No edge')).toBeInTheDocument();
+    expect(within(edgeRow).getByText('Beats random entry')).toBeInTheDocument();
+    expect(within(edgeRow).queryByText('Unproven')).not.toBeInTheDocument();
+  });
 });

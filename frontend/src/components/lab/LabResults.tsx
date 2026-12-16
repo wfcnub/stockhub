@@ -40,7 +40,8 @@ const TRADES_SHOWN = 50;
 const formatRatio = (value: number | null) => (value === null ? '—' : value.toFixed(2));
 
 const EDGE_STYLE: Record<EdgeStatus, string> = {
-  edge: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+  // #351: green is reserved exclusively for 20-bar `actionable`; legacy `edge` stays neutral.
+  edge: 'border-border bg-muted/40 text-muted-foreground',
   no_edge: 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300',
   unproven: 'border-border bg-muted/40 text-muted-foreground',
 };
@@ -253,7 +254,7 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
               const rule = draft.rules[ruleStats.rule_index];
               const stats = edgeQueries[ruleStats.rule_index]?.data?.stats;
               const edge = edgeOf(ruleStats.rule_index);
-              const presentation = stats?.market_edge_status ? describeMarketRating(stats) : null;
+              const presentation = describeMarketRating(stats);
               const actionableSummary = presentation ? formatActionableSummary(stats) : null;
               const pending = edgeQueries[ruleStats.rule_index]?.isPending;
               const badgeLabel = presentation ? presentation.label : edge ? EDGE_STATUS_COPY[edge].label : null;

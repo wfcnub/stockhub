@@ -79,6 +79,7 @@ export function toConfluenceParams(state: ConfluenceUrlState): ConfluenceParams 
     index_code: state.index || undefined,
     min_traded_value: state.minTradedValue ?? undefined,
     include_experimental: state.includeExperimental || undefined,
+    actionable_only: state.actionableOnly || undefined,
     limit: CONFLUENCE_PAGE_SIZE,
     offset: state.page * CONFLUENCE_PAGE_SIZE,
   };
@@ -115,19 +116,6 @@ export function isNoProvenSignalRow(item: Pick<ConfluenceItem, 'score_reason'>):
 }
 
 /**
- * Filters confluence rows when "Actionable only" is active (#351).
- * A row with `actionable === true` is kept even if its legacy pooled `edge_status` is `no_edge`
- * or its legacy `score_reason` is `"no proven signal"`.
- */
-export function filterConfluenceItems<T extends Pick<ConfluenceItem, 'actionable'>>(
-  items: readonly T[],
-  actionableOnly: boolean,
-): T[] {
-  if (!actionableOnly) return [...items];
-  return items.filter((item) => Boolean(item.actionable));
-}
-
-/**
  * True when the current view has no ranked row (#337, #341): either no rows at all, or on the first page
  * every row has `score_reason === "no proven signal"` (those rows sort last, so page 0 having none means the view has none).
  * Actionable rows are never treated as "no proven signal".
@@ -140,9 +128,14 @@ export function hasNoRankedRows(
   return page === 0 && items.every((item) => !item.actionable && isNoProvenSignalRow(item));
 }
 
-/** Heading for the empty-signal state on `/confluence` (#337, #351); never calls a signal "proven". */
-export function noProvenSignalsHeading(indexCode: string): string {
+/** Heading for the empty "Actionable only" view on `/confluence` (#351). */
+export function nothingActionableHeading(indexCode: string): string {
   return indexCode ? `Nothing actionable on ${indexCode} today` : 'Nothing actionable today';
+}
+
+/** Neutral heading for the default `/confluence` view when no row is ranked (#337, #351). */
+export function noRankedSignalsHeading(indexCode: string): string {
+  return indexCode ? `No ranked signals on ${indexCode} right now` : 'No ranked signals right now';
 }
 
 /** One-line note under freshness when every signal in the requested direction lacks a decay window (#331, #341). */

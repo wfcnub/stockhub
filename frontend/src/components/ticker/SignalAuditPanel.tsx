@@ -31,6 +31,7 @@ import {
   formatWinRateDisplay,
   getOutcomeAtHorizon,
   getStatusLabel,
+  hasMarketRating,
   isLowSample,
   marketRatingItemToSignalRating,
   statsScopeFromApi,
@@ -211,7 +212,7 @@ function AuditStatsCard({
           {edge.label}
         </div>
         {edge.detail ? <div className="text-[10px] text-muted-foreground tabular-nums">{edge.detail}</div> : null}
-        {matchedKeys && stats.market_edge_status ? (
+        {matchedKeys && hasMarketRating(stats) ? (
           <div className="flex flex-wrap items-center gap-1.5 pt-1" data-testid="similar-strategy-rating">
             <span className="text-[10px] text-muted-foreground">
               Strategy rating{stats.rating_market_label ? ` (${stats.rating_market_label})` : ''}:
@@ -255,7 +256,7 @@ function PinnedSignalInspector({
           <div className="text-[11px] text-muted-foreground tabular-nums">
             {event.signal_date} · {event.direction} · {event.sub_type}
           </div>
-          {event.market_edge_status ? (
+          {hasMarketRating(event) ? (
             <div className="flex flex-wrap items-center gap-1.5 pt-1" data-testid="pinned-strategy-rating">
               <span className="text-[10px] text-muted-foreground">
                 Strategy rating{event.rating_market_label ? ` (${event.rating_market_label})` : ''}:
@@ -387,7 +388,7 @@ function PinnedSignalInspector({
               </Badge>
             ) : null}
           </div>
-          {similarSignals.stats.market_edge_status ? (
+          {hasMarketRating(similarSignals.stats) ? (
             <div className="flex flex-wrap items-center gap-1.5" data-testid="similar-examples-strategy-rating">
               <span className="text-[10px] text-muted-foreground">
                 Strategy rating
@@ -504,31 +505,41 @@ export function SignalAuditPanel({
               </div>
 
               {marketRatings.length > 0 ? (
-                <ul
-                  className="space-y-1 pl-0.5"
-                  aria-label={`${detector.label} market ratings`}
-                  data-testid={`detector-market-ratings-${detector.id}`}
-                >
-                  {marketRatings.map((row) => {
-                    const signalRating = marketRatingItemToSignalRating(row.rating);
-                    return (
-                      <li
-                        key={`${row.strategyId}-${row.rating.direction}-${row.rating.rating_market}-${row.rating.horizon_bars}`}
-                        className="flex flex-wrap items-center gap-1.5 text-[10px]"
-                      >
-                        <span className="font-medium text-foreground">
-                          {row.strategyLabel} · {row.rating.direction}
-                        </span>
-                        <span className="text-muted-foreground">{row.rating.rating_market_label}</span>
-                        <EdgeStatusBadge
-                          rating={signalRating}
-                          direction={row.rating.direction}
-                          expectancyPct={row.rating.avg_net_return_pct}
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
+                <div className="space-y-1 pl-0.5">
+                  {horizon !== ratingHorizon ? (
+                    <div
+                      className="text-[10px] text-muted-foreground"
+                      data-testid={`detector-rating-horizon-${detector.id}`}
+                    >
+                      20-bar rating
+                    </div>
+                  ) : null}
+                  <ul
+                    className="space-y-1"
+                    aria-label={`${detector.label} market ratings`}
+                    data-testid={`detector-market-ratings-${detector.id}`}
+                  >
+                    {marketRatings.map((row) => {
+                      const signalRating = marketRatingItemToSignalRating(row.rating);
+                      return (
+                        <li
+                          key={`${row.strategyId}-${row.rating.direction}-${row.rating.rating_market}-${row.rating.horizon_bars}`}
+                          className="flex flex-wrap items-center gap-1.5 text-[10px]"
+                        >
+                          <span className="font-medium text-foreground">
+                            {row.strategyLabel} · {row.rating.direction}
+                          </span>
+                          <span className="text-muted-foreground">{row.rating.rating_market_label}</span>
+                          <EdgeStatusBadge
+                            rating={signalRating}
+                            direction={row.rating.direction}
+                            expectancyPct={row.rating.avg_net_return_pct}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               ) : null}
 
               {marketRatings.length === 0 && noEdgeStrategies.length > 0 ? (
@@ -708,7 +719,7 @@ export function SignalAuditPanel({
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Occurrences in view ({events.length})
                 </div>
-                <ul className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                <ul className="max-h-40 space-y-1 overflow-y-auto pr-0.5" data-testid="signal-audit-occurrences">
                   {[...events]
                     .reverse()
                     .slice(0, 12)

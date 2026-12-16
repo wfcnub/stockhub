@@ -127,4 +127,41 @@ describe('EdgeStatusBadge market ratings (#351)', () => {
     expect(badge).toHaveAttribute('data-actionable', 'false');
     expect(badge).toHaveAttribute('data-rating-tone', 'neutral');
   });
+
+  it('falls back to legacy status when rating_market is null, and keeps legacy edge neutral (never green)', () => {
+    const { rerender } = render(
+      <EdgeStatusBadge
+        status="no_edge"
+        rating={{
+          rating_market: null,
+          market_edge_status: 'unproven',
+          profit_status: 'unproven',
+          actionable: false,
+          info_only: false,
+        }}
+      />,
+    );
+    expect(screen.getByText('No edge')).toBeInTheDocument();
+    expect(screen.queryByText('Unproven')).not.toBeInTheDocument();
+
+    rerender(
+      <EdgeStatusBadge
+        status="edge"
+        rating={{
+          rating_market: null,
+          market_edge_status: 'unproven',
+          profit_status: 'unproven',
+          actionable: false,
+          info_only: false,
+        }}
+      />,
+    );
+    const badge = document.querySelector('[data-edge-status="edge"]');
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent('Beats random entry');
+    expect(badge?.className).toContain('text-muted-foreground');
+    expect(badge?.className).not.toContain('text-positive');
+    expect(badge?.className).not.toContain('border-positive');
+    expect(badge?.className).not.toContain('text-teal-800');
+  });
 });

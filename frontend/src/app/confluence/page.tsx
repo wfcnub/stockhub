@@ -18,10 +18,10 @@ import {
   CONFLUENCE_PATH,
   MIN_TRADED_VALUE_OPTIONS,
   buildConfluenceSearchParams,
-  filterConfluenceItems,
   hasNoRankedRows,
   noProvenEdge,
-  noProvenSignalsHeading,
+  noRankedSignalsHeading,
+  nothingActionableHeading,
   parseConfluenceUrlState,
   toConfluenceParams,
   type ConfluenceDirection,
@@ -50,16 +50,15 @@ function ConfluenceContent() {
   };
 
   const data = result.data;
-  const rawItems = data?.items ?? [];
-  const items = filterConfluenceItems(rawItems, state.actionableOnly);
-  const total = state.actionableOnly ? items.length : (data?.total ?? 0);
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
   const lastPage = Math.max(0, Math.ceil(total / CONFLUENCE_PAGE_SIZE) - 1);
   const from = total === 0 ? 0 : state.page * CONFLUENCE_PAGE_SIZE + 1;
   const to = Math.min(total, (state.page + 1) * CONFLUENCE_PAGE_SIZE);
-  const showNothingActionable = Boolean(data) && state.actionableOnly && items.length === 0;
-  const showNoRankedNotice = Boolean(data) && !showNothingActionable && hasNoRankedRows(items, state.page);
+  const showNothingActionable = Boolean(data) && state.actionableOnly && total === 0 && items.length === 0;
+  const showNoRankedNotice = Boolean(data) && !state.actionableOnly && hasNoRankedRows(items, state.page);
   const showNoProvenEdgeNotice =
-    Boolean(data) && !showNothingActionable && !showNoRankedNotice && items.length > 0 && noProvenEdge(items);
+    Boolean(data) && !state.actionableOnly && !showNoRankedNotice && items.length > 0 && noProvenEdge(items);
 
   return (
     <ControlShell activeSection="confluence" title={TITLE} subtitle={SUBTITLE}>
@@ -200,7 +199,7 @@ function ConfluenceContent() {
               data-testid="confluence-nothing-actionable"
               className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
             >
-              <p className="font-semibold text-foreground">{noProvenSignalsHeading(state.index)}</p>
+              <p className="font-semibold text-foreground">{nothingActionableHeading(state.index)}</p>
               <p className="mt-1 text-xs text-muted-foreground">{NOTHING_ACTIONABLE_DETAIL}</p>
             </div>
           ) : showNoRankedNotice ? (
@@ -209,7 +208,7 @@ function ConfluenceContent() {
               data-testid="confluence-no-scored-notice"
               className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
             >
-              <p className="font-semibold text-foreground">{noProvenSignalsHeading(state.index)}</p>
+              <p className="font-semibold text-foreground">{noRankedSignalsHeading(state.index)}</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {items.length > 0
                   ? 'Every ticker listed below has only no-edge signals in this direction.'
@@ -221,7 +220,7 @@ function ConfluenceContent() {
               data-testid="confluence-no-proven-edge-notice"
               className="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground"
             >
-              No live signal on this page is actionable today; rows are ordered by agreement count and freshness.
+              No live signal on this page has edge credit; rows are ordered by agreement count and freshness.
             </p>
           ) : null}
 

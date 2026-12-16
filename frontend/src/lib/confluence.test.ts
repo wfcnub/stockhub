@@ -9,7 +9,8 @@ import {
   hasNoRankedRows,
   hasZeroFreshnessOnly,
   noProvenEdge,
-  noProvenSignalsHeading,
+  noRankedSignalsHeading,
+  nothingActionableHeading,
   parseConfluenceUrlState,
   strategyLabel,
   toConfluenceParams,
@@ -46,14 +47,24 @@ describe('confluence URL state', () => {
     expect(parse('min_traded_value=abc').minTradedValue).toBeNull();
   });
 
-  it('builds API params with a 50-row page', () => {
+  it('builds API params with a 50-row page and forwards actionable_only to the server', () => {
     expect(toConfluenceParams({ ...DEFAULT_CONFLUENCE_STATE, page: 2 })).toEqual({
       direction: 'bullish',
       index_code: undefined,
       min_traded_value: undefined,
       include_experimental: undefined,
+      actionable_only: undefined,
       limit: 50,
       offset: 100,
+    });
+    expect(toConfluenceParams({ ...DEFAULT_CONFLUENCE_STATE, actionableOnly: true })).toEqual({
+      direction: 'bullish',
+      index_code: undefined,
+      min_traded_value: undefined,
+      include_experimental: undefined,
+      actionable_only: true,
+      limit: 50,
+      offset: 0,
     });
   });
 });
@@ -102,8 +113,10 @@ describe('confluence copy', () => {
     // Page 2+ can contain trailing no-proven-signal rows even when page 1 had ranked rows.
     expect(hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON, actionable: false }], 1)).toBe(false);
 
-    expect(noProvenSignalsHeading('LQ45')).toBe('Nothing actionable on LQ45 today');
-    expect(noProvenSignalsHeading('')).toBe('Nothing actionable today');
+    expect(noRankedSignalsHeading('LQ45')).toBe('No ranked signals on LQ45 right now');
+    expect(noRankedSignalsHeading('')).toBe('No ranked signals right now');
+    expect(nothingActionableHeading('LQ45')).toBe('Nothing actionable on LQ45 today');
+    expect(nothingActionableHeading('')).toBe('Nothing actionable today');
   });
 
   it('shows the zero-freshness note only for ranked rows where no signal in the requested direction has a decay window (#331, #336, #341)', () => {

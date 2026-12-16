@@ -1681,10 +1681,12 @@ function confluence(q) {
     return [404, { detail: `Index '${indexCode}' not found` }];
   const minTraded = Number(q.get('min_traded_value') || 0);
   const experimental = ['1', 'true'].includes((q.get('include_experimental') || '').toLowerCase());
+  const actionableOnly = ['1', 'true'].includes((q.get('actionable_only') || '').toLowerCase());
   const limit = Number(q.get('limit') || 50);
   const offset = Number(q.get('offset') || 0);
   const rows = CONFLUENCE_ITEMS[direction]
-    .filter((x) => experimental || !x.experimental)
+    .filter((x) => actionableOnly || experimental || !x.experimental)
+    .filter((x) => !actionableOnly || Boolean(x.actionable))
     .filter((x) => !indexCode || indexCode === 'JCI' || x.index_code === indexCode)
     .filter((x) => !minTraded || (x.median_traded_value_20d ?? 0) >= minTraded)
     .sort((a, b) => {

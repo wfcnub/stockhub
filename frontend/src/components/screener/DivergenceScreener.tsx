@@ -30,7 +30,7 @@ import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatPrice } from '@/lib/format';
 import {
   NOTHING_ACTIONABLE_DETAIL,
-  NOTHING_ACTIONABLE_HEADING,
+  NO_ACTIONABLE_DIVERGENCE_HEADING,
   resolveTickerEdgeStatus,
   resolveStrategyMaturity,
   resolveStrategyTrackRecord,
@@ -457,7 +457,7 @@ export function DivergenceScreener({
           data-testid="screener-nothing-actionable"
           className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
         >
-          <p className="font-semibold text-foreground">{NOTHING_ACTIONABLE_HEADING}</p>
+          <p className="font-semibold text-foreground">{NO_ACTIONABLE_DIVERGENCE_HEADING}</p>
           <p className="mt-1 text-xs text-muted-foreground">{NOTHING_ACTIONABLE_DETAIL}</p>
         </div>
       ) : null}
@@ -471,7 +471,7 @@ export function DivergenceScreener({
           }
           isLoading={isLoading}
           loadingLabel="Loading divergence signals..."
-          emptyMessage={actionableOnly ? NOTHING_ACTIONABLE_HEADING : 'No divergence signals match this filter.'}
+          emptyMessage={actionableOnly ? NO_ACTIONABLE_DIVERGENCE_HEADING : 'No divergence signals match this filter.'}
           renderExpandedRow={renderExpandedRow}
         />
       </Card>

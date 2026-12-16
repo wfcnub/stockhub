@@ -110,7 +110,7 @@ function ValueCell({ stats, value, ci }: { stats: AuditStats; value: string; ci:
 }
 
 function EdgeCell({ stats }: { stats: AuditStats }) {
-  const presentation = stats.market_edge_status ? describeMarketRating(stats) : null;
+  const presentation = describeMarketRating(stats);
   const legacyStatus = toEdgeStatus(stats.edge_status);
   const label = presentation ? presentation.label : legacyStatus ? EDGE_STATUS_COPY[legacyStatus].label : null;
   const description = presentation

@@ -322,6 +322,7 @@ describe('per-market, per-direction ratings (#351, #353)', () => {
     expect(losing?.tone).toBe('neutral');
 
     const unprovenProfit = describeMarketRating({
+      rating_market: 'IDX',
       market_edge_status: 'edge',
       profit_status: 'unproven',
       actionable: false,
@@ -331,6 +332,7 @@ describe('per-market, per-direction ratings (#351, #353)', () => {
     expect(unprovenProfit?.tone).toBe('neutral');
 
     const infoOnly60 = describeMarketRating({
+      rating_market: 'IDX',
       market_edge_status: 'edge',
       profit_status: 'profitable',
       actionable: true,
@@ -339,11 +341,24 @@ describe('per-market, per-direction ratings (#351, #353)', () => {
     expect(infoOnly60?.actionable).toBe(false);
     expect(infoOnly60?.tone).toBe('neutral');
     expect(infoOnly60?.label).toContain('(info only)');
+
+    // Payloads without rating_market (e.g. /signals/summary, /signals/compare) are not market ratings.
+    expect(
+      describeMarketRating({
+        rating_market: null,
+        market_edge_status: 'unproven',
+        profit_status: 'unproven',
+        edge_status: 'no_edge',
+        actionable: false,
+        info_only: false,
+      }),
+    ).toBeNull();
   });
 
   it('formats the net/excess range and market signal count next to the positive badge', () => {
     expect(
       formatActionableSummary({
+        rating_market: 'IDX',
         actionable: true,
         info_only: false,
         market_avg_net_return_pct: 4.27,
@@ -355,8 +370,15 @@ describe('per-market, per-direction ratings (#351, #353)', () => {
         market_sample_count: 8055,
       }),
     ).toBe('+4.3% after costs (range +1.9% to +6.7%), +2.8% vs random entries (range +0.1% to +5.5%), 8,055 signals');
-    expect(formatActionableSummary({ actionable: false, info_only: false, market_sample_count: 8055 })).toBeNull();
-    expect(formatActionableSummary({ actionable: true, info_only: true, market_sample_count: 8055 })).toBeNull();
+    expect(
+      formatActionableSummary({ rating_market: 'IDX', actionable: false, info_only: false, market_sample_count: 8055 }),
+    ).toBeNull();
+    expect(
+      formatActionableSummary({ rating_market: 'IDX', actionable: true, info_only: true, market_sample_count: 8055 }),
+    ).toBeNull();
+    expect(
+      formatActionableSummary({ rating_market: null, actionable: true, info_only: false, market_sample_count: 8055 }),
+    ).toBeNull();
   });
 
   it('formats stock average move only for bearish signals', () => {

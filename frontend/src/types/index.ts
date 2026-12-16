@@ -255,6 +255,7 @@ export interface ConfluenceParams {
   index_code?: string;
   min_traded_value?: number;
   include_experimental?: boolean;
+  actionable_only?: boolean;
   limit?: number;
   offset?: number;
 }

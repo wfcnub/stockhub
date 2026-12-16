@@ -271,8 +271,19 @@ export const ACTIONABLE_FILTER_LABEL = 'Actionable only';
 export const LOSES_LESS_THAN_RANDOM_LABEL = 'Loses less than random';
 export const EDGE_UNPROVEN_PROFIT_LABEL = 'Beats random entries, profit not proven';
 export const NOTHING_ACTIONABLE_HEADING = 'Nothing actionable today';
+export const NO_ACTIONABLE_DIVERGENCE_HEADING = 'No actionable divergence signals today';
+export const NO_ACTIONABLE_TRIANGLE_HEADING = 'No actionable triangle signals today';
 export const NOTHING_ACTIONABLE_DETAIL =
   'No signals in this view beat a random entry and are profitable after costs at the 20-bar horizon. An empty list is a normal result.';
+
+/**
+ * True only when the API attached a real per-market rating (`rating_market` is non-empty).
+ * Endpoints without market ratings (such as `/signals/summary` and `/signals/compare`) send the default
+ * `market_edge_status: "unproven"` with `rating_market: null`; those must fall back to the legacy `edge_status`.
+ */
+export function hasMarketRating(rating: Pick<SignalMarketRating, 'rating_market'> | null | undefined): boolean {
+  return typeof rating?.rating_market === 'string' && rating.rating_market.trim().length > 0;
+}
 
 function formatRatedOnSuffix(
   rating: Pick<SignalMarketRating, 'rating_market_label' | 'block_count' | 'block_unit'>,
@@ -298,10 +309,8 @@ function formatRatedOnSuffix(
  * - 60-bar (`info_only === true`) is information only and never gets a positive badge.
  */
 export function describeMarketRating(rating: SignalMarketRating | null | undefined): MarketRatingPresentation | null {
-  if (!rating) return null;
-  const marketEdge = toEdgeStatus(rating.market_edge_status);
-  const legacyEdge = toEdgeStatus(rating.edge_status);
-  const edgeStatus = marketEdge ?? legacyEdge;
+  if (!rating || !hasMarketRating(rating)) return null;
+  const edgeStatus = toEdgeStatus(rating.market_edge_status);
   if (!edgeStatus) return null;
 
   const profitStatus = toProfitStatus(rating.profit_status);
@@ -422,7 +431,7 @@ export const STOCK_AVG_MOVE_HINT =
  * (`actionable === true`) badge (#351 Mirabel sign-off). Reads only `market_*` fields, never legacy pooled counts.
  */
 export function formatActionableSummary(rating: SignalMarketRating | null | undefined): string | null {
-  if (!rating || !rating.actionable || rating.info_only) return null;
+  if (!rating || !hasMarketRating(rating) || !rating.actionable || rating.info_only) return null;
   const parts: string[] = [];
 
   if (typeof rating.market_avg_net_return_pct === 'number' && Number.isFinite(rating.market_avg_net_return_pct)) {

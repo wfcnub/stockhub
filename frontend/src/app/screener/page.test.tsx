@@ -825,7 +825,7 @@ describe('screener URL defaults', () => {
       expect(screen.getByText('Beats random and profitable')).toBeInTheDocument();
     });
 
-    it('shows a calm "Nothing actionable today" state when Actionable only matches zero rows (#351)', async () => {
+    it('shows view-specific "No actionable ... signals today" states when Actionable only matches zero rows (#351)', async () => {
       api.getTriangleScreener.mockResolvedValue({
         lookback_days: 7,
         count: 1,
@@ -833,6 +833,8 @@ describe('screener URL defaults', () => {
           {
             ...triangleRow('TBEAR', 'edge'),
             breakout_direction: 'bearish',
+            rating_market: 'US_EQ',
+            rating_market_label: 'US stocks',
             market_edge_status: 'edge',
             profit_status: 'losing',
             actionable: false,
@@ -843,14 +845,37 @@ describe('screener URL defaults', () => {
       });
 
       const user = userEvent.setup();
-      renderScreener('?mode=triangle');
+      const { unmount } = renderScreener('?mode=triangle');
       expect(await screen.findByRole('link', { name: 'TBEAR' })).toBeInTheDocument();
       expect(screen.getByText('Loses less than random')).toBeInTheDocument();
       expect(screen.getByTestId('stock-avg-move')).toHaveTextContent('stock avg +0.77%');
 
       await user.click(screen.getByRole('switch', { name: 'Actionable only' }));
-      expect(await screen.findByTestId('screener-nothing-actionable')).toHaveTextContent('Nothing actionable today');
+      expect(await screen.findByTestId('screener-nothing-actionable')).toHaveTextContent(
+        'No actionable triangle signals today',
+      );
       expect(screen.queryByRole('link', { name: 'TBEAR' })).not.toBeInTheDocument();
+      unmount();
+
+      api.getDivergenceScreener.mockResolvedValue({
+        lookback_days: 7,
+        count: 1,
+        results: [
+          {
+            ...divergenceRow('DLOSS', 'BULLISH_CONFIRMED', 'unproven'),
+            rating_market: 'IDX',
+            rating_market_label: 'IDX',
+            market_edge_status: 'unproven',
+            profit_status: 'unproven',
+            actionable: false,
+            info_only: false,
+          },
+        ],
+      });
+      renderScreener('?actionable=1');
+      expect(await screen.findByTestId('screener-nothing-actionable')).toHaveTextContent(
+        'No actionable divergence signals today',
+      );
     });
   });
 });

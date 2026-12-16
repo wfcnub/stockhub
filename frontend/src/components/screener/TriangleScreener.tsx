@@ -28,7 +28,7 @@ import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatNumber } from '@/lib/format';
 import {
   NOTHING_ACTIONABLE_DETAIL,
-  NOTHING_ACTIONABLE_HEADING,
+  NO_ACTIONABLE_TRIANGLE_HEADING,
   getTriangleConfidenceTier,
   getTriangleVolumeTier,
   resolveTickerEdgeStatus,
@@ -453,7 +453,7 @@ export function TriangleScreener({
           data-testid="screener-nothing-actionable"
           className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
         >
-          <p className="font-semibold text-foreground">{NOTHING_ACTIONABLE_HEADING}</p>
+          <p className="font-semibold text-foreground">{NO_ACTIONABLE_TRIANGLE_HEADING}</p>
           <p className="mt-1 text-xs text-muted-foreground">{NOTHING_ACTIONABLE_DETAIL}</p>
         </div>
       ) : null}
@@ -467,7 +467,7 @@ export function TriangleScreener({
           }
           isLoading={isLoading}
           loadingLabel="Loading triangle signals..."
-          emptyMessage={actionableOnly ? NOTHING_ACTIONABLE_HEADING : 'No triangle signals match this filter.'}
+          emptyMessage={actionableOnly ? NO_ACTIONABLE_TRIANGLE_HEADING : 'No triangle signals match this filter.'}
           renderExpandedRow={renderExpandedRow}
         />
       </Card>

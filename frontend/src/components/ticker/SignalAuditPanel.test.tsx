@@ -458,5 +458,72 @@ describe('SignalAuditPanel', () => {
     expect(pinnedRating).toHaveTextContent('Strategy rating (IDX):');
     expect(pinnedRating).toHaveTextContent('Loses less than random');
     expect(pinnedRating).toHaveTextContent('stock avg +2.20%');
+    expect(screen.queryByTestId('detector-rating-horizon-volatility_squeeze')).not.toBeInTheDocument();
+  });
+
+  it('labels the detector list ratings as "20-bar rating" when 5 or 10 bars is selected and omits strategy rating when rating_market is null', () => {
+    const twoWayDetectors = [
+      {
+        ...HYDRATED_DETECTORS[0],
+        id: 'volatility_squeeze',
+        label: 'Volatility squeeze',
+        strategies: [
+          {
+            id: 'release',
+            maturity: 'experimental' as const,
+            edge_status: 'edge' as const,
+            track_record: null,
+            market_ratings: [
+              {
+                rating_market: 'IDX',
+                rating_market_label: 'IDX',
+                direction: 'bullish' as const,
+                horizon_bars: 20,
+                sample_count: 8055,
+                block_count: 71,
+                block_unit: 'month' as const,
+                avg_net_return_pct: 4.27,
+                net_ci_low: 1.86,
+                net_ci_high: 6.69,
+                avg_excess_return_pct: 2.83,
+                excess_ci_low: 0.12,
+                excess_ci_high: 5.53,
+                stock_avg_return_pct: 4.65,
+                market_edge_status: 'edge' as const,
+                profit_status: 'profitable' as const,
+                actionable: true,
+                info_only: false,
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    render(
+      <SignalAuditPanel
+        symbol="BBCA"
+        homeIndex="JCI"
+        detectors={twoWayDetectors}
+        histLayers={['volatility_squeeze']}
+        horizon={10}
+        selectedSignalId="102"
+        history={LOW_SAMPLE_HISTORY}
+        selectedEvent={{
+          ...SAMPLE_EVENT,
+          rating_market: null,
+          market_edge_status: 'unproven',
+          profit_status: 'unproven',
+          actionable: false,
+          info_only: false,
+        }}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('detector-rating-horizon-volatility_squeeze')).toHaveTextContent('20-bar rating');
+    expect(screen.queryByTestId('pinned-strategy-rating')).not.toBeInTheDocument();
   });
 });
