@@ -41,6 +41,10 @@ function makeStats(overrides: Partial<AuditStats> = {}): AuditStats {
     avg_mae_pct: -2.1,
     low_sample: false,
     edge_status: 'unproven',
+    market_edge_status: 'unproven',
+    profit_status: 'unproven',
+    actionable: false,
+    info_only: false,
     ...overrides,
   };
 }
@@ -126,6 +130,10 @@ describe('buildSignalMarkers & chart interaction lookup', () => {
           bars_to_target: null,
         },
       },
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
     },
     {
       id: 1,
@@ -156,6 +164,10 @@ describe('buildSignalMarkers & chart interaction lookup', () => {
           bars_to_target: 12,
         },
       },
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
     },
   ];
 

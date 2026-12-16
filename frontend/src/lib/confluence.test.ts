@@ -104,6 +104,10 @@ describe('confluence copy', () => {
       edge_status: 'unproven' as const,
       edge_window_bars: null,
       half_edge_bars: null,
+      market_edge_status: 'unproven' as const,
+      profit_status: 'unproven' as const,
+      actionable: false,
+      info_only: false,
     };
     const withWindow = { ...noWindow, event_id: 2, edge_window_bars: 20, half_edge_bars: 10 };
     const oppositeWithWindow = {

@@ -32,6 +32,10 @@ function stats(overrides: Partial<AuditStats> = {}): AuditStats {
     baseline_excess_ci_high: 0.4,
     low_sample: false,
     edge_status: 'unproven',
+    market_edge_status: 'unproven',
+    profit_status: 'unproven',
+    actionable: false,
+    info_only: false,
     ...overrides,
   };
 }

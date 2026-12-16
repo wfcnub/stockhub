@@ -122,6 +122,10 @@ const SAMPLE_EVENT: SignalHistoryEvent = {
       bars_to_target: null,
     },
   },
+  market_edge_status: 'unproven',
+  profit_status: 'unproven',
+  actionable: false,
+  info_only: false,
 };
 
 const EMPTY_HISTORY: TickerSignalHistoryResponse = {
@@ -157,6 +161,10 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mae_pct: -3.2,
       low_sample: true,
       edge_status: 'unproven',
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
     },
   },
   view_summary: {
@@ -179,6 +187,10 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mae_pct: -3.5,
       low_sample: true,
       edge_status: 'unproven',
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
     },
   },
   similar_summary: {
@@ -201,6 +213,10 @@ const LOW_SAMPLE_HISTORY: TickerSignalHistoryResponse = {
       avg_mae_pct: -2.9,
       low_sample: false,
       edge_status: 'unproven',
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
       matched_keys: { sub_type: 'hidden', grade: 'neutral' },
     },
   },
