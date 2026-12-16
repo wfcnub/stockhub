@@ -82,6 +82,7 @@ if [[ "${1:-}" == "--apply-locked" ]]; then
   exit 0
 fi
 
+SELF="$(readlink -f "$0")" # absolute, because flock re-runs this script after the cd below
 cd "$DIR"
 exec 9>"$DIR/.deploy.lock"
 flock -n 9 || { echo "another deploy is running"; exit 0; }
@@ -116,10 +117,10 @@ if [[ "${DEPLOY_SKIP_REGISTRY:-0}" != "1" ]]; then
   done
 
   echo "deploying $version (was ${current:-none})"
-  for name in backend frontend; do
-    docker pull "$IMAGE_PREFIX-$name:$version" 9>&-
-  done
   curl -fsSL "$RAW_URL/$tag/docker-compose.prod.yml" -o "$DIR/docker-compose.prod.yml.new" 9>&-
+  # Pull every service image, not only ours: `postgres:18-alpine` is a moving tag, so this is how the
+  # database gets its patch releases. The shell's STOCKHUB_TAG wins over the env file.
+  STOCKHUB_TAG="$version" docker compose -f "$DIR/docker-compose.prod.yml.new" --env-file "$DIR/.env" pull 9>&-
 else
   echo "deploying $version (was ${current:-none})"
 fi
@@ -129,7 +130,7 @@ fi
 # Exit code 75 means heavy-job.lock was busy -> defer cleanly (exit 0) until the next timer tick.
 mkdir -p "$(dirname "$HEAVY_LOCK_FILE")"
 set +e
-flock -o -E 75 -w "$HEAVY_LOCK_TIMEOUT" "$HEAVY_LOCK_FILE" "$0" --apply-locked "$version" "${current:-}" 9>&-
+flock -o -E 75 -w "$HEAVY_LOCK_TIMEOUT" "$HEAVY_LOCK_FILE" "$SELF" --apply-locked "$version" "${current:-}" 9>&-
 rc=$?
 set -e
 

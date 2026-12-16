@@ -541,6 +541,35 @@ flock -n "$DWORK/opt/.deploy.lock" true || fail ".deploy.lock remained held afte
 STOCKHUB_LOCK_TIMEOUT=2 bash "$DEPLOY_DIR/heavy-job.sh" true || fail "heavy-job.lock remained held after SIGKILL"
 echo "SIGKILL lock release verified"
 
+# (d) The registry path pulls every compose image (the database too) before it asks for heavy-job.lock,
+# and a relative script path works.
+cat > "$DWORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "-o" ]]; then printf 'services: {new: {}}\n' > "$2"; exit 0; fi
+  shift
+done
+exit 1
+EOF
+chmod +x "$DWORK/bin/curl"
+printf 'v1.0.3\n' > "$DWORK/opt/pin"
+run_relative() {
+  (cd "$DEPLOY_DIR" && PATH="$DWORK/bin:$PATH" DLOG="$DLOG" STOCKHUB_DIR="$DWORK/opt" DEPLOY_HEAVY_LOCK_TIMEOUT=1 ./deploy.sh 2>&1)
+}
+: > "$DLOG"
+(
+  exec 8>"$STOCKHUB_LOCK_FILE"
+  flock -x 8
+  pull_out="$(run_relative 8>&-)"
+  grep -q 'deferring deploy of 1.0.3' <<<"$pull_out" || fail "deploy.sh did not defer after the pull: $pull_out"
+)
+[[ "$(sed -E 's/.*cmd=([^ ]*).*/\1/' "$DLOG")" == "pull" ]] || fail "expected only a compose pull before the lock: $(cat "$DLOG")"
+run_relative >/dev/null || fail "deploy.sh failed when started with a relative path"
+[[ "$(cat "$DWORK/opt/deployed-tag")" == "1.0.3" ]] || fail "deploy with a relative path did not complete"
+grep -q 'new' "$DWORK/opt/docker-compose.prod.yml" || fail "the new compose file was not installed"
+echo "compose pull before the lock and relative path verified"
+
 echo "== #361: host-units.sh install and read-only drift check"
 HWORK="$WORK/host-units-test"
 HBIN="$HWORK/bin"
