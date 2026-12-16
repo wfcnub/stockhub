@@ -18,6 +18,8 @@ export interface ConfluenceUrlState {
   /** Minimum 20-day median traded value in rupiah, or `null` for no minimum. */
   minTradedValue: number | null;
   includeExperimental: boolean;
+  /** Show only rows with an actionable 20-bar signal (#351). */
+  actionableOnly: boolean;
   /** Zero-based page. */
   page: number;
 }
@@ -27,6 +29,7 @@ export const DEFAULT_CONFLUENCE_STATE: ConfluenceUrlState = {
   index: '',
   minTradedValue: null,
   includeExperimental: false,
+  actionableOnly: false,
   page: 0,
 };
 
@@ -53,6 +56,7 @@ export function parseConfluenceUrlState(get: ParamGetter): ConfluenceUrlState {
     index,
     minTradedValue,
     includeExperimental: parseBooleanParam(get('include_experimental')),
+    actionableOnly: parseBooleanParam(get('actionable_only')),
     page,
   };
 }
@@ -64,6 +68,7 @@ export function buildConfluenceSearchParams(state: ConfluenceUrlState): string {
   if (state.index) params.set('index_code', state.index);
   if (state.minTradedValue !== null) params.set('min_traded_value', String(state.minTradedValue));
   if (state.includeExperimental) params.set('include_experimental', 'true');
+  if (state.actionableOnly) params.set('actionable_only', 'true');
   if (state.page > 0) params.set('page', String(state.page + 1));
   return params.toString();
 }
@@ -74,6 +79,7 @@ export function toConfluenceParams(state: ConfluenceUrlState): ConfluenceParams 
     index_code: state.index || undefined,
     min_traded_value: state.minTradedValue ?? undefined,
     include_experimental: state.includeExperimental || undefined,
+    actionable_only: state.actionableOnly || undefined,
     limit: CONFLUENCE_PAGE_SIZE,
     offset: state.page * CONFLUENCE_PAGE_SIZE,
   };
@@ -112,15 +118,24 @@ export function isNoProvenSignalRow(item: Pick<ConfluenceItem, 'score_reason'>):
 /**
  * True when the current view has no ranked row (#337, #341): either no rows at all, or on the first page
  * every row has `score_reason === "no proven signal"` (those rows sort last, so page 0 having none means the view has none).
+ * Actionable rows are never treated as "no proven signal".
  */
-export function hasNoRankedRows(items: readonly Pick<ConfluenceItem, 'score_reason'>[], page: number): boolean {
+export function hasNoRankedRows(
+  items: readonly Pick<ConfluenceItem, 'score_reason' | 'actionable'>[],
+  page: number,
+): boolean {
   if (items.length === 0) return true;
-  return page === 0 && items.every(isNoProvenSignalRow);
+  return page === 0 && items.every((item) => !item.actionable && isNoProvenSignalRow(item));
 }
 
-/** Heading for the empty-signal state on `/confluence` (#337); neutral wording when "All indexes" is selected. */
-export function noProvenSignalsHeading(indexCode: string): string {
-  return indexCode ? `No proven signals on ${indexCode} right now` : 'No proven signals right now';
+/** Heading for the empty "Actionable only" view on `/confluence` (#351). */
+export function nothingActionableHeading(indexCode: string): string {
+  return indexCode ? `Nothing actionable on ${indexCode} today` : 'Nothing actionable today';
+}
+
+/** Neutral heading for the default `/confluence` view when no row is ranked (#337, #351). */
+export function noRankedSignalsHeading(indexCode: string): string {
+  return indexCode ? `No ranked signals on ${indexCode} right now` : 'No ranked signals right now';
 }
 
 /** One-line note under freshness when every signal in the requested direction lacks a decay window (#331, #341). */

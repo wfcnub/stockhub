@@ -185,6 +185,38 @@ export interface WithEdgeStatus {
   edge_status?: EdgeStatus | null;
 }
 
+// ============ Per-market, per-direction calendar-block ratings (#351, #352, #353) ============
+
+export const PROFIT_STATUSES = ['profitable', 'losing', 'unproven'] as const;
+export type ProfitStatus = (typeof PROFIT_STATUSES)[number];
+
+export type RatingBlockUnit = 'month' | 'quarter';
+
+export type MarketRatingItem = Schemas['MarketRatingItemResponse'];
+
+/** Common market-rating fields exposed alongside legacy `edge_status` on signals, rows, and stats. */
+export interface SignalMarketRating {
+  rating_market?: string | null;
+  rating_market_label?: string | null;
+  market_edge_status?: EdgeStatus | null;
+  profit_status?: ProfitStatus | null;
+  actionable?: boolean;
+  info_only?: boolean;
+  block_count?: number | null;
+  block_unit?: RatingBlockUnit | null;
+  net_ci_low?: number | null;
+  net_ci_high?: number | null;
+  /** Market-rating sample count (never fall back to legacy pooled `sample_count` or `n`). */
+  market_sample_count?: number | null;
+  market_avg_net_return_pct?: number | null;
+  market_avg_excess_return_pct?: number | null;
+  market_excess_ci_low?: number | null;
+  market_excess_ci_high?: number | null;
+  stock_avg_return_pct?: number | null;
+  /** Legacy pooled/home-index edge_status (#186), kept untouched for #342 compatibility. */
+  edge_status?: EdgeStatus | null;
+}
+
 // ============ Signal History & Detector Registry ============
 
 export type DetectorMaturity = Schemas['DetectorRegistryItemResponse']['maturity'];
@@ -223,6 +255,7 @@ export interface ConfluenceParams {
   index_code?: string;
   min_traded_value?: number;
   include_experimental?: boolean;
+  actionable_only?: boolean;
   limit?: number;
   offset?: number;
 }

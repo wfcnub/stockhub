@@ -11,11 +11,13 @@ import { AmountCurrencyProvider, AmountCurrencyToggle } from '@/components/scree
 import { MarketFilterBar } from '@/components/screener/MarketFilterBar';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
-import { applyEdgeGate, resolveTickerEdgeStatus } from '@/lib/signalAudit';
+import { ACTIONABLE_FILTER_LABEL, applyScreenerRatingFilter, resolveTickerEdgeStatus } from '@/lib/signalAudit';
 import { applyMarketParams, liquidityCurrency } from '@/lib/markets';
 import type { MarketFilter } from '@/lib/markets';
 import {
@@ -90,6 +92,7 @@ function ScreenerContent() {
   const [lookbackDays, setLookbackDays] = useState(initial.lookbackDays);
   const [minTradedValue, setMinTradedValue] = useState<number | null>(initial.minTradedValue);
   const [showExperimental, setShowExperimental] = useState(initial.showExperimental);
+  const [actionableOnly, setActionableOnly] = useState(initial.actionableOnly);
   const [market, setMarket] = useState<MarketFilter>(initial.market);
   const liquidity = liquidityCurrency(market);
   const [divergenceSettings, setDivergenceSettings] = useState<DivergenceSettings>(initial.divergence);
@@ -226,6 +229,7 @@ function ScreenerContent() {
       lookbackDays,
       minTradedValue,
       showExperimental,
+      actionableOnly,
       market,
       divergence: {
         pivotLeft: pivotLeftWindow,
@@ -265,6 +269,7 @@ function ScreenerContent() {
     lookbackDays,
     minTradedValue,
     showExperimental,
+    actionableOnly,
     market,
     pivotLeftWindow,
     confirmedRightMin,
@@ -293,34 +298,42 @@ function ScreenerContent() {
     [detectorsResult.data?.detectors],
   );
 
-  // Edge gate (#186): `no_edge` rows are hidden unless the user opts into experimental signals.
+  // Market rating filter (#351) + legacy edge gate (#186): "Actionable only" shows every `actionable` row even
+  // when its legacy pooled `edge_status` is `no_edge`; default mode also never hides an `actionable` row.
   const divergenceGate = useMemo(
     () =>
-      applyEdgeGate(
+      applyScreenerRatingFilter(
         filterDivergenceResults(divergenceResults, {
           strategy: strategyFilter,
           signal: signalFilter,
           grade: gradeFilter,
         }),
-        showExperimental,
-        (item) => resolveTickerEdgeStatus(item.edge_status),
+        { actionableOnly, showExperimental },
+        {
+          getLegacyEdgeStatus: (item) => resolveTickerEdgeStatus(item.edge_status),
+          isActionable: (item) => Boolean(item.actionable),
+        },
       ),
-    [gradeFilter, divergenceResults, signalFilter, strategyFilter, showExperimental],
+    [actionableOnly, gradeFilter, divergenceResults, signalFilter, strategyFilter, showExperimental],
   );
   const filteredDivergenceResults = divergenceGate.visible;
 
   const triangleGate = useMemo(
     () =>
-      applyEdgeGate(
+      applyScreenerRatingFilter(
         filterTriangleResults(
           triangleResults,
           { type: triangleTypeFilter, direction: triangleDirectionFilter, minConfidence: triangleMinConfidence },
           effectiveTriangleState,
         ),
-        showExperimental,
-        (item) => resolveTickerEdgeStatus(item.edge_status),
+        { actionableOnly, showExperimental },
+        {
+          getLegacyEdgeStatus: (item) => resolveTickerEdgeStatus(item.edge_status),
+          isActionable: (item) => Boolean(item.actionable),
+        },
       ),
     [
+      actionableOnly,
       effectiveTriangleState,
       triangleResults,
       triangleTypeFilter,
@@ -334,6 +347,11 @@ function ScreenerContent() {
 
   const handleShowExperimentalChange = (checked: boolean) => {
     setShowExperimental(checked);
+    setPage(0);
+  };
+
+  const handleActionableOnlyChange = (checked: boolean) => {
+    setActionableOnly(checked);
     setPage(0);
   };
 
@@ -454,12 +472,20 @@ function ScreenerContent() {
             </TabsList>
           </Tabs>
           {mode !== 'fundamentals' ? (
-            <EdgeGateToggle
-              checked={showExperimental}
-              onCheckedChange={handleShowExperimentalChange}
-              hiddenCount={activeHiddenCount}
-              isLoading={isLoading}
-            />
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2" data-testid="actionable-only-filter">
+                <Switch id="actionableOnly" checked={actionableOnly} onCheckedChange={handleActionableOnlyChange} />
+                <Label htmlFor="actionableOnly" className="text-sm font-medium">
+                  {ACTIONABLE_FILTER_LABEL}
+                </Label>
+              </div>
+              <EdgeGateToggle
+                checked={showExperimental}
+                onCheckedChange={handleShowExperimentalChange}
+                hiddenCount={activeHiddenCount}
+                isLoading={isLoading}
+              />
+            </div>
           ) : null}
         </div>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -474,6 +500,7 @@ function ScreenerContent() {
             detectors={detectors}
             counts={divergenceCounts}
             rows={paginatedDivergenceResults}
+            actionableOnly={actionableOnly}
             isLoading={isLoading}
             isRefreshing={isRefreshing}
             error={error}
@@ -514,6 +541,7 @@ function ScreenerContent() {
             detectors={detectors}
             counts={triangleCounts}
             rows={paginatedTriangleResults}
+            actionableOnly={actionableOnly}
             isLoading={isLoading}
             isRefreshing={isRefreshing}
             error={error}

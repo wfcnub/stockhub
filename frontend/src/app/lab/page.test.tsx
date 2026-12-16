@@ -363,4 +363,47 @@ describe('StrategyLabPage', () => {
     await user.click(screen.getByRole('button', { name: 'Run audit' }));
     expect(await screen.findByText('Too many signals: narrow the rules')).toBeInTheDocument();
   });
+
+  it('keeps legacy edge_status labels when /signals/summary sends default market_edge_status with rating_market null, and keeps legacy edge neutral (#351)', async () => {
+    api.getSignalSummary.mockResolvedValue({
+      stats: {
+        edge_status: 'no_edge',
+        rating_market: null,
+        rating_market_label: null,
+        market_edge_status: 'unproven',
+        profit_status: 'unproven',
+        actionable: false,
+        info_only: false,
+      },
+    });
+    const user = userEvent.setup();
+    const { unmount } = renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    const results = await screen.findByTestId('lab-results');
+    const row = within(results).getByTestId('lab-rule-row');
+    await waitFor(() => expect(within(row).getByText('No edge')).toBeInTheDocument());
+    expect(within(row).queryByText('Unproven')).not.toBeInTheDocument();
+    unmount();
+
+    api.getSignalSummary.mockResolvedValue({
+      stats: {
+        edge_status: 'edge',
+        rating_market: null,
+        rating_market_label: null,
+        market_edge_status: 'unproven',
+        profit_status: 'unproven',
+        actionable: false,
+        info_only: false,
+      },
+    });
+    renderPage();
+    await screen.findByRole('group', { name: 'Rule 1' });
+    await user.click(screen.getByRole('button', { name: 'Run audit' }));
+    const results2 = await screen.findByTestId('lab-results');
+    const row2 = within(results2).getByTestId('lab-rule-row');
+    const badge = await within(row2).findByText('Beats random entry');
+    expect(badge.className).toContain('text-muted-foreground');
+    expect(badge.className).not.toContain('emerald');
+  });
 });

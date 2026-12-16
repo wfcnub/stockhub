@@ -217,6 +217,17 @@ const DIVERGENCE_ROW_EXPECTANCY = {
 const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   ...divergenceEvents[i % 3],
   edge_status: DIVERGENCE_EDGE_STATUS[divergenceEvents[i % 3].strategy_type],
+  market_edge_status: DIVERGENCE_EDGE_STATUS[divergenceEvents[i % 3].strategy_type],
+  profit_status: 'unproven',
+  actionable: false,
+  info_only: false,
+  rating_market: 'IDX',
+  rating_market_label: 'IDX',
+  block_count: 70,
+  block_unit: 'month',
+  net_ci_low: null,
+  net_ci_high: null,
+  stock_avg_return_pct: null,
   expectancy_pct: DIVERGENCE_ROW_EXPECTANCY[divergenceEvents[i % 3].strategy_type],
   symbol: tk.symbol,
   name: tk.name,
@@ -227,25 +238,40 @@ const screenerDiv = TICKERS.slice(0, 12).map((tk, i) => ({
   currency: tk.currency,
   asset_class: tk.asset_class,
 }));
-const screenerTri = TICKERS.slice(2, 13).map((tk, i) => ({
-  ...triangle(
-    i % 3 === 0 ? 'potential' : 'breakout',
-    i % 3 === 0 ? null : i % 3 === 1 ? 'bullish' : 'bearish',
-    ['high', 'medium', 'low'][i % 3],
-    90 - i * 6,
-    last - 60,
-    last - (i % 5),
-  ),
-  symbol: tk.symbol,
-  name: tk.name,
-  avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
-  edge_status: 'unproven',
-  // Potential triangles are not graded, so they carry no expectancy.
-  expectancy_pct: i % 3 === 0 ? null : 0.31,
-  exchange: tk.exchange,
-  currency: tk.currency,
-  asset_class: tk.asset_class,
-}));
+const screenerTri = TICKERS.slice(2, 13).map((tk, i) => {
+  const isPotential = i % 3 === 0;
+  const isBearish = i % 3 === 2;
+  return {
+    ...triangle(
+      isPotential ? 'potential' : 'breakout',
+      isPotential ? null : isBearish ? 'bearish' : 'bullish',
+      ['high', 'medium', 'low'][i % 3],
+      90 - i * 6,
+      last - 60,
+      last - (i % 5),
+    ),
+    symbol: tk.symbol,
+    name: tk.name,
+    avg_traded_value_20d: (TICKERS.length - (i + 2)) * 500_000_000,
+    edge_status: 'unproven',
+    market_edge_status: isBearish ? 'edge' : 'unproven',
+    profit_status: isBearish ? 'losing' : 'unproven',
+    actionable: false,
+    info_only: false,
+    rating_market: 'IDX',
+    rating_market_label: 'IDX',
+    block_count: isPotential ? null : 70,
+    block_unit: isPotential ? null : 'month',
+    net_ci_low: isBearish ? -1.93 : null,
+    net_ci_high: isBearish ? -0.12 : null,
+    stock_avg_return_pct: isBearish ? 0.77 : null,
+    // Potential triangles are not graded, so they carry no expectancy.
+    expectancy_pct: isPotential ? null : isBearish ? -0.83 : 0.31,
+    exchange: tk.exchange,
+    currency: tk.currency,
+    asset_class: tk.asset_class,
+  };
+});
 
 // Screener rows outside IDX (#148). Like FOREIGN_TICKERS they appear only when ?exchange= asks for
 // their market, so the default IDX screeners and their counts stay as they are.
@@ -455,8 +481,62 @@ const DETECTORS_FIXTURE = {
         },
       },
       strategies: [
-        { id: 'BREAKOUT_BULLISH', maturity: 'stable', edge_status: 'unproven', track_record: null },
-        { id: 'BREAKOUT_BEARISH', maturity: 'stable', edge_status: 'unproven', track_record: null },
+        {
+          id: 'BREAKOUT_BULLISH',
+          maturity: 'stable',
+          edge_status: 'unproven',
+          track_record: null,
+          market_ratings: [
+            {
+              rating_market: 'IDX',
+              rating_market_label: 'IDX',
+              direction: 'bullish',
+              horizon_bars: 20,
+              sample_count: 12692,
+              block_count: 70,
+              block_unit: 'month',
+              avg_net_return_pct: 1.26,
+              net_ci_low: -0.07,
+              net_ci_high: 2.59,
+              avg_excess_return_pct: -0.76,
+              excess_ci_low: -2.13,
+              excess_ci_high: 0.61,
+              stock_avg_return_pct: 1.88,
+              market_edge_status: 'unproven',
+              profit_status: 'unproven',
+              actionable: false,
+              info_only: false,
+            },
+          ],
+        },
+        {
+          id: 'BREAKOUT_BEARISH',
+          maturity: 'stable',
+          edge_status: 'unproven',
+          track_record: null,
+          market_ratings: [
+            {
+              rating_market: 'IDX',
+              rating_market_label: 'IDX',
+              direction: 'bearish',
+              horizon_bars: 20,
+              sample_count: 12023,
+              block_count: 70,
+              block_unit: 'month',
+              avg_net_return_pct: -0.83,
+              net_ci_low: -1.93,
+              net_ci_high: -0.12,
+              avg_excess_return_pct: 2.38,
+              excess_ci_low: 1.09,
+              excess_ci_high: 3.67,
+              stock_avg_return_pct: 0.77,
+              market_edge_status: 'edge',
+              profit_status: 'losing',
+              actionable: false,
+              info_only: false,
+            },
+          ],
+        },
       ],
     },
   ],
@@ -1470,6 +1550,17 @@ function confluenceSignal(eventId, detectorId, strategyId, direction, signalDate
     signal_date: signalDate,
     age_bars: ageBars,
     edge_status: edgeStatus,
+    market_edge_status: edgeStatus,
+    profit_status: edgeStatus === 'edge' && direction === 'bearish' ? 'losing' : 'unproven',
+    actionable: false,
+    info_only: false,
+    rating_market: 'IDX',
+    rating_market_label: 'IDX',
+    block_count: 70,
+    block_unit: 'month',
+    net_ci_low: edgeStatus === 'edge' && direction === 'bearish' ? -2.62 : null,
+    net_ci_high: edgeStatus === 'edge' && direction === 'bearish' ? -0.26 : null,
+    stock_avg_return_pct: direction === 'bearish' ? 2.2 : null,
     edge_window_bars: edgeWindow,
     half_edge_bars: edgeWindow === null ? null : edgeWindow / 2,
   };
@@ -1492,10 +1583,14 @@ function confluenceItem(
   const oppDetectors = new Set(nonNoEdge.filter((s) => s.direction !== direction).map((s) => s.detector_id)).size;
   const agreementCount = Math.max(0, sameDetectors - oppDetectors);
   const hasRankedSignal = signals.some((s) => s.direction === direction && s.edge_status !== 'no_edge');
+  const actionable = signals.some((s) => s.direction === direction && s.actionable);
   return {
     symbol,
     index_code: indexCode,
     sector,
+    rating_market: 'IDX',
+    rating_market_label: 'IDX',
+    actionable,
     score: null,
     score_reason: hasRankedSignal ? 'ranking not validated' : 'no proven signal',
     agreement_count: agreementCount,
@@ -1586,10 +1681,12 @@ function confluence(q) {
     return [404, { detail: `Index '${indexCode}' not found` }];
   const minTraded = Number(q.get('min_traded_value') || 0);
   const experimental = ['1', 'true'].includes((q.get('include_experimental') || '').toLowerCase());
+  const actionableOnly = ['1', 'true'].includes((q.get('actionable_only') || '').toLowerCase());
   const limit = Number(q.get('limit') || 50);
   const offset = Number(q.get('offset') || 0);
   const rows = CONFLUENCE_ITEMS[direction]
-    .filter((x) => experimental || !x.experimental)
+    .filter((x) => actionableOnly || experimental || !x.experimental)
+    .filter((x) => !actionableOnly || Boolean(x.actionable))
     .filter((x) => !indexCode || indexCode === 'JCI' || x.index_code === indexCode)
     .filter((x) => !minTraded || (x.median_traded_value_20d ?? 0) >= minTraded)
     .sort((a, b) => {

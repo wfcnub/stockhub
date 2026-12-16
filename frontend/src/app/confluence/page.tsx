@@ -20,7 +20,8 @@ import {
   buildConfluenceSearchParams,
   hasNoRankedRows,
   noProvenEdge,
-  noProvenSignalsHeading,
+  noRankedSignalsHeading,
+  nothingActionableHeading,
   parseConfluenceUrlState,
   toConfluenceParams,
   type ConfluenceDirection,
@@ -28,6 +29,7 @@ import {
 } from '@/lib/confluence';
 import { formatDate, formatInteger, formatRupiahCompact } from '@/lib/format';
 import { confluenceQuery, indexesQuery } from '@/lib/queries';
+import { ACTIONABLE_FILTER_LABEL, NOTHING_ACTIONABLE_DETAIL } from '@/lib/signalAudit';
 
 const TITLE = 'Confluence';
 const SUBTITLE =
@@ -53,8 +55,10 @@ function ConfluenceContent() {
   const lastPage = Math.max(0, Math.ceil(total / CONFLUENCE_PAGE_SIZE) - 1);
   const from = total === 0 ? 0 : state.page * CONFLUENCE_PAGE_SIZE + 1;
   const to = Math.min(total, (state.page + 1) * CONFLUENCE_PAGE_SIZE);
-  const showNoRankedNotice = Boolean(data) && hasNoRankedRows(items, state.page);
-  const showNoProvenEdgeNotice = Boolean(data) && !showNoRankedNotice && items.length > 0 && noProvenEdge(items);
+  const showNothingActionable = Boolean(data) && state.actionableOnly && total === 0 && items.length === 0;
+  const showNoRankedNotice = Boolean(data) && !state.actionableOnly && hasNoRankedRows(items, state.page);
+  const showNoProvenEdgeNotice =
+    Boolean(data) && !state.actionableOnly && !showNoRankedNotice && items.length > 0 && noProvenEdge(items);
 
   return (
     <ControlShell activeSection="confluence" title={TITLE} subtitle={SUBTITLE}>
@@ -149,6 +153,15 @@ function ConfluenceContent() {
 
         <div className="flex h-9 items-center gap-2">
           <Switch
+            id="confluence-actionable-only"
+            checked={state.actionableOnly}
+            onCheckedChange={(checked) => navigate({ ...state, actionableOnly: checked, page: 0 })}
+          />
+          <Label htmlFor="confluence-actionable-only">{ACTIONABLE_FILTER_LABEL}</Label>
+        </div>
+
+        <div className="flex h-9 items-center gap-2">
+          <Switch
             id="confluence-experimental"
             checked={state.includeExperimental}
             onCheckedChange={(checked) => navigate({ ...state, includeExperimental: checked, page: 0 })}
@@ -180,13 +193,22 @@ function ConfluenceContent() {
             </Badge>
           </div>
 
-          {showNoRankedNotice ? (
+          {showNothingActionable ? (
+            <div
+              role="status"
+              data-testid="confluence-nothing-actionable"
+              className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
+            >
+              <p className="font-semibold text-foreground">{nothingActionableHeading(state.index)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{NOTHING_ACTIONABLE_DETAIL}</p>
+            </div>
+          ) : showNoRankedNotice ? (
             <div
               role="status"
               data-testid="confluence-no-scored-notice"
               className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
             >
-              <p className="font-semibold text-foreground">{noProvenSignalsHeading(state.index)}</p>
+              <p className="font-semibold text-foreground">{noRankedSignalsHeading(state.index)}</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {items.length > 0
                   ? 'Every ticker listed below has only no-edge signals in this direction.'
@@ -198,8 +220,7 @@ function ConfluenceContent() {
               data-testid="confluence-no-proven-edge-notice"
               className="rounded-lg border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground"
             >
-              No live signal on this page comes from a strategy with a proven edge yet; rows are ordered by agreement
-              count and freshness.
+              No live signal on this page has edge credit; rows are ordered by agreement count and freshness.
             </p>
           ) : null}
 

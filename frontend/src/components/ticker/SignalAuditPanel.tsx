@@ -23,6 +23,7 @@ import {
   ALL_MARKETS_SCOPE,
   EDGE_ALL_MARKETS_LABEL,
   THIS_TICKER_SCOPE,
+  collectDetectorMarketRatings,
   describeTrackRecordEdge,
   formatRatePct,
   formatSignedPct,
@@ -30,7 +31,9 @@ import {
   formatWinRateDisplay,
   getOutcomeAtHorizon,
   getStatusLabel,
+  hasMarketRating,
   isLowSample,
+  marketRatingItemToSignalRating,
   statsScopeFromApi,
   toEdgeStatus,
 } from '@/lib/signalAudit';
@@ -85,10 +88,13 @@ function statusBadgeClass(status: SignalOutcomeStatus): string {
   }
 }
 
-function verdictTextClass(verdict: ReturnType<typeof describeTrackRecordEdge>['verdict']): string {
+function verdictTextClass(
+  verdict: ReturnType<typeof describeTrackRecordEdge>['verdict'],
+  allowPositive = false,
+): string {
   switch (verdict) {
     case 'positive':
-      return 'text-positive';
+      return allowPositive ? 'text-positive' : 'text-foreground';
     case 'negative':
       return 'text-negative';
     default:
@@ -101,6 +107,7 @@ function AuditStatsCard({
   stats,
   horizon,
   matchedKeys,
+  direction = null,
   maturity,
   scope,
 }: {
@@ -108,6 +115,7 @@ function AuditStatsCard({
   stats: AuditStats | SimilarAuditStats | undefined;
   horizon: SignalAuditHorizon;
   matchedKeys?: Record<string, string>;
+  direction?: string | null;
   maturity?: DetectorRegistryEntry['maturity'];
   /** Where the numbers come from (#323). */
   scope?: StatsScope;
@@ -196,9 +204,24 @@ function AuditStatsCard({
         <div>Avg MAE: {formatSignedPct(stats.avg_mae_pct)}</div>
       </div>
 
-      <div className="space-y-0.5 border-t pt-2">
-        <div className={cn('text-[11px] font-medium', verdictTextClass(edge.verdict))}>{edge.label}</div>
+      <div className="space-y-1 border-t pt-2">
+        <div
+          className={cn(
+            'text-[11px] font-medium',
+            verdictTextClass(edge.verdict, Boolean(stats.actionable && !stats.info_only)),
+          )}
+        >
+          {edge.label}
+        </div>
         {edge.detail ? <div className="text-[10px] text-muted-foreground tabular-nums">{edge.detail}</div> : null}
+        {matchedKeys && hasMarketRating(stats) ? (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1" data-testid="similar-strategy-rating">
+            <span className="text-[10px] text-muted-foreground">
+              Strategy rating{stats.rating_market_label ? ` (${stats.rating_market_label})` : ''}:
+            </span>
+            <EdgeStatusBadge rating={stats} direction={direction} />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -235,6 +258,14 @@ function PinnedSignalInspector({
           <div className="text-[11px] text-muted-foreground tabular-nums">
             {event.signal_date} · {event.direction} · {event.sub_type}
           </div>
+          {hasMarketRating(event) ? (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1" data-testid="pinned-strategy-rating">
+              <span className="text-[10px] text-muted-foreground">
+                Strategy rating{event.rating_market_label ? ` (${event.rating_market_label})` : ''}:
+              </span>
+              <EdgeStatusBadge rating={event} direction={event.direction} />
+            </div>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {JOURNAL_WRITES_ENABLED ? (
@@ -359,6 +390,15 @@ function PinnedSignalInspector({
               </Badge>
             ) : null}
           </div>
+          {hasMarketRating(similarSignals.stats) ? (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="similar-examples-strategy-rating">
+              <span className="text-[10px] text-muted-foreground">
+                Strategy rating
+                {similarSignals.stats.rating_market_label ? ` (${similarSignals.stats.rating_market_label})` : ''}:
+              </span>
+              <EdgeStatusBadge rating={similarSignals.stats} direction={event.direction} />
+            </div>
+          ) : null}
           {similarSignals.recent_examples.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">No other examples in this bucket yet.</p>
           ) : (
@@ -435,6 +475,8 @@ export function SignalAuditPanel({
           const checked = histLayers.includes(detector.id);
           const experimentalStrategies = detector.strategies.filter((s) => s.maturity === 'experimental');
           const noEdgeStrategies = detector.strategies.filter((s) => toEdgeStatus(s.edge_status) === 'no_edge');
+          const ratingHorizon: SignalAuditHorizon = horizon === 60 ? 60 : 20;
+          const marketRatings = collectDetectorMarketRatings(detector, ratingHorizon);
           const trackHorizonStats = detector.trackRecord?.horizons[String(horizon)];
           const trackEdge = trackHorizonStats ? describeTrackRecordEdge(trackHorizonStats) : null;
 
@@ -447,11 +489,13 @@ export function SignalAuditPanel({
                       {detector.label}
                     </Label>
                     <MaturityBadge maturity={detector.maturity} />
-                    <EdgeStatusBadge
-                      status={detector.edgeStatus}
-                      scope={ALL_MARKETS_SCOPE}
-                      expectancyPct={trackHorizonStats?.expectancy_pct}
-                    />
+                    {marketRatings.length === 0 ? (
+                      <EdgeStatusBadge
+                        status={detector.edgeStatus}
+                        scope={ALL_MARKETS_SCOPE}
+                        expectancyPct={trackHorizonStats?.expectancy_pct}
+                      />
+                    ) : null}
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-snug">{detector.description}</p>
                 </div>
@@ -462,7 +506,45 @@ export function SignalAuditPanel({
                 />
               </div>
 
-              {noEdgeStrategies.length > 0 ? (
+              {marketRatings.length > 0 ? (
+                <div className="space-y-1 pl-0.5">
+                  {horizon !== ratingHorizon ? (
+                    <div
+                      className="text-[10px] text-muted-foreground"
+                      data-testid={`detector-rating-horizon-${detector.id}`}
+                    >
+                      20-bar rating
+                    </div>
+                  ) : null}
+                  <ul
+                    className="space-y-1"
+                    aria-label={`${detector.label} market ratings`}
+                    data-testid={`detector-market-ratings-${detector.id}`}
+                  >
+                    {marketRatings.map((row) => {
+                      const signalRating = marketRatingItemToSignalRating(row.rating);
+                      return (
+                        <li
+                          key={`${row.strategyId}-${row.rating.direction}-${row.rating.rating_market}-${row.rating.horizon_bars}`}
+                          className="flex flex-wrap items-center gap-1.5 text-[10px]"
+                        >
+                          <span className="font-medium text-foreground">
+                            {row.strategyLabel} · {row.rating.direction}
+                          </span>
+                          <span className="text-muted-foreground">{row.rating.rating_market_label}</span>
+                          <EdgeStatusBadge
+                            rating={signalRating}
+                            direction={row.rating.direction}
+                            expectancyPct={row.rating.avg_net_return_pct}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+
+              {marketRatings.length === 0 && noEdgeStrategies.length > 0 ? (
                 <div
                   className="flex flex-wrap items-center gap-1.5 pl-0.5"
                   data-testid={`audit-no-edge-${detector.id}`}
@@ -484,7 +566,15 @@ export function SignalAuditPanel({
               ) : null}
 
               {trackEdge && trackEdge.verdict !== 'empty' ? (
-                <p className={cn('text-[10px] leading-snug tabular-nums', verdictTextClass(trackEdge.verdict))}>
+                <p
+                  className={cn(
+                    'text-[10px] leading-snug tabular-nums',
+                    verdictTextClass(
+                      trackEdge.verdict,
+                      Boolean(trackHorizonStats?.actionable && !trackHorizonStats?.info_only),
+                    ),
+                  )}
+                >
                   Track record (+{horizon}d, {EDGE_ALL_MARKETS_LABEL}): {trackEdge.label}
                   {trackEdge.detail ? ` · ${trackEdge.detail}` : ''}
                 </p>
@@ -631,7 +721,7 @@ export function SignalAuditPanel({
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Occurrences in view ({events.length})
                 </div>
-                <ul className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                <ul className="max-h-40 space-y-1 overflow-y-auto pr-0.5" data-testid="signal-audit-occurrences">
                   {[...events]
                     .reverse()
                     .slice(0, 12)
@@ -668,6 +758,8 @@ export function SignalAuditPanel({
           <TabsContent value="similar" className="space-y-3">
             {activeDetectors.map((detector) => {
               const similar = history?.similar_summary?.[detector.id];
+              const latestEvent = [...events].reverse().find((ev) => ev.detector_id === detector.id);
+              const similarDirection = similar?.matched_keys?.direction ?? latestEvent?.direction ?? null;
               return (
                 <AuditStatsCard
                   key={detector.id}
@@ -675,6 +767,7 @@ export function SignalAuditPanel({
                   stats={similar}
                   horizon={horizon}
                   matchedKeys={similar?.matched_keys}
+                  direction={similarDirection}
                   maturity={detector.maturity}
                   scope={{ kind: 'index', code: homeIndex?.trim().toUpperCase() || null }}
                 />

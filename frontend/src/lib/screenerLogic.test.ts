@@ -296,6 +296,7 @@ describe('URL state', () => {
       lookbackDays: 3,
       minTradedValue: 1500000000,
       showExperimental: true,
+      actionableOnly: true,
       market: { exchange: 'NASDAQ', assetClass: 'etf' },
       divergence: defaults.divergence,
       triangle: {

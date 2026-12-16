@@ -45,7 +45,12 @@ function SignalList({ item, direction }: { item: ConfluenceItem; direction: stri
               opposite, {signal.direction}
             </Badge>
           ) : null}
-          <EdgeStatusBadge status={signal.edge_status} scope={HOME_INDEX_SCOPE} />
+          <EdgeStatusBadge
+            rating={signal}
+            direction={signal.direction}
+            status={signal.edge_status}
+            scope={HOME_INDEX_SCOPE}
+          />
           <span className="text-muted-foreground">{describeSignalTiming(signal)}</span>
         </li>
       ))}
@@ -127,6 +132,9 @@ export function ConfluenceTable({ items, direction, rankOffset, isLoading }: Con
                   <div className="text-xs text-muted-foreground">
                     {[item.sector, item.index_code].filter(Boolean).join(' · ')}
                   </div>
+                  {item.rating_market_label ? (
+                    <div className="text-[11px] text-muted-foreground">Rated on {item.rating_market_label}</div>
+                  ) : null}
                 </TableCell>
                 <TableCell className="text-right whitespace-normal">
                   <div

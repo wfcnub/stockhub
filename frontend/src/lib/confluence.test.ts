@@ -9,7 +9,8 @@ import {
   hasNoRankedRows,
   hasZeroFreshnessOnly,
   noProvenEdge,
-  noProvenSignalsHeading,
+  noRankedSignalsHeading,
+  nothingActionableHeading,
   parseConfluenceUrlState,
   strategyLabel,
   toConfluenceParams,
@@ -27,13 +28,15 @@ describe('confluence URL state', () => {
   });
 
   it('round-trips every filter under the API parameter names', () => {
-    const query = 'direction=bearish&index_code=LQ45&min_traded_value=10000000000&include_experimental=true&page=2';
+    const query =
+      'direction=bearish&index_code=LQ45&min_traded_value=10000000000&include_experimental=true&actionable_only=true&page=2';
     const state = parse(query);
     expect(state).toEqual({
       direction: 'bearish',
       index: 'LQ45',
       minTradedValue: 1e10,
       includeExperimental: true,
+      actionableOnly: true,
       page: 1,
     });
     expect(buildConfluenceSearchParams(state)).toBe(query);
@@ -44,14 +47,24 @@ describe('confluence URL state', () => {
     expect(parse('min_traded_value=abc').minTradedValue).toBeNull();
   });
 
-  it('builds API params with a 50-row page', () => {
+  it('builds API params with a 50-row page and forwards actionable_only to the server', () => {
     expect(toConfluenceParams({ ...DEFAULT_CONFLUENCE_STATE, page: 2 })).toEqual({
       direction: 'bullish',
       index_code: undefined,
       min_traded_value: undefined,
       include_experimental: undefined,
+      actionable_only: undefined,
       limit: 50,
       offset: 100,
+    });
+    expect(toConfluenceParams({ ...DEFAULT_CONFLUENCE_STATE, actionableOnly: true })).toEqual({
+      direction: 'bullish',
+      index_code: undefined,
+      min_traded_value: undefined,
+      include_experimental: undefined,
+      actionable_only: true,
+      limit: 50,
+      offset: 0,
     });
   });
 });
@@ -78,16 +91,32 @@ describe('confluence copy', () => {
     expect(hasNoRankedRows([], 0)).toBe(true);
     expect(hasNoRankedRows([], 2)).toBe(true);
     expect(
-      hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON }, { score_reason: NO_PROVEN_SIGNAL_REASON }], 0),
+      hasNoRankedRows(
+        [
+          { score_reason: NO_PROVEN_SIGNAL_REASON, actionable: false },
+          { score_reason: NO_PROVEN_SIGNAL_REASON, actionable: false },
+        ],
+        0,
+      ),
     ).toBe(true);
     expect(
-      hasNoRankedRows([{ score_reason: 'ranking not validated' }, { score_reason: NO_PROVEN_SIGNAL_REASON }], 0),
+      hasNoRankedRows(
+        [
+          { score_reason: 'ranking not validated', actionable: false },
+          { score_reason: NO_PROVEN_SIGNAL_REASON, actionable: false },
+        ],
+        0,
+      ),
     ).toBe(false);
+    // An actionable row is never treated as "no proven signal" even if legacy score_reason says so (#351).
+    expect(hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON, actionable: true }], 0)).toBe(false);
     // Page 2+ can contain trailing no-proven-signal rows even when page 1 had ranked rows.
-    expect(hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON }], 1)).toBe(false);
+    expect(hasNoRankedRows([{ score_reason: NO_PROVEN_SIGNAL_REASON, actionable: false }], 1)).toBe(false);
 
-    expect(noProvenSignalsHeading('LQ45')).toBe('No proven signals on LQ45 right now');
-    expect(noProvenSignalsHeading('')).toBe('No proven signals right now');
+    expect(noRankedSignalsHeading('LQ45')).toBe('No ranked signals on LQ45 right now');
+    expect(noRankedSignalsHeading('')).toBe('No ranked signals right now');
+    expect(nothingActionableHeading('LQ45')).toBe('Nothing actionable on LQ45 today');
+    expect(nothingActionableHeading('')).toBe('Nothing actionable today');
   });
 
   it('shows the zero-freshness note only for ranked rows where no signal in the requested direction has a decay window (#331, #336, #341)', () => {

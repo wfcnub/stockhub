@@ -155,7 +155,9 @@ test.describe('confluence (#220, #341)', () => {
     await expect(rows).toHaveCount(1);
     await expect(rows.first().getByTestId('confluence-freshness')).toHaveText('85%');
     await expect(rows.first().locator('[data-edge-status="edge"]')).toBeVisible();
-    await expect(rows.first().locator('[data-edge-status="edge"]')).toContainText('Beats random entry');
+    await expect(rows.first().locator('[data-edge-status="edge"]')).toContainText('Loses less than random');
+    await expect(rows.first().locator('[data-edge-status="edge"]')).toHaveAttribute('data-rating-tone', 'neutral');
+    await expect(rows.first().getByTestId('stock-avg-move')).toHaveText('stock avg +2.20%');
     await expect(rows.first().getByTestId('confluence-freshness-note')).toHaveCount(0);
     await expect(page.getByTestId('confluence-no-proven-edge-notice')).toHaveCount(0);
 
@@ -558,7 +560,7 @@ test.describe('ticker chart', () => {
     await expect(page.getByTestId('signal-audit-dock').getByRole('tab', { name: 'Similar setups' })).toBeVisible();
 
     // Pin an occurrence from the list and confirm inspector + similar setups load cleanly.
-    await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
+    await page.getByTestId('signal-audit-occurrences').locator('button').first().click();
     await expect(page.getByTestId('signal-inspector')).toBeVisible();
     await expect(page.getByTestId('signal-inspector').getByText(/Forward outcomes/i)).toBeVisible();
     expect(problems).toEqual([]);
@@ -613,7 +615,7 @@ test.describe('trade journal (#191)', () => {
   test('"Log as paper trade" on a pinned signal opens the journal form prefilled', async ({ page, problems }) => {
     await page.setViewportSize(VIEWPORTS.desktop);
     await page.goto('/tickers/BBCA?hist=divergence&horizon=20');
-    await page.getByTestId('signal-audit-dock').locator('ul button').first().click();
+    await page.getByTestId('signal-audit-occurrences').locator('button').first().click();
     await page
       .getByTestId('signal-inspector')
       .getByRole('link', { name: /Log as paper trade/ })

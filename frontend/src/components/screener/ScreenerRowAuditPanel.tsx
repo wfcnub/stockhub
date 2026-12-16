@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, NotebookPen } from 'lucide-react';
-import type { AuditStats, DetectorMaturity, EdgeStatus, SignalSummaryParams } from '@/types';
+import type { AuditStats, DetectorMaturity, EdgeStatus, SignalMarketRating, SignalSummaryParams } from '@/types';
 import { SIGNAL_AUDIT_HORIZONS, type SignalAuditHorizon } from '@/lib/chartPageState';
 import { JOURNAL_WRITES_ENABLED } from '@/lib/api';
 import { PAPER_TRADE_NOTE, buildPaperTradeHref, type PaperTradeSignal } from '@/lib/journal';
@@ -35,6 +35,10 @@ export interface ScreenerRowAuditPanelProps {
   maturity: DetectorMaturity;
   /** Edge-gate verdict of this row (#186); null when the backend has not reported one. */
   edgeStatus?: EdgeStatus | null;
+  /** Per-market, per-direction calendar-block rating (#351, #352, #353). */
+  rating?: SignalMarketRating | null;
+  /** Signal direction (`bullish` | `bearish`), used to display stock average move on bearish signals. */
+  direction?: string | null;
   /** The row's own net expectancy, from the same home-index stats as `edgeStatus` (#324); null hides the avg. */
   expectancyPct?: number | null;
   strategyTrackRecord: AuditStats | null;
@@ -47,10 +51,10 @@ export interface ScreenerRowAuditPanelProps {
   paperTrade?: Omit<PaperTradeSignal, 'horizon'> | null;
 }
 
-function verdictClass(verdict: ReturnType<typeof describeTrackRecordEdge>['verdict']): string {
+function verdictClass(verdict: ReturnType<typeof describeTrackRecordEdge>['verdict'], allowPositive = false): string {
   switch (verdict) {
     case 'positive':
-      return 'text-positive';
+      return allowPositive ? 'text-positive' : 'text-foreground';
     case 'negative':
       return 'text-negative';
     default:
@@ -63,6 +67,8 @@ export function ScreenerRowAuditPanel({
   strategyLabel,
   maturity,
   edgeStatus = null,
+  rating = null,
+  direction = null,
   expectancyPct = null,
   strategyTrackRecord,
   summaryParams,
@@ -87,7 +93,16 @@ export function ScreenerRowAuditPanel({
           <span className="font-semibold text-foreground">Similar setups · {strategyLabel}</span>
           <StatsScopeTag scope={statsScopeFromApi(summaryResult.data?.scope)} />
           <MaturityBadge maturity={maturity} />
-          <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={expectancyPct} />
+          <EdgeStatusBadge
+            status={edgeStatus}
+            rating={rating}
+            direction={direction}
+            scope={HOME_INDEX_SCOPE}
+            expectancyPct={expectancyPct}
+          />
+          {rating?.rating_market_label ? (
+            <span className="text-[10px] text-muted-foreground">Strategy rating · {rating.rating_market_label}</span>
+          ) : null}
           {Object.entries(bucketKeys).map(([k, v]) => (
             <Badge key={k} variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
               {k}: {v}
@@ -210,7 +225,12 @@ export function ScreenerRowAuditPanel({
 
               <div className="rounded-md bg-muted/40 p-2.5">
                 <div className="text-[10px] text-muted-foreground">Bucket excess vs random</div>
-                <div className={cn('mt-0.5 text-xs font-semibold', verdictClass(bucketEdge.verdict))}>
+                <div
+                  className={cn(
+                    'mt-0.5 text-xs font-semibold',
+                    verdictClass(bucketEdge.verdict, Boolean(bucketStats.actionable && !bucketStats.info_only)),
+                  )}
+                >
                   {bucketEdge.label}
                 </div>
                 {bucketEdge.detail ? (
