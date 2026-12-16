@@ -181,6 +181,25 @@ step "shared heavy-job flock contention check (sync, backfill, backup, restore-t
   check_locked "data-jobs.sh" env STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_TIMEOUT=1 DATA_JOBS_STEPS="actions-check" bash "$ROOT/deploy/data-jobs.sh"
   check_locked "backup.sh" env STOCKHUB_DIR="$WORK" BACKUP_DIR="$WORK/backups" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/backup.sh"
   check_locked "restore-test.sh" env BACKUP_DIR="$WORK/backups" STATE_DIR="$WORK/lock-test-state" STOCKHUB_LOCK_TIMEOUT=1 bash "$ROOT/deploy/restore-test.sh"
+
+  # #361: deploy.sh defers cleanly (exit 0) when heavy-job.lock is held and restarts no containers
+  printf '0.0.0\n' > "$WORK/deployed-tag"
+  printf 'v0.0.1\n' > "$WORK/pin"
+  before_state=""
+  for svc in db backend frontend; do
+    cid="$(compose ps -q "$svc")"
+    before_state+="${svc}:${cid}:$(docker inspect --format '{{.State.StartedAt}}' "$cid") "
+  done
+  deploy_out="$(STOCKHUB_DIR="$WORK" STOCKHUB_LOCK_FILE="$STOCKHUB_LOCK_FILE" DEPLOY_HEAVY_LOCK_TIMEOUT=1 DEPLOY_SKIP_REGISTRY=1 bash "$ROOT/deploy/deploy.sh" 8>&- 2>&1)"
+  grep -q 'deferring deploy of 0.0.1' <<<"$deploy_out" || { echo "ERROR: deploy.sh did not defer under held lock: $deploy_out" >&2; exit 1; }
+  [[ "$(cat "$WORK/deployed-tag")" == "0.0.0" ]] || { echo "ERROR: deploy.sh changed deployed-tag while locked" >&2; exit 1; }
+  after_state=""
+  for svc in db backend frontend; do
+    cid="$(compose ps -q "$svc")"
+    after_state+="${svc}:${cid}:$(docker inspect --format '{{.State.StartedAt}}' "$cid") "
+  done
+  [[ "$before_state" == "$after_state" ]] || { echo "ERROR: deploy.sh restarted containers while locked" >&2; exit 1; }
+  echo "lock held deferred deploy.sh cleanly (containers unchanged)"
 )
 
 echo; echo "smoke test passed"
