@@ -108,6 +108,40 @@ for stamp in matches:
 print("restore-test verified: 12 first-Sunday occurrences at 14:00:00 WIB (07:00:00 UTC)")
 PY
 
+echo "== check daily data-jobs timer in winter and summer (#356)"
+data_jobs_cal="$(sed -n 's/^OnCalendar=//p' "$DEPLOY_DIR/stockhub-data-jobs.timer")"
+python3 - "$data_jobs_cal" <<'PY'
+import re
+import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+cal = sys.argv[1]
+m = re.fullmatch(r"\*-\*-\*\s+(\d{2}):(\d{2}):(\d{2})\s+([A-Za-z_]+/[A-Za-z_]+)", cal)
+assert m, f"unexpected data-jobs OnCalendar format: {cal!r}"
+hour, minute, second, tz_name = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+assert tz_name == "Asia/Jakarta", f"expected Asia/Jakarta, got {tz_name}"
+assert (hour, minute, second) == (7, 15, 0), f"expected 07:15:00 WIB, got {hour:02d}:{minute:02d}:{second:02d}"
+
+wib = ZoneInfo(tz_name)
+utc = ZoneInfo("UTC")
+lon = ZoneInfo("Europe/London")
+
+for label, month, expected_lon, us_sync_wib in [
+    ("winter", 1, "00:15", (5, 30)),
+    ("summer", 7, "01:15", (4, 30)),
+]:
+    dt_wib = datetime(2027, month, 15, hour, minute, second, tzinfo=wib)
+    dt_utc = dt_wib.astimezone(utc)
+    dt_lon = dt_wib.astimezone(lon)
+    assert dt_utc.strftime("%H:%M") == "00:15", (label, dt_utc)
+    assert dt_lon.strftime("%H:%M") == expected_lon, (label, dt_lon)
+    assert (hour, minute) > us_sync_wib, f"{label}: data-jobs not after US sync"
+    assert (hour, minute) < (8, 15), f"{label}: data-jobs not before 08:15 WIB morning brief"
+
+print("data-jobs timer verified: 07:15 WIB = 00:15 UTC (winter 00:15 GMT, summer 01:15 BST), before 08:15 WIB brief")
+PY
+
 echo "== test deploy/sync.sh with mock docker"
 WORK="$(mktemp -d)"
 cleanup() { rm -rf "$WORK"; }
