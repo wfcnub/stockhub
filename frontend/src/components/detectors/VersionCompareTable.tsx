@@ -4,6 +4,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import {
   EDGE_EXPECTANCY_HINT,
   EDGE_STATUS_COPY,
+  describeMarketRating,
+  formatActionableSummary,
   formatEdgeExpectancy,
   formatRatePct,
   formatSignedPct,
@@ -108,11 +110,21 @@ function ValueCell({ stats, value, ci }: { stats: AuditStats; value: string; ci:
 }
 
 function EdgeCell({ stats }: { stats: AuditStats }) {
-  const status = toEdgeStatus(stats.edge_status);
+  const presentation = stats.market_edge_status ? describeMarketRating(stats) : null;
+  const legacyStatus = toEdgeStatus(stats.edge_status);
+  const label = presentation ? presentation.label : legacyStatus ? EDGE_STATUS_COPY[legacyStatus].label : null;
+  const description = presentation
+    ? presentation.description
+    : legacyStatus
+      ? EDGE_STATUS_COPY[legacyStatus].description
+      : undefined;
+  const actionableSummary = presentation ? formatActionableSummary(stats) : null;
   return (
     <div className="text-right">
-      {status ? <span title={EDGE_STATUS_COPY[status].description}>{EDGE_STATUS_COPY[status].label}</span> : '—'}
-      {status && formatEdgeExpectancy(stats.expectancy_pct) ? (
+      {label ? <span title={description}>{label}</span> : '—'}
+      {actionableSummary ? (
+        <div className="text-[11px] tabular-nums text-muted-foreground">{actionableSummary}</div>
+      ) : label && formatEdgeExpectancy(stats.expectancy_pct) ? (
         <div className="text-[11px] tabular-nums text-muted-foreground" title={EDGE_EXPECTANCY_HINT}>
           {formatEdgeExpectancy(stats.expectancy_pct)}
         </div>

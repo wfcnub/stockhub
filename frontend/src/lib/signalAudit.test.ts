@@ -9,6 +9,11 @@ import {
   formatRatePct,
   formatStatCount,
   applyEdgeGate,
+  applyScreenerRatingFilter,
+  collectDetectorMarketRatings,
+  describeMarketRating,
+  formatActionableSummary,
+  formatStockAvgMove,
   isEdgeGated,
   describeStatsScope,
   resolveTickerEdgeStatus,
@@ -286,5 +291,160 @@ describe('stats number locale (#303)', () => {
     expect(formatStatCount(null)).toBe('—');
     expect(formatRatePct(0.449)).toBe('44.9%');
     expect(formatSignedPct(12.345)).toBe('+12.35%');
+  });
+});
+
+describe('per-market, per-direction ratings (#351, #353)', () => {
+  it('maps actionable, losing, unproven-profit, and 60-bar info-only ratings to Mirabel-approved labels and tones', () => {
+    const actionable = describeMarketRating({
+      market_edge_status: 'edge',
+      profit_status: 'profitable',
+      actionable: true,
+      info_only: false,
+      rating_market: 'IDX',
+      rating_market_label: 'IDX',
+      block_count: 71,
+      block_unit: 'month',
+    });
+    expect(actionable?.label).toBe('Beats random and profitable');
+    expect(actionable?.tone).toBe('positive');
+    expect(actionable?.description).toContain('Rated on IDX (71 months).');
+
+    const losing = describeMarketRating({
+      market_edge_status: 'edge',
+      profit_status: 'losing',
+      actionable: false,
+      info_only: false,
+      rating_market: 'US_EQ',
+      rating_market_label: 'US stocks',
+    });
+    expect(losing?.label).toBe('Loses less than random');
+    expect(losing?.tone).toBe('neutral');
+
+    const unprovenProfit = describeMarketRating({
+      market_edge_status: 'edge',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
+    });
+    expect(unprovenProfit?.label).toBe('Beats random entries, profit not proven');
+    expect(unprovenProfit?.tone).toBe('neutral');
+
+    const infoOnly60 = describeMarketRating({
+      market_edge_status: 'edge',
+      profit_status: 'profitable',
+      actionable: true,
+      info_only: true,
+    });
+    expect(infoOnly60?.actionable).toBe(false);
+    expect(infoOnly60?.tone).toBe('neutral');
+    expect(infoOnly60?.label).toContain('(info only)');
+  });
+
+  it('formats the net/excess range and market signal count next to the positive badge', () => {
+    expect(
+      formatActionableSummary({
+        actionable: true,
+        info_only: false,
+        market_avg_net_return_pct: 4.27,
+        net_ci_low: 1.86,
+        net_ci_high: 6.69,
+        market_avg_excess_return_pct: 2.83,
+        market_excess_ci_low: 0.12,
+        market_excess_ci_high: 5.53,
+        market_sample_count: 8055,
+      }),
+    ).toBe('+4.3% after costs (range +1.9% to +6.7%), +2.8% vs random entries (range +0.1% to +5.5%), 8,055 signals');
+    expect(formatActionableSummary({ actionable: false, info_only: false, market_sample_count: 8055 })).toBeNull();
+    expect(formatActionableSummary({ actionable: true, info_only: true, market_sample_count: 8055 })).toBeNull();
+  });
+
+  it('formats stock average move only for bearish signals', () => {
+    expect(formatStockAvgMove(0.77, 'bearish')).toBe('stock avg +0.77%');
+    expect(formatStockAvgMove(0.77, 'bullish')).toBeNull();
+    expect(formatStockAvgMove(null, 'bearish')).toBeNull();
+  });
+
+  it('never lets legacy pooled no_edge hide a row that is actionable on its own market (#351)', () => {
+    const rows = [
+      { id: 'act-no-edge', edge_status: 'no_edge' as const, actionable: true },
+      { id: 'plain-no-edge', edge_status: 'no_edge' as const, actionable: false },
+      { id: 'unproven', edge_status: 'unproven' as const, actionable: false },
+    ];
+
+    const actionableOnly = applyScreenerRatingFilter(
+      rows,
+      { actionableOnly: true, showExperimental: false },
+      { getLegacyEdgeStatus: (r) => r.edge_status, isActionable: (r) => r.actionable },
+    );
+    expect(actionableOnly.visible.map((r) => r.id)).toEqual(['act-no-edge']);
+
+    const defaultView = applyScreenerRatingFilter(
+      rows,
+      { actionableOnly: false, showExperimental: false },
+      { getLegacyEdgeStatus: (r) => r.edge_status, isActionable: (r) => r.actionable },
+    );
+    expect(defaultView.visible.map((r) => r.id)).toEqual(['act-no-edge', 'unproven']);
+    expect(defaultView.hiddenCount).toBe(1);
+  });
+
+  it('collects bullish and bearish market ratings separately for two-way detectors (#353)', () => {
+    const rows = collectDetectorMarketRatings(
+      {
+        strategies: [
+          {
+            id: 'release',
+            maturity: 'experimental',
+            edge_status: 'edge',
+            track_record: null,
+            market_ratings: [
+              {
+                rating_market: 'IDX',
+                rating_market_label: 'IDX',
+                direction: 'bullish',
+                horizon_bars: 20,
+                sample_count: 8055,
+                block_count: 71,
+                block_unit: 'month',
+                avg_net_return_pct: 4.27,
+                net_ci_low: 1.86,
+                net_ci_high: 6.69,
+                avg_excess_return_pct: 2.83,
+                excess_ci_low: 0.12,
+                excess_ci_high: 5.53,
+                stock_avg_return_pct: 4.65,
+                market_edge_status: 'edge',
+                profit_status: 'profitable',
+                actionable: true,
+                info_only: false,
+              },
+              {
+                rating_market: 'IDX',
+                rating_market_label: 'IDX',
+                direction: 'bearish',
+                horizon_bars: 20,
+                sample_count: 9236,
+                block_count: 70,
+                block_unit: 'month',
+                avg_net_return_pct: -0.37,
+                net_ci_low: -1.86,
+                net_ci_high: 1.12,
+                avg_excess_return_pct: 1.89,
+                excess_ci_low: 0.26,
+                excess_ci_high: 3.52,
+                stock_avg_return_pct: 0.08,
+                market_edge_status: 'edge',
+                profit_status: 'unproven',
+                actionable: false,
+                info_only: false,
+              },
+            ],
+          },
+        ],
+      },
+      20,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.rating.direction)).toEqual(['bearish', 'bullish']);
   });
 });

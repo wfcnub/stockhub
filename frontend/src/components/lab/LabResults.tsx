@@ -9,11 +9,14 @@ import { signalSummaryQuery } from '@/lib/queries';
 import {
   EDGE_EXPECTANCY_HINT,
   EDGE_STATUS_COPY,
+  describeMarketRating,
+  formatActionableSummary,
   formatEdgeExpectancy,
   formatRatePct,
   formatSignedPct,
   formatStatCount,
   toEdgeStatus,
+  type MarketRatingTone,
 } from '@/lib/signalAudit';
 import {
   CAPACITY_WARNING_SHARE,
@@ -40,6 +43,12 @@ const EDGE_STYLE: Record<EdgeStatus, string> = {
   edge: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
   no_edge: 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300',
   unproven: 'border-border bg-muted/40 text-muted-foreground',
+};
+
+const RATING_TONE_STYLE: Record<MarketRatingTone, string> = {
+  positive: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+  warning: 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300',
+  neutral: 'border-border bg-muted/40 text-muted-foreground',
 };
 
 /** A focusable, labelled scroll region around a wide table (keyboard users can scroll it). */
@@ -242,8 +251,18 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
           <TableBody>
             {result.rules.map((ruleStats) => {
               const rule = draft.rules[ruleStats.rule_index];
+              const stats = edgeQueries[ruleStats.rule_index]?.data?.stats;
               const edge = edgeOf(ruleStats.rule_index);
+              const presentation = stats?.market_edge_status ? describeMarketRating(stats) : null;
+              const actionableSummary = presentation ? formatActionableSummary(stats) : null;
               const pending = edgeQueries[ruleStats.rule_index]?.isPending;
+              const badgeLabel = presentation ? presentation.label : edge ? EDGE_STATUS_COPY[edge].label : null;
+              const badgeTitle = presentation
+                ? presentation.description
+                : edge
+                  ? EDGE_STATUS_COPY[edge].description
+                  : undefined;
+              const badgeClass = presentation ? RATING_TONE_STYLE[presentation.tone] : edge ? EDGE_STYLE[edge] : '';
               return (
                 <TableRow
                   key={ruleStats.rule_index}
@@ -258,25 +277,28 @@ export function LabResults({ result, draft, detectorName }: LabResultsProps) {
                     <div className="text-[11px] text-muted-foreground">v{ruleStats.detector_version}</div>
                   </TableCell>
                   <TableCell>
-                    {edge ? (
-                      <Badge
-                        variant="outline"
-                        className={cn('text-[11px]', EDGE_STYLE[edge])}
-                        title={EDGE_STATUS_COPY[edge].description}
-                      >
-                        {EDGE_STATUS_COPY[edge].label}
+                    {badgeLabel ? (
+                      <Badge variant="outline" className={cn('text-[11px]', badgeClass)} title={badgeTitle}>
+                        {badgeLabel}
                       </Badge>
                     ) : null}
-                    {edge && formatEdgeExpectancy(edgeQueries[ruleStats.rule_index]?.data?.stats.expectancy_pct) ? (
+                    {actionableSummary ? (
+                      <div
+                        className="mt-0.5 text-[11px] tabular-nums text-muted-foreground"
+                        data-testid="actionable-rating-summary"
+                      >
+                        {actionableSummary}
+                      </div>
+                    ) : badgeLabel && formatEdgeExpectancy(stats?.expectancy_pct) ? (
                       <div
                         className="mt-0.5 text-[11px] tabular-nums text-muted-foreground"
                         title={EDGE_EXPECTANCY_HINT}
                         data-testid="edge-expectancy"
                       >
-                        {formatEdgeExpectancy(edgeQueries[ruleStats.rule_index]?.data?.stats.expectancy_pct)}
+                        {formatEdgeExpectancy(stats?.expectancy_pct)}
                       </div>
                     ) : null}
-                    {edge ? null : (
+                    {badgeLabel ? null : (
                       <span className="text-xs text-muted-foreground">{pending ? 'Loading…' : 'Not reported'}</span>
                     )}
                   </TableCell>

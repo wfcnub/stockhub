@@ -12,11 +12,14 @@ import type {
   AuditStats,
   DetectorMaturity,
   EdgeStatus,
+  MarketRatingItem,
+  ProfitStatus,
   SignalHistoryEvent,
+  SignalMarketRating,
   SignalOutcome,
   SignalOutcomeStatus,
 } from '@/types';
-import { EDGE_STATUSES } from '@/types';
+import { EDGE_STATUSES, PROFIT_STATUSES } from '@/types';
 import type { DetectorRegistryEntry, SignalAuditHorizon } from '@/lib/chartPageState';
 import type { ChartThemeColors } from '@/lib/chartTheme';
 
@@ -205,17 +208,311 @@ export interface EdgeGateResult<T> {
   hiddenCount: number;
 }
 
-/** Hides `no_edge` rows unless the user opted into experimental signals. `edge`, `unproven` and unknown stay. */
+/** Hides `no_edge` rows unless the user opted into experimental signals. Actionable rows are never hidden (#351). */
 export function applyEdgeGate<T>(
   items: readonly T[],
   showExperimental: boolean,
   getStatus: (item: T) => EdgeStatus | null,
+  isActionable?: (item: T) => boolean,
 ): EdgeGateResult<T> {
   if (showExperimental) {
     return { visible: [...items], hiddenCount: 0 };
   }
-  const visible = items.filter((item) => !isEdgeGated(getStatus(item)));
+  const visible = items.filter((item) => Boolean(isActionable?.(item)) || !isEdgeGated(getStatus(item)));
   return { visible, hiddenCount: items.length - visible.length };
+}
+
+/**
+ * Screener rating filter (#351): when "Actionable only" is on, keep every row with `actionable === true`
+ * even when its legacy pooled `edge_status` is `no_edge`. Otherwise delegate to the legacy edge gate while
+ * still never hiding an `actionable` row.
+ */
+export function applyScreenerRatingFilter<T>(
+  items: readonly T[],
+  options: { actionableOnly: boolean; showExperimental: boolean },
+  accessors: {
+    getLegacyEdgeStatus: (item: T) => EdgeStatus | null;
+    isActionable: (item: T) => boolean;
+  },
+): EdgeGateResult<T> {
+  if (options.actionableOnly) {
+    return { visible: items.filter(accessors.isActionable), hiddenCount: 0 };
+  }
+  return applyEdgeGate(items, options.showExperimental, accessors.getLegacyEdgeStatus, accessors.isActionable);
+}
+
+// ============ Per-market, per-direction calendar-block ratings (#351, #352, #353) ============
+
+const VALID_PROFIT_STATUSES = new Set<string>(PROFIT_STATUSES);
+
+/** Narrows an untrusted API value to a known profit status. */
+export function toProfitStatus(value: unknown): ProfitStatus | null {
+  return typeof value === 'string' && VALID_PROFIT_STATUSES.has(value) ? (value as ProfitStatus) : null;
+}
+
+export type MarketRatingTone = 'positive' | 'neutral' | 'warning';
+
+export interface MarketRatingPresentation {
+  label: string;
+  description: string;
+  tone: MarketRatingTone;
+  /** True only for 20-bar `edge` + `profitable` (`!info_only`); the only state rendered in green. */
+  actionable: boolean;
+  /** True for 60-bar info-only ratings (never positive/green, never actionable). */
+  infoOnly: boolean;
+  /** Human-readable market name from the API (e.g. "US stocks", "IDX", "US ETFs"). */
+  marketLabel: string | null;
+  edgeStatus: EdgeStatus | null;
+  profitStatus: ProfitStatus | null;
+}
+
+export const ACTIONABLE_BADGE_LABEL = 'Beats random and profitable';
+export const ACTIONABLE_FILTER_LABEL = 'Actionable only';
+export const LOSES_LESS_THAN_RANDOM_LABEL = 'Loses less than random';
+export const EDGE_UNPROVEN_PROFIT_LABEL = 'Beats random entries, profit not proven';
+export const NOTHING_ACTIONABLE_HEADING = 'Nothing actionable today';
+export const NOTHING_ACTIONABLE_DETAIL =
+  'No signals in this view beat a random entry and are profitable after costs at the 20-bar horizon. An empty list is a normal result.';
+
+function formatRatedOnSuffix(
+  rating: Pick<SignalMarketRating, 'rating_market_label' | 'block_count' | 'block_unit'>,
+): string {
+  const label = rating.rating_market_label?.trim() || null;
+  const blocks =
+    typeof rating.block_count === 'number' &&
+    Number.isFinite(rating.block_count) &&
+    rating.block_count > 0 &&
+    rating.block_unit
+      ? `${rating.block_count} ${rating.block_unit}${rating.block_count === 1 ? '' : 's'}`
+      : null;
+  if (label && blocks) return ` Rated on ${label} (${blocks}).`;
+  if (label) return ` Rated on ${label}.`;
+  if (blocks) return ` Rated over ${blocks}.`;
+  return '';
+}
+
+/**
+ * Turns a row/signal/stats market-rating payload into honest plain-English badge copy and colour tone (#351):
+ * - Only 20-bar `actionable === true` (`!info_only`) gets `tone: 'positive'` (green) and "Beats random and profitable".
+ * - `edge` + `losing` reads "Loses less than random" in a neutral colour, never green.
+ * - 60-bar (`info_only === true`) is information only and never gets a positive badge.
+ */
+export function describeMarketRating(rating: SignalMarketRating | null | undefined): MarketRatingPresentation | null {
+  if (!rating) return null;
+  const marketEdge = toEdgeStatus(rating.market_edge_status);
+  const legacyEdge = toEdgeStatus(rating.edge_status);
+  const edgeStatus = marketEdge ?? legacyEdge;
+  if (!edgeStatus) return null;
+
+  const profitStatus = toProfitStatus(rating.profit_status);
+  const infoOnly = Boolean(rating.info_only);
+  const actionable = Boolean(rating.actionable) && !infoOnly;
+  const marketLabel = rating.rating_market_label?.trim() || null;
+  const ratedOn = formatRatedOnSuffix(rating);
+
+  if (actionable) {
+    return {
+      label: ACTIONABLE_BADGE_LABEL,
+      description: `Beat a random entry and was profitable after costs at the 20-bar horizon (95% calendar-block CIs above zero).${ratedOn}`,
+      tone: 'positive',
+      actionable: true,
+      infoOnly: false,
+      marketLabel,
+      edgeStatus,
+      profitStatus: profitStatus ?? 'profitable',
+    };
+  }
+
+  if (infoOnly) {
+    let label = 'Unproven (info only)';
+    let tone: MarketRatingTone = 'neutral';
+    if (edgeStatus === 'edge' && profitStatus === 'losing') {
+      label = `${LOSES_LESS_THAN_RANDOM_LABEL} (info only)`;
+    } else if (edgeStatus === 'edge' && profitStatus === 'profitable') {
+      label = 'Beats random · profitable (info only)';
+    } else if (edgeStatus === 'edge') {
+      label = 'Beats random (info only)';
+    } else if (edgeStatus === 'no_edge') {
+      label = 'No edge (info only)';
+      tone = 'warning';
+    }
+    return {
+      label,
+      description: `60-bar rating is information only and never marked actionable.${ratedOn}`,
+      tone,
+      actionable: false,
+      infoOnly: true,
+      marketLabel,
+      edgeStatus,
+      profitStatus,
+    };
+  }
+
+  if (edgeStatus === 'edge' && profitStatus === 'losing') {
+    return {
+      label: LOSES_LESS_THAN_RANDOM_LABEL,
+      description: `Beat a random entry after costs, but average net return was negative (95% CI below zero).${ratedOn}`,
+      tone: 'neutral',
+      actionable: false,
+      infoOnly: false,
+      marketLabel,
+      edgeStatus,
+      profitStatus,
+    };
+  }
+
+  if (edgeStatus === 'edge') {
+    return {
+      label: EDGE_UNPROVEN_PROFIT_LABEL,
+      description: `Beat a random entry after costs, but profitability is not proven yet (net return 95% CI crosses zero).${ratedOn}`,
+      tone: 'neutral',
+      actionable: false,
+      infoOnly: false,
+      marketLabel,
+      edgeStatus,
+      profitStatus,
+    };
+  }
+
+  if (edgeStatus === 'no_edge') {
+    return {
+      label: 'No edge',
+      description: `Did worse than a random entry after costs (95% CI of excess return below zero).${ratedOn}`,
+      tone: 'warning',
+      actionable: false,
+      infoOnly: false,
+      marketLabel,
+      edgeStatus,
+      profitStatus,
+    };
+  }
+
+  return {
+    label: 'Unproven',
+    description: `Not enough evidence yet: the 95% CI crosses zero or the sample/block count is too small.${ratedOn}`,
+    tone: 'neutral',
+    actionable: false,
+    infoOnly: false,
+    marketLabel,
+    edgeStatus,
+    profitStatus,
+  };
+}
+
+/**
+ * Un-flipped stock average move for bearish signals on long-only markets (#351 req 5):
+ * `stock avg +0.77%` when `direction === 'bearish'` and `stockAvgReturnPct` is finite, else null.
+ */
+export function formatStockAvgMove(
+  stockAvgReturnPct: number | null | undefined,
+  direction?: string | null,
+): string | null {
+  if (direction !== 'bearish') return null;
+  if (stockAvgReturnPct === null || stockAvgReturnPct === undefined || !Number.isFinite(stockAvgReturnPct)) {
+    return null;
+  }
+  return `stock avg ${formatSignedPct(stockAvgReturnPct)}`;
+}
+
+export const STOCK_AVG_MOVE_HINT =
+  "The stock's own average price move over the horizon (un-flipped). Positive means the stock rose on average after this bearish signal.";
+
+/**
+ * Formats the net return range, excess return range, and signal count shown next to every positive
+ * (`actionable === true`) badge (#351 Mirabel sign-off). Reads only `market_*` fields, never legacy pooled counts.
+ */
+export function formatActionableSummary(rating: SignalMarketRating | null | undefined): string | null {
+  if (!rating || !rating.actionable || rating.info_only) return null;
+  const parts: string[] = [];
+
+  if (typeof rating.market_avg_net_return_pct === 'number' && Number.isFinite(rating.market_avg_net_return_pct)) {
+    const netRange =
+      typeof rating.net_ci_low === 'number' &&
+      Number.isFinite(rating.net_ci_low) &&
+      typeof rating.net_ci_high === 'number' &&
+      Number.isFinite(rating.net_ci_high)
+        ? ` (range ${formatSignedPct(rating.net_ci_low, 1)} to ${formatSignedPct(rating.net_ci_high, 1)})`
+        : '';
+    parts.push(`${formatSignedPct(rating.market_avg_net_return_pct, 1)} after costs${netRange}`);
+  }
+
+  if (typeof rating.market_avg_excess_return_pct === 'number' && Number.isFinite(rating.market_avg_excess_return_pct)) {
+    const excessRange =
+      typeof rating.market_excess_ci_low === 'number' &&
+      Number.isFinite(rating.market_excess_ci_low) &&
+      typeof rating.market_excess_ci_high === 'number' &&
+      Number.isFinite(rating.market_excess_ci_high)
+        ? ` (range ${formatSignedPct(rating.market_excess_ci_low, 1)} to ${formatSignedPct(rating.market_excess_ci_high, 1)})`
+        : '';
+    parts.push(`${formatSignedPct(rating.market_avg_excess_return_pct, 1)} vs random entries${excessRange}`);
+  }
+
+  if (
+    typeof rating.market_sample_count === 'number' &&
+    Number.isFinite(rating.market_sample_count) &&
+    rating.market_sample_count > 0
+  ) {
+    const n = Math.round(rating.market_sample_count);
+    parts.push(`${formatStatCount(n)} ${n === 1 ? 'signal' : 'signals'}`);
+  }
+
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+/** Adapts a `MarketRatingItemResponse` from `GET /detectors` into `SignalMarketRating` for badge rendering. */
+export function marketRatingItemToSignalRating(item: MarketRatingItem): SignalMarketRating {
+  return {
+    rating_market: item.rating_market,
+    rating_market_label: item.rating_market_label,
+    market_edge_status: item.market_edge_status,
+    profit_status: item.profit_status,
+    actionable: item.actionable,
+    info_only: item.info_only,
+    block_count: item.block_count,
+    block_unit: item.block_unit,
+    net_ci_low: item.net_ci_low,
+    net_ci_high: item.net_ci_high,
+    market_sample_count: item.sample_count,
+    market_avg_net_return_pct: item.avg_net_return_pct,
+    market_avg_excess_return_pct: item.avg_excess_return_pct,
+    market_excess_ci_low: item.excess_ci_low,
+    market_excess_ci_high: item.excess_ci_high,
+    stock_avg_return_pct: item.stock_avg_return_pct,
+  };
+}
+
+export interface DetectorMarketRatingRow {
+  strategyId: string;
+  strategyLabel: string;
+  rating: MarketRatingItem;
+}
+
+/**
+ * Collects per-market, per-direction ratings from a detector's strategies at the chosen horizon (#353),
+ * keeping bullish and bearish separate for two-way detectors.
+ */
+export function collectDetectorMarketRatings(
+  detector: Pick<DetectorRegistryEntry, 'strategies'>,
+  horizon: SignalAuditHorizon = 20,
+): DetectorMarketRatingRow[] {
+  const rows: DetectorMarketRatingRow[] = [];
+  for (const strategy of detector.strategies) {
+    const marketRatings = strategy.market_ratings ?? [];
+    for (const rating of marketRatings) {
+      if (rating.horizon_bars !== horizon) continue;
+      rows.push({
+        strategyId: strategy.id,
+        strategyLabel: formatStrategyLabel(strategy.id),
+        rating,
+      });
+    }
+  }
+  return rows.sort(
+    (a, b) =>
+      a.rating.rating_market_label.localeCompare(b.rating.rating_market_label) ||
+      a.strategyLabel.localeCompare(b.strategyLabel) ||
+      a.rating.direction.localeCompare(b.rating.direction),
+  );
 }
 
 export interface EdgeStatusCopy {

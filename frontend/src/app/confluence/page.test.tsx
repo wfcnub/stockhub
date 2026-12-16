@@ -93,11 +93,12 @@ describe('ConfluencePage empty state and unvalidated ranking (#337, #341)', () =
     renderPage('index_code=LQ45');
 
     const notice = await screen.findByTestId('confluence-no-scored-notice');
-    expect(notice).toHaveTextContent('No proven signals on LQ45 right now');
+    expect(notice).toHaveTextContent('Nothing actionable on LQ45 today');
     expect(screen.queryByTestId('confluence-no-proven-edge-notice')).not.toBeInTheDocument();
     expect(screen.getByTestId('confluence-not-validated')).toHaveTextContent('Ranking not validated');
     expect(screen.queryByText(/Weights:/)).not.toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Include experimental signals (unvalidated)' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Actionable only' })).toBeInTheDocument();
   });
 
   it('uses neutral wording for All indexes when every row on page 1 has score_reason "no proven signal", without stacking noProvenEdge', async () => {
@@ -105,13 +106,13 @@ describe('ConfluencePage empty state and unvalidated ranking (#337, #341)', () =
     renderPage('');
 
     const notice = await screen.findByTestId('confluence-no-scored-notice');
-    expect(notice).toHaveTextContent('No proven signals right now');
+    expect(notice).toHaveTextContent('Nothing actionable today');
     expect(notice).toHaveTextContent('only no-edge signals');
     expect(screen.queryByTestId('confluence-no-proven-edge-notice')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'GOTO' })).toBeInTheDocument();
   });
 
-  it('shows the noProvenEdge notice instead of the no-proven-signals notice when a ranked row exists with 0 edge', async () => {
+  it('shows the noProvenEdge notice instead of the empty notice when a ranked row exists with 0 edge, without calling any rating proven', async () => {
     api.getConfluence.mockResolvedValue(
       makeResponse([
         makeItem({ symbol: 'BBCA', score: null, score_reason: 'ranking not validated', agreement_count: 2 }),
@@ -119,8 +120,51 @@ describe('ConfluencePage empty state and unvalidated ranking (#337, #341)', () =
     );
     renderPage('');
 
-    expect(await screen.findByTestId('confluence-no-proven-edge-notice')).toBeInTheDocument();
+    const notice = await screen.findByTestId('confluence-no-proven-edge-notice');
+    expect(notice).toHaveTextContent('No live signal on this page is actionable today');
     expect(screen.queryByTestId('confluence-no-scored-notice')).not.toBeInTheDocument();
     expect(screen.getByTestId('confluence-not-validated')).toHaveTextContent('Ranking not validated');
+  });
+
+  it('shows a calm "Nothing actionable today" state when Actionable only filters out every row (#351)', async () => {
+    api.getConfluence.mockResolvedValue(
+      makeResponse([
+        makeItem({ symbol: 'BBCA', actionable: false, score_reason: 'ranking not validated', agreement_count: 1 }),
+      ]),
+    );
+    renderPage('actionable_only=true');
+
+    const notice = await screen.findByTestId('confluence-nothing-actionable');
+    expect(notice).toHaveTextContent('Nothing actionable today');
+    expect(screen.queryByRole('link', { name: 'BBCA' })).not.toBeInTheDocument();
+  });
+
+  it('keeps an actionable row under Actionable only even when its legacy edge_status is no_edge (#351)', async () => {
+    const actionableItem = makeItem({
+      symbol: 'BBCA',
+      actionable: true,
+      rating_market: 'IDX',
+      rating_market_label: 'IDX',
+      score_reason: 'no proven signal',
+      agreement_count: 1,
+    });
+    actionableItem.signals = [
+      {
+        ...actionableItem.signals[0],
+        edge_status: 'no_edge',
+        market_edge_status: 'edge',
+        profit_status: 'profitable',
+        actionable: true,
+        info_only: false,
+        rating_market: 'IDX',
+        rating_market_label: 'IDX',
+      },
+    ];
+    api.getConfluence.mockResolvedValue(makeResponse([actionableItem]));
+    renderPage('actionable_only=true');
+
+    expect(await screen.findByRole('link', { name: 'BBCA' })).toBeInTheDocument();
+    expect(screen.getByText('Beats random and profitable')).toBeInTheDocument();
+    expect(screen.queryByTestId('confluence-nothing-actionable')).not.toBeInTheDocument();
   });
 });

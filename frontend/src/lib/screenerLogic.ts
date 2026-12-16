@@ -573,6 +573,8 @@ export interface ScreenerUrlState {
   minTradedValue: number | null;
   /** Edge gate (#186): show `no_edge` signals. Off by default; shared by both tabs. */
   showExperimental: boolean;
+  /** Market rating filter (#351): show only 20-bar actionable (`edge` + `profitable`) signals. Off by default. */
+  actionableOnly: boolean;
   /** Exchange and asset-class filters (#148), shared by every tab and sent to the server. */
   market: MarketFilter;
   divergence: DivergenceSettings;
@@ -596,6 +598,7 @@ export function parseScreenerUrlState(get: (key: string) => string | null): Scre
       : DEFAULT_LOOKBACK_DAYS,
     minTradedValue: parseMinTradedValue(get('min_traded_value')),
     showExperimental: parseBooleanParam(get('experimental'), false),
+    actionableOnly: parseBooleanParam(get('actionable'), false),
     market: parseMarketFilter(get),
     divergence: clampDivergenceWindows({
       pivotLeft: parseBoundedInteger(
@@ -662,6 +665,7 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
     params.set('min_traded_value', String(state.minTradedValue));
   }
   if (state.showExperimental) params.set('experimental', '1');
+  if (state.actionableOnly) params.set('actionable', '1');
   applyMarketParams(params, state.market);
 
   if (state.mode === 'divergence') {

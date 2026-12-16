@@ -9,7 +9,7 @@ import {
   HOME_INDEX_SCOPE,
   formatCompactEdgeCell,
 } from '@/lib/signalAudit';
-import type { AuditStats, EdgeStatus } from '@/types';
+import type { AuditStats, EdgeStatus, SignalMarketRating } from '@/types';
 
 export interface EdgeCellProps {
   symbol: string;
@@ -17,15 +17,29 @@ export interface EdgeCellProps {
   stats: AuditStats | null;
   /** The row's own edge label, from its home index (#318). */
   edgeStatus: EdgeStatus | null;
+  /** Per-market, per-direction calendar-block rating (#351, #352, #353). */
+  rating?: SignalMarketRating | null;
+  /** Signal direction (`bullish` | `bearish`), used to show stock average move on bearish rows. */
+  direction?: string | null;
   /** The row's own net expectancy, from the same home-index stats as `edgeStatus` (#324); null hides the avg. */
   expectancyPct?: number | null;
   expanded: boolean;
   onToggle: () => void;
 }
 
-/** Screener "Edge (+20d)" cell: compact excess return, edge-gate badge (#186) and the audit-row toggle. */
-export function EdgeCell({ symbol, stats, edgeStatus, expectancyPct = null, expanded, onToggle }: EdgeCellProps) {
+/** Screener "Edge (+20d)" cell: compact excess return, market rating badge (#351) and the audit-row toggle. */
+export function EdgeCell({
+  symbol,
+  stats,
+  edgeStatus,
+  rating = null,
+  direction = null,
+  expectancyPct = null,
+  expanded,
+  onToggle,
+}: EdgeCellProps) {
   const edge = formatCompactEdgeCell(stats);
+  const allowPositiveText = Boolean(rating?.actionable && !rating.info_only);
   return (
     <div className="flex items-center gap-1.5">
       <Button
@@ -48,7 +62,7 @@ export function EdgeCell({ symbol, stats, edgeStatus, expectancyPct = null, expa
             className={
               edge.verdict === 'negative'
                 ? 'text-xs font-medium text-negative'
-                : edge.verdict === 'positive'
+                : edge.verdict === 'positive' && allowPositiveText
                   ? 'text-xs font-medium text-positive'
                   : 'text-xs font-medium text-foreground'
             }
@@ -60,7 +74,13 @@ export function EdgeCell({ symbol, stats, edgeStatus, expectancyPct = null, expa
           </span>
         </span>
       </Button>
-      <EdgeStatusBadge status={edgeStatus} scope={HOME_INDEX_SCOPE} expectancyPct={expectancyPct} />
+      <EdgeStatusBadge
+        status={edgeStatus}
+        rating={rating}
+        direction={direction}
+        scope={HOME_INDEX_SCOPE}
+        expectancyPct={expectancyPct}
+      />
     </div>
   );
 }

@@ -361,4 +361,102 @@ describe('SignalAuditPanel', () => {
     await user.click(screen.getByRole('tab', { name: 'Similar setups' }));
     expect(document.querySelector('[data-stats-scope="index"]')).toHaveTextContent('JCI only');
   });
+
+  it('shows bullish and bearish market ratings separately for two-way detectors and labels pinned ratings as Strategy rating (#351, #353)', () => {
+    const twoWayDetectors = [
+      {
+        ...HYDRATED_DETECTORS[0],
+        id: 'volatility_squeeze',
+        label: 'Volatility squeeze',
+        strategies: [
+          {
+            id: 'release',
+            maturity: 'experimental' as const,
+            edge_status: 'edge' as const,
+            track_record: null,
+            market_ratings: [
+              {
+                rating_market: 'IDX',
+                rating_market_label: 'IDX',
+                direction: 'bullish' as const,
+                horizon_bars: 20,
+                sample_count: 8055,
+                block_count: 71,
+                block_unit: 'month' as const,
+                avg_net_return_pct: 4.27,
+                net_ci_low: 1.86,
+                net_ci_high: 6.69,
+                avg_excess_return_pct: 2.83,
+                excess_ci_low: 0.12,
+                excess_ci_high: 5.53,
+                stock_avg_return_pct: 4.65,
+                market_edge_status: 'edge' as const,
+                profit_status: 'profitable' as const,
+                actionable: true,
+                info_only: false,
+              },
+              {
+                rating_market: 'IDX',
+                rating_market_label: 'IDX',
+                direction: 'bearish' as const,
+                horizon_bars: 20,
+                sample_count: 9236,
+                block_count: 70,
+                block_unit: 'month' as const,
+                avg_net_return_pct: -0.37,
+                net_ci_low: -1.86,
+                net_ci_high: 1.12,
+                avg_excess_return_pct: 1.89,
+                excess_ci_low: 0.26,
+                excess_ci_high: 3.52,
+                stock_avg_return_pct: 0.08,
+                market_edge_status: 'edge' as const,
+                profit_status: 'unproven' as const,
+                actionable: false,
+                info_only: false,
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    render(
+      <SignalAuditPanel
+        symbol="BBCA"
+        homeIndex="JCI"
+        detectors={twoWayDetectors}
+        histLayers={['volatility_squeeze']}
+        horizon={20}
+        selectedSignalId="102"
+        history={LOW_SAMPLE_HISTORY}
+        selectedEvent={{
+          ...SAMPLE_EVENT,
+          direction: 'bearish',
+          market_edge_status: 'edge',
+          profit_status: 'losing',
+          actionable: false,
+          info_only: false,
+          rating_market: 'IDX',
+          rating_market_label: 'IDX',
+          stock_avg_return_pct: 2.2,
+        }}
+        onHistLayersChange={vi.fn()}
+        onHorizonChange={vi.fn()}
+        onClearSelectedSignal={vi.fn()}
+      />,
+    );
+
+    const ratingsList = screen.getByTestId('detector-market-ratings-volatility_squeeze');
+    expect(ratingsList).toHaveTextContent('Release · bullish');
+    expect(ratingsList).toHaveTextContent('Beats random and profitable');
+    expect(ratingsList).toHaveTextContent('Release · bearish');
+    expect(ratingsList).toHaveTextContent('Beats random entries, profit not proven');
+    expect(ratingsList).toHaveTextContent('stock avg +0.08%');
+
+    const pinnedRating = screen.getByTestId('pinned-strategy-rating');
+    expect(pinnedRating).toHaveTextContent('Strategy rating (IDX):');
+    expect(pinnedRating).toHaveTextContent('Loses less than random');
+    expect(pinnedRating).toHaveTextContent('stock avg +2.20%');
+  });
 });

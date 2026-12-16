@@ -28,7 +28,13 @@ import { CHART_DETECTOR_REGISTRY, type DetectorRegistryEntry } from '@/lib/chart
 import { Amount } from '@/components/screener/AmountCurrency';
 import { isoDateFromUnix } from '@/lib/journal';
 import { formatDecimal, formatPrice } from '@/lib/format';
-import { resolveTickerEdgeStatus, resolveStrategyMaturity, resolveStrategyTrackRecord } from '@/lib/signalAudit';
+import {
+  NOTHING_ACTIONABLE_DETAIL,
+  NOTHING_ACTIONABLE_HEADING,
+  resolveTickerEdgeStatus,
+  resolveStrategyMaturity,
+  resolveStrategyTrackRecord,
+} from '@/lib/signalAudit';
 import {
   MAX_PIVOT_LEFT_WINDOW,
   MAX_RIGHT_WINDOW,
@@ -51,6 +57,7 @@ export interface DivergenceScreenerProps {
   detectors?: readonly DetectorRegistryEntry[];
   counts: DivergenceSummary;
   rows: DivergenceScreenerItem[];
+  actionableOnly?: boolean;
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
@@ -89,6 +96,7 @@ export function DivergenceScreener({
   detectors = CHART_DETECTOR_REGISTRY,
   counts,
   rows,
+  actionableOnly = false,
   isLoading,
   isRefreshing,
   error,
@@ -226,6 +234,8 @@ export function DivergenceScreener({
             symbol={row.original.symbol}
             stats={resolveStrategyTrackRecord(detectors, 'divergence', row.original.strategy_type, 20)}
             edgeStatus={resolveTickerEdgeStatus(row.original.edge_status)}
+            rating={row.original}
+            direction="bullish"
             expectancyPct={row.original.expectancy_pct ?? null}
             expanded={row.getIsExpanded()}
             onToggle={row.getToggleExpandedHandler()}
@@ -256,6 +266,8 @@ export function DivergenceScreener({
           strategyLabel={strategyLabel}
           maturity={maturity}
           edgeStatus={resolveTickerEdgeStatus(item.edge_status)}
+          rating={item}
+          direction="bullish"
           expectancyPct={item.expectancy_pct ?? null}
           strategyTrackRecord={trackRecord}
           summaryParams={{
@@ -439,6 +451,17 @@ export function DivergenceScreener({
 
       {error ? <ErrorNotice title="Failed to load signals" message={error} /> : null}
 
+      {actionableOnly && !isLoading && !error && rows.length === 0 ? (
+        <div
+          role="status"
+          data-testid="screener-nothing-actionable"
+          className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm"
+        >
+          <p className="font-semibold text-foreground">{NOTHING_ACTIONABLE_HEADING}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{NOTHING_ACTIONABLE_DETAIL}</p>
+        </div>
+      ) : null}
+
       <Card className="gap-0 py-0">
         <ResultsTable
           columns={columns}
@@ -448,7 +471,7 @@ export function DivergenceScreener({
           }
           isLoading={isLoading}
           loadingLabel="Loading divergence signals..."
-          emptyMessage="No divergence signals match this filter."
+          emptyMessage={actionableOnly ? NOTHING_ACTIONABLE_HEADING : 'No divergence signals match this filter.'}
           renderExpandedRow={renderExpandedRow}
         />
       </Card>
