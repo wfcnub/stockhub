@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.detectors import SignalDetector, list_detectors
 from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
+from app.markets import market_code, market_label
 from app.models import (
     DailyPrice,
     Index,
@@ -65,6 +66,8 @@ from app.signals.edge import (
     edge_status_of_row,
     load_scoped_stats,
 )
+from app.signals.grader import ALL_BUCKET_HASH
+from app.signals.market_ratings import load_market_ratings, rating_fields_dict
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash, extract_strategy_id
 
 COMPONENTS: tuple[str, ...] = ("edge", "agreement", "freshness", "liquidity", "fundamentals")
@@ -175,9 +178,11 @@ class PendingSignal:
     low_sample: bool = True
     edge_window_bars: int | None = None
     half_edge_bars: float | None = None
+    rating_market: str | None = None
+    market_rating: dict[str, Any] | None = None
 
-    def as_dict(self) -> dict[str, Any]:
-        return {
+    def as_dict(self, *, include_market_rating: bool = False) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "event_id": self.event_id,
             "detector_id": self.detector.id,
             "detector_version": self.detector.version,
@@ -191,6 +196,15 @@ class PendingSignal:
             "edge_window_bars": self.edge_window_bars,
             "half_edge_bars": self.half_edge_bars,
         }
+        if include_market_rating:
+            payload.update(
+                self.market_rating
+                if self.market_rating is not None
+                else rating_fields_dict(
+                    None, rating_market=self.rating_market, horizon_bars=DEFAULT_HORIZON
+                )
+            )
+        return payload
 
 
 @dataclass
@@ -199,6 +213,7 @@ class TickerFacts:
     symbol: str
     index_code: str
     sector: str | None
+    rating_market: str | None = None
     traded_value: float | None = None
     liquidity_pct: float | None = None
     roe_pct: float | None = None
@@ -213,6 +228,7 @@ def score_ticker(
     edge_universe: Sequence[float],
     able_detectors: int,
     weights: Mapping[str, float],
+    include_market_rating: bool = False,
 ) -> dict[str, Any]:
     """Score one ticker; ``facts.signals`` holds its pending signals in both directions."""
     same = [s for s in facts.signals if s.direction == direction]
@@ -253,7 +269,7 @@ def score_ticker(
     has_viable_signal = any(s.edge_status != NO_EDGE for s in same)
     score: float | None = round(100.0 * raw, 2) if has_viable_signal else None
     score_reason: str | None = None if has_viable_signal else NO_PROVEN_SIGNAL_REASON
-    return {
+    out: dict[str, Any] = {
         "symbol": facts.symbol,
         "index_code": facts.index_code,
         "sector": facts.sector,
@@ -263,7 +279,7 @@ def score_ticker(
         "components": {k: round(v, 4) for k, v in components.items()},
         "median_traded_value_20d": facts.traded_value,
         "signals": [
-            s.as_dict()
+            s.as_dict(include_market_rating=include_market_rating)
             for s in sorted(
                 facts.signals, key=lambda s: (s.direction != direction, s.age_bars, s.detector.id)
             )
@@ -271,6 +287,13 @@ def score_ticker(
         "missing": missing,
         "low_sample": all(s.low_sample for s in same),
     }
+    if include_market_rating:
+        out["rating_market"] = facts.rating_market
+        out["rating_market_label"] = market_label(facts.rating_market)
+        out["actionable"] = any(
+            bool((s.market_rating or {}).get("actionable", False)) for s in same
+        )
+    return out
 
 
 # --------------------------------------------------------------------------- loaders
@@ -286,7 +309,7 @@ def _load_pending(
     detectors: Mapping[tuple[str, str], SignalDetector],
     index_code: str | None,
     include_experimental: bool,
-) -> tuple[list[PendingSignal], dict[int, tuple[str, str, str | None]]]:
+) -> tuple[list[PendingSignal], dict[int, tuple[str, str, str | None, str]]]:
     """Pending default-horizon signals of current detector versions, with age in bars."""
     age = (
         select(func.count())
@@ -299,7 +322,14 @@ def _load_pending(
     )
     stmt = (
         select(
-            SignalEvent, Ticker.symbol, Ticker.sector, Ticker.index_id, Index.code, age.label("age")
+            SignalEvent,
+            Ticker.symbol,
+            Ticker.sector,
+            Ticker.index_id,
+            Ticker.exchange,
+            Ticker.asset_class,
+            Index.code,
+            age.label("age"),
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
@@ -315,8 +345,10 @@ def _load_pending(
         stmt = stmt.where(Index.code == index_code)
 
     signals: list[PendingSignal] = []
-    tickers: dict[int, tuple[str, str, str | None]] = {}
-    for event, symbol, sector, index_id, code, age_bars in db.execute(stmt).all():
+    tickers: dict[int, tuple[str, str, str | None, str]] = {}
+    for event, symbol, sector, index_id, exchange, asset_class, code, age_bars in db.execute(
+        stmt
+    ).all():
         detector = detectors.get((event.detector_id, event.detector_version))
         if detector is None:
             continue
@@ -325,6 +357,7 @@ def _load_pending(
         )
         if not include_experimental and _maturity(detector, strategy) == "experimental":
             continue
+        mkt = market_code(exchange, asset_class)
         signals.append(
             PendingSignal(
                 event_id=int(event.id),
@@ -338,9 +371,10 @@ def _load_pending(
                 signal_date=event.signal_date,
                 age_bars=int(age_bars or 0),
                 invalidation_level=event.invalidation_level,
+                rating_market=mkt,
             )
         )
-        tickers[int(event.ticker_id)] = (str(symbol), str(code).upper(), sector)
+        tickers[int(event.ticker_id)] = (str(symbol), str(code).upper(), sector, mkt)
     return signals, tickers
 
 
@@ -417,6 +451,48 @@ def _attach_stats(db: Session, signals: Sequence[PendingSignal]) -> None:
         s.expectancy_pct = default_row.expectancy_pct if default_row is not None else None
         s.edge_window_bars, s.half_edge_bars = decay_clock(
             {h: (None if r.low_sample else r.baseline_excess_pct) for h, r in per_h.items()}
+        )
+
+
+def _attach_market_ratings(db: Session, signals: Sequence[PendingSignal]) -> None:
+    """Attach per-market, per-direction calendar-block ratings (#351–#353).
+
+    Kept separate from ``_attach_stats`` so the #342 shadow logger never queries
+    ``signal_market_ratings``.
+    """
+    if not signals:
+        return
+    markets = {s.rating_market for s in signals if s.rating_market}
+    mr_rows = (
+        load_market_ratings(
+            db,
+            detector_ids={s.detector.id for s in signals},
+            horizons=[DEFAULT_HORIZON],
+            rating_markets=markets,
+            bucket_keys=[ALL_BUCKET_HASH],
+            strategy_ids={s.strategy_id for s in signals},
+        )
+        if markets
+        else {}
+    )
+    for s in signals:
+        row = (
+            mr_rows.get(
+                (
+                    s.detector.id,
+                    s.detector.version,
+                    s.strategy_id,
+                    s.direction,
+                    ALL_BUCKET_HASH,
+                    DEFAULT_HORIZON,
+                    s.rating_market,
+                )
+            )
+            if s.rating_market
+            else None
+        )
+        s.market_rating = rating_fields_dict(
+            row, rating_market=s.rating_market, horizon_bars=DEFAULT_HORIZON
         )
 
 
@@ -523,12 +599,13 @@ def compute_confluence(
     closes, as_of = _latest_closes(db, tickers)
     signals = drop_stale_and_duplicates(raw, closes)
     _attach_stats(db, signals)
+    _attach_market_ratings(db, signals)
 
     facts: dict[int, TickerFacts] = {}
     for s in signals:
-        symbol, code, sector = tickers[s.ticker_id]
+        symbol, code, sector, mkt = tickers[s.ticker_id]
         facts.setdefault(
-            s.ticker_id, TickerFacts(s.ticker_id, symbol, code, sector)
+            s.ticker_id, TickerFacts(s.ticker_id, symbol, code, sector, rating_market=mkt)
         ).signals.append(s)
     facts = {tid: f for tid, f in facts.items() if any(s.direction == direction for s in f.signals)}
 
@@ -548,7 +625,12 @@ def compute_confluence(
     ]
     items = [
         score_ticker(
-            f, direction, edge_universe=edge_universe, able_detectors=able, weights=weights
+            f,
+            direction,
+            edge_universe=edge_universe,
+            able_detectors=able,
+            weights=weights,
+            include_market_rating=True,
         )
         for f in facts.values()
     ]

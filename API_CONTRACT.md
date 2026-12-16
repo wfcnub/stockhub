@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.31.0)
+# StockHub API Contract (v1.32.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1126,6 +1126,17 @@ The backend never filters on `edge_status`; clients decide what to show.
 
 **Bootstrap seed (#319, v1.27.2).** Each stats row draws its bootstrap from its own generator, seeded from the rebuild seed plus its detector, version, bucket and horizon (not the scope). The same events give the same CIs on every rebuild and in every scope, and adding rows elsewhere never moves them.
 
+**Per-market, per-direction calendar-block ratings (#351, #352, #353, v1.32.0).** Alongside the untouched legacy `edge_status` (kept for `#342`), `/detectors`, `/signals/confluence`, `/screener/divergences`, `/screener/triangles`, `/tickers/{symbol}/signals/history`, `/signals/{event_id}/similar`, and `/alerts/signals` expose the new calendar-block rating fields from `signal_market_ratings`:
+- `rating_market` (`string | null`): market scope (`US_EQ` for all US stocks, `US_ETF` for US ETFs, `IDX`, `SGX`, `HKEX`, `TSE`, `KLSE`, etc.).
+- `rating_market_label` (`string | null`): display label (e.g. `"US stocks"`, `"US ETFs"`, `"IDX"`).
+- `market_edge_status` (`"edge" | "no_edge" | "unproven"`): calendar-block t-interval with Bartlett lag-1 neighbour term on excess return (`n >= 30`, `>= 24` months for `h <= 20` or `>= 12` quarters for `h = 60`). Never pools directions or markets.
+- `profit_status` (`"profitable" | "losing" | "unproven"`): same calendar-block t-interval on absolute net return (`net_ci_low > 0` -> `profitable`, `net_ci_high < 0` -> `losing`).
+- `actionable` (`bool`): `true` only when `horizon == 20` AND `market_edge_status == "edge"` AND `profit_status == "profitable"`. UI positive badge text: `"Beats random and profitable"`.
+- `info_only` (`bool`): `true` for 60-bar ratings (never sets `actionable`, a positive badge, or an alert).
+- `block_count` (`int | null`), `block_unit` (`"month" | "quarter" | null`), `net_ci_low` (`float | null`), `net_ci_high` (`float | null`).
+- `stock_avg_return_pct` (`float | null`): average move of the underlying stock itself after the signal (no sign flip for bearish signals, no costs).
+- On `GET /detectors`, each strategy also returns `market_ratings` (list of per-market, per-direction, per-horizon ratings so two-way detectors show bullish and bearish separately). On `GET /signals/confluence`, each ticker item also returns `rating_market`, `rating_market_label`, and `actionable`.
+
 ### GET /detectors
 
 Returns all registered signal detector plugins with per-detector and per-strategy `maturity` (`stable` | `experimental`) and their latest measured `track_record` sourced from `signal_bucket_stats` (`scope="ALL"`). No numbers are hardcoded; `track_record` is `null` before backfill.
@@ -1588,7 +1599,7 @@ Authenticated agent feed of new signal events (#155). Webhook delivery and signi
 
 Authenticated (bearer API key with scope `signals:read`), read-only, for agents. Full guide: [docs/ALERTS_API.md](docs/ALERTS_API.md).
 
-Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status` (`edge|no_edge|unproven`), `include_experimental` (default `false`), `include_backfill` (default `false`), `limit` (1 to 200, default 50).
+Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status` (`edge|no_edge|unproven`), `include_experimental` (default `false`), `include_backfill` (default `false`), `actionable_only` (default `false`, only return 20-bar `edge` + `profitable` signals, #351), `limit` (1 to 200, default 50).
 
 ```json
 {
@@ -1906,6 +1917,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.32.0 | 2026-12-16 | Additive (#351, #352, #353): new per-market, per-direction calendar-block ratings from `signal_market_ratings` exposed alongside legacy `edge_status` on `GET /detectors` (`strategies[].market_ratings`), `GET /signals/confluence`, `GET /screener/divergences`, `GET /screener/triangles`, `GET /tickers/{symbol}/signals/history`, `GET /signals/{event_id}/similar`, and `GET /alerts/signals` (`rating_market`, `rating_market_label`, `market_edge_status`, `profit_status`, `actionable`, `info_only`, `block_count`, `block_unit`, `net_ci_low`, `net_ci_high`, `stock_avg_return_pct`). New `actionable_only` filter on `GET /alerts/signals` and webhook subscriptions (`--actionable-only`); existing subscriptions unchanged. |
 | 1.31.0 | 2026-12-14 | `GET /signals/confluence` (#340), **breaking**: the score failed its holdout (#221), so `items[].score` is `null` on every row and `items[].score_reason` is `"ranking not validated"` (still `"no proven signal"` where it was). New `items[].agreement_count`. Rows sort by `agreement_count` desc, `components.freshness` desc, `symbol`, with `"no proven signal"` rows last. The `min_score` query parameter is removed (ignored if sent). |
 | 1.30.0 | 2026-12-14 | `GET /signals/confluence` (#331), **breaking for `score` nullability**: `items[].score` is now `float \| null` and `items[].score_reason` (`string \| null`, additive) is `"no proven signal"` when a ticker has only `no_edge` signals (or no signals) in `direction` (`unproven` keeps a numeric score; all five `components` remain). Null-scored rows sort last (by `symbol`) and are excluded by the new optional `min_score` query parameter. |
 | 1.29.0 | 2026-12-14 | Additive (#221): `GET /detectors` strategies gain `edge_window_bars` and `half_edge_bars` computed via `decay_clock` over the same pooled `scope="ALL"` horizon stats already returned in `track_record` (`null` when every non-`low_sample` horizon has `baseline_excess_pct <= 0` or no stats exist). |

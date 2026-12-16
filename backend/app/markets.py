@@ -132,6 +132,25 @@ def market_code(exchange: str | None, asset_class: str | None = "equity") -> str
     return ex
 
 
+MARKET_LABELS: Final[Mapping[str, str]] = {
+    "US_EQ": "US stocks",
+    "US_ETF": "US ETFs",
+    "IDX": "IDX",
+    "SGX": "SGX",
+    "HKEX": "HKEX",
+    "TSE": "TSE",
+    "KLSE": "KLSE",
+}
+
+
+def market_label(market: str | None) -> str | None:
+    """Human-readable label for a ``rating_market`` code (e.g. ``US_EQ`` -> ``US stocks``)."""
+    if not market:
+        return None
+    code = market.strip().upper()
+    return MARKET_LABELS.get(code, code)
+
+
 # What a US ETF holds when it is not equities (#142, Mirabel's review of #316). All US ETFs share
 # asset_class ``etf``; these are measured against no equity index: no relative strength vs the
 # S&P 500 (rs_breakout skips them) and no index benchmark in the lab or the live leaderboard.

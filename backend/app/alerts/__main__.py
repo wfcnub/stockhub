@@ -49,6 +49,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["edge", "no_edge", "unproven"],
     )
     add.add_argument("--include-experimental", action="store_true")
+    add.add_argument(
+        "--actionable-only",
+        action="store_true",
+        help="only deliver actionable (20-bar edge + profitable) signals (#351)",
+    )
     subs.add_parser("list")
     for action in ("disable", "enable"):
         subs.add_parser(action).add_argument("--name", required=True)
@@ -116,6 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "detector_ids": args.detector_ids or [],
                     "edge_statuses": args.edge_statuses or [],
                     "include_experimental": args.include_experimental,
+                    "actionable_only": args.actionable_only,
                 }
                 # Start at the newest event: a new subscription never replays history.
                 head = db.execute(select(func.coalesce(func.max(SignalEvent.id), 0))).scalar_one()

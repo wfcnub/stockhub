@@ -10,6 +10,8 @@ MaturityLiteral = Literal["stable", "experimental"]
 DirectionLiteral = Literal["bullish", "bearish"]
 OutcomeStatusLiteral = Literal["pending", "hit", "miss", "invalidated"]
 EdgeStatusLiteral = Literal["edge", "no_edge", "unproven"]
+ProfitStatusLiteral = Literal["profitable", "losing", "unproven"]
+BlockUnitLiteral = Literal["month", "quarter"]
 
 
 class AuditStatsResponse(BaseModel):
@@ -35,6 +37,17 @@ class AuditStatsResponse(BaseModel):
     low_sample: bool
     horizon: int
     edge_status: EdgeStatusLiteral = "unproven"
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    market_edge_status: EdgeStatusLiteral = "unproven"
+    profit_status: ProfitStatusLiteral = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+    block_count: int | None = None
+    block_unit: BlockUnitLiteral | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
 
 
 class SimilarAuditStatsResponse(AuditStatsResponse):
@@ -52,6 +65,31 @@ class StrategyTrackRecordResponse(BaseModel):
     horizons: dict[str, AuditStatsResponse]
 
 
+class MarketRatingItemResponse(BaseModel):
+    """Per-market, per-direction calendar-block rating for one strategy (#351, #352, #353)."""
+
+    direction: DirectionLiteral
+    rating_market: str
+    rating_market_label: str
+    horizon_bars: int
+    sample_count: int
+    block_count: int
+    block_unit: BlockUnitLiteral
+    avg_excess_return_pct: float | None = None
+    excess_ci_low: float | None = None
+    excess_ci_high: float | None = None
+    avg_net_return_pct: float | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
+    week_excess_ci_low: float | None = None
+    week_excess_ci_high: float | None = None
+    market_edge_status: EdgeStatusLiteral = "unproven"
+    profit_status: ProfitStatusLiteral = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+
+
 class DetectorStrategyResponse(BaseModel):
     """Per-strategy maturity label and measured track record."""
 
@@ -61,6 +99,7 @@ class DetectorStrategyResponse(BaseModel):
     edge_window_bars: int | None = None
     half_edge_bars: float | None = None
     track_record: StrategyTrackRecordResponse | None
+    market_ratings: list[MarketRatingItemResponse] = Field(default_factory=list)
 
 
 class DetectorRegistryItemResponse(BaseModel):
@@ -122,6 +161,17 @@ class SignalHistoryEventResponse(BaseModel):
     context: dict[str, Any]
     maturity: MaturityLiteral
     outcomes: dict[str, SignalOutcomeResponse]
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    market_edge_status: EdgeStatusLiteral = "unproven"
+    profit_status: ProfitStatusLiteral = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+    block_count: int | None = None
+    block_unit: BlockUnitLiteral | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
 
 
 class TickerSignalHistoryResponse(BaseModel):
@@ -229,6 +279,17 @@ class ConfluenceSignalResponse(BaseModel):
     )
     edge_window_bars: int | None
     half_edge_bars: float | None
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    market_edge_status: EdgeStatusLiteral = "unproven"
+    profit_status: ProfitStatusLiteral = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+    block_count: int | None = None
+    block_unit: BlockUnitLiteral | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
 
 
 class ConfluenceItemResponse(BaseModel):
@@ -237,6 +298,9 @@ class ConfluenceItemResponse(BaseModel):
     symbol: str
     index_code: str
     sector: str | None
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    actionable: bool = False
     score: float | None = Field(description="Always null: the score is not validated (#221).")
     score_reason: str | None = None
     agreement_count: int = Field(

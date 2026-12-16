@@ -12,7 +12,7 @@ Used by both the read API and webhook delivery, so they always agree on what an 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -21,8 +21,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.detectors import get_detector
+from app.markets import market_code
 from app.models import DailyPrice, Index, SignalEvent, Ticker
 from app.signals.edge import edge_status_of_row, label_row, load_scoped_stats
+from app.signals.grader import ALL_BUCKET_HASH
+from app.signals.market_ratings import load_market_ratings, rating_fields_dict
 from app.signals.stats import compute_strategy_bucket_hash, extract_strategy_id
 
 EdgeStatus = Literal["edge", "no_edge", "unproven"]
@@ -37,11 +40,19 @@ class AlertFilter:
     edge_statuses: frozenset[str] | None = None
     include_experimental: bool = False
     include_backfill: bool = False
+    actionable_only: bool = False
 
     def allows_edge(self, status: str) -> bool:
         if self.edge_statuses is not None:
             return status in self.edge_statuses
         return self.include_experimental or status != "no_edge"
+
+    def allows_alert(self, alert: Mapping[str, Any]) -> bool:
+        if not self.allows_edge(str(alert["edge_status"])):
+            return False
+        if self.actionable_only and not bool(alert.get("actionable", False)):
+            return False
+        return True
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> AlertFilter:
@@ -54,6 +65,7 @@ class AlertFilter:
             detector_ids=_set("detector_ids"),
             edge_statuses=_set("edge_statuses"),
             include_experimental=bool(data.get("include_experimental", False)),
+            actionable_only=bool(data.get("actionable_only", False)),
         )
 
 
@@ -148,13 +160,57 @@ def _audit_by_event(
     return result
 
 
+def _market_ratings_by_event(
+    db: Session, rows: Sequence[tuple[SignalEvent, Ticker, Index]]
+) -> dict[int, dict[str, Any]]:
+    """Per-market, per-direction calendar-block rating fields per event id (#351–#353)."""
+    event_meta: dict[int, tuple[str, str, str, str, int, str]] = {}
+    for event, ticker, _index in rows:
+        try:
+            horizon = get_detector(event.detector_id).grading_config.default_horizon
+        except KeyError:
+            horizon = 20
+        strategy = extract_strategy_id(
+            event.detector_id, event.direction, event.sub_type, event.context
+        )
+        mkt = market_code(ticker.exchange, ticker.asset_class)
+        event_meta[event.id] = (
+            event.detector_id,
+            event.detector_version,
+            strategy,
+            event.direction,
+            horizon,
+            mkt,
+        )
+    if not event_meta:
+        return {}
+    mr_rows = load_market_ratings(
+        db,
+        detector_ids={m[0] for m in event_meta.values()},
+        horizons={m[4] for m in event_meta.values()},
+        rating_markets={m[5] for m in event_meta.values()},
+        bucket_keys=[ALL_BUCKET_HASH],
+        strategy_ids={m[2] for m in event_meta.values()},
+    )
+    out: dict[int, dict[str, Any]] = {}
+    for event_id, (det, ver, strat, direction, horizon, mkt) in event_meta.items():
+        mr = mr_rows.get((det, ver, strat, direction, ALL_BUCKET_HASH, horizon, mkt))
+        out[event_id] = rating_fields_dict(mr, rating_market=mkt, horizon_bars=horizon)
+    return out
+
+
 def build_alerts(
     db: Session, rows: Sequence[tuple[SignalEvent, Ticker, Index]]
 ) -> list[dict[str, Any]]:
     audits = _audit_by_event(db, rows)
+    market_ratings = _market_ratings_by_event(db, rows)
     alerts: list[dict[str, Any]] = []
     for event, ticker, index in rows:
         audit = audits.get(event.id, {"edge_status": "unproven", "audit": None})
+        mkt = market_code(ticker.exchange, ticker.asset_class)
+        mr_fields = market_ratings.get(
+            event.id, rating_fields_dict(None, rating_market=mkt, horizon_bars=20)
+        )
         alerts.append(
             {
                 "event_id": event.id,
@@ -170,6 +226,7 @@ def build_alerts(
                 "target_level": event.target_level,
                 "edge_status": audit["edge_status"],
                 "audit": audit["audit"],
+                **mr_fields,
             }
         )
     return alerts
@@ -228,7 +285,7 @@ def select_alerts(
                 break
             cursor = event.id
             alert = by_id.get(event.id)
-            if alert is not None and flt.allows_edge(alert["edge_status"]):
+            if alert is not None and flt.allows_alert(alert):
                 alerts.append(alert)
         if len(batch) < batch_size:
             break

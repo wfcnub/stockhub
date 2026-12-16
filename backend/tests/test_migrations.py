@@ -29,6 +29,7 @@ APP_TABLES = {
     "signal_events",
     "signal_outcomes",
     "signal_bucket_stats",
+    "signal_market_ratings",
     "watchlists",
     "watchlist_items",
     "macro_series",

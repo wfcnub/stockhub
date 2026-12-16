@@ -217,6 +217,7 @@ def get_divergence_screener(
         "divergence",
         results,
         lambda row: str(row["strategy_type"]) if row.get("strategy_type") else None,
+        direction_of=lambda _row: "bullish",
     )
 
     return {

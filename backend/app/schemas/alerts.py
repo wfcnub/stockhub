@@ -31,6 +31,17 @@ class SignalAlert(BaseModel):
     target_level: float | None = None
     edge_status: Literal["edge", "no_edge", "unproven"]
     audit: AlertAudit | None = None
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    market_edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
+    profit_status: Literal["profitable", "losing", "unproven"] = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+    block_count: int | None = None
+    block_unit: Literal["month", "quarter"] | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
 
 
 class SignalAlertsResponse(BaseModel):

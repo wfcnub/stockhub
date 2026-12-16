@@ -45,6 +45,17 @@ class DivergenceScreenerEvent(DivergenceEvent):
             "bars), from the same home-index stats row as edge_status; null without one (#324)."
         ),
     )
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    market_edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
+    profit_status: Literal["profitable", "losing", "unproven"] = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+    block_count: int | None = None
+    block_unit: Literal["month", "quarter"] | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
 
 
 class TickerDivergencesResponse(BaseModel):
@@ -105,6 +116,17 @@ class TriangleScreenerEvent(TriangleEvent):
             "bars), from the same home-index stats row as edge_status; null without one (#324)."
         ),
     )
+    rating_market: str | None = None
+    rating_market_label: str | None = None
+    market_edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"
+    profit_status: Literal["profitable", "losing", "unproven"] = "unproven"
+    actionable: bool = False
+    info_only: bool = False
+    block_count: int | None = None
+    block_unit: Literal["month", "quarter"] | None = None
+    net_ci_low: float | None = None
+    net_ci_high: float | None = None
+    stock_avg_return_pct: float | None = None
 
 
 class TickerTrianglesResponse(BaseModel):

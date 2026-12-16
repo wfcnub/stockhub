@@ -345,7 +345,17 @@ def get_triangle_screener(
 
     # #186 edge gate: breakouts take their strategy's 20-bar edge status; potential
     # (not yet broken out) triangles are not graded signals, so they stay unproven.
-    annotate_screener_rows(db, "triangle", filtered_results, _triangle_strategy)
+    annotate_screener_rows(
+        db,
+        "triangle",
+        filtered_results,
+        _triangle_strategy,
+        direction_of=lambda row: (
+            str(row["breakout_direction"])
+            if row.get("state") == "breakout" and row.get("breakout_direction")
+            else None
+        ),
+    )
 
     return {
         "lookback_days": days,
