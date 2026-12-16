@@ -28,6 +28,9 @@ from app.db.database import Base
 SIGNAL_DIRECTION_VALUES = ("bullish", "bearish")
 SIGNAL_OUTCOME_STATUS_VALUES = ("pending", "hit", "miss", "invalidated")
 SIGNAL_TIER_VALUES = ("low", "mid", "high", "unknown")
+SIGNAL_BLOCK_UNIT_VALUES = ("month", "quarter")
+SIGNAL_EDGE_STATUS_VALUES = ("edge", "no_edge", "unproven")
+SIGNAL_PROFIT_STATUS_VALUES = ("profitable", "losing", "unproven")
 
 
 class SignalEvent(Base):
@@ -178,4 +181,80 @@ class SignalBucketStats(Base):
     )
     computed_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SignalMarketRating(Base):
+    """Per-market, per-direction calendar-block signal rating (#351, #352, #353).
+
+    Separate from ``signal_bucket_stats`` so the #342 shadow logger keeps reading the
+    frozen legacy pooled ratings.
+    """
+
+    __tablename__ = "signal_market_ratings"
+
+    detector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    detector_version: Mapped[str] = mapped_column(String(32), primary_key=True)
+    strategy_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    direction: Mapped[str] = mapped_column(String(16), primary_key=True)
+    bucket_key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    horizon_bars: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rating_market: Mapped[str] = mapped_column(String(32), primary_key=True)
+    bucket: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    sample_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    block_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    block_unit: Mapped[str] = mapped_column(String(16), nullable=False)
+    avg_excess_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    excess_ci_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    excess_ci_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    avg_net_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_ci_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_ci_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stock_avg_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    week_excess_ci_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    week_excess_ci_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    edge_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="unproven", server_default=text("'unproven'")
+    )
+    profit_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="unproven", server_default=text("'unproven'")
+    )
+    actionable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    computed_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "direction IN (" + ", ".join(f"'{v}'" for v in SIGNAL_DIRECTION_VALUES) + ")",
+            name="direction_valid",
+        ),
+        CheckConstraint(
+            "block_unit IN (" + ", ".join(f"'{v}'" for v in SIGNAL_BLOCK_UNIT_VALUES) + ")",
+            name="block_unit_valid",
+        ),
+        CheckConstraint(
+            "edge_status IN (" + ", ".join(f"'{v}'" for v in SIGNAL_EDGE_STATUS_VALUES) + ")",
+            name="edge_status_valid",
+        ),
+        CheckConstraint(
+            "profit_status IN (" + ", ".join(f"'{v}'" for v in SIGNAL_PROFIT_STATUS_VALUES) + ")",
+            name="profit_status_valid",
+        ),
+        Index(
+            "ix_signal_market_ratings_lookup",
+            "detector_id",
+            "detector_version",
+            "bucket_key",
+            "horizon_bars",
+            "rating_market",
+        ),
     )

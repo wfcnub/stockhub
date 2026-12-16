@@ -19,7 +19,15 @@ from app.detectors import (
     list_detectors,
 )
 from app.detectors.base import DEFAULT_HORIZON, DEFAULT_HORIZONS
-from app.models import Index, SignalBucketStats, SignalEvent, SignalOutcome, Ticker
+from app.markets import market_code
+from app.models import (
+    Index,
+    SignalBucketStats,
+    SignalEvent,
+    SignalMarketRating,
+    SignalOutcome,
+    Ticker,
+)
 from app.schemas.common import INT64_MAX, NO_NUL_PATTERN, NoNulStr, errors
 from app.schemas.signal_history import (
     ConfluenceResponse,
@@ -33,6 +41,11 @@ from app.services.ticker_lookup import find_ticker
 from app.signals.confluence import compute_confluence, decay_clock
 from app.signals.edge import UNPROVEN, edge_status_of, edge_status_of_row
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
+from app.signals.market_ratings import (
+    load_market_ratings,
+    rating_fields_dict,
+    rating_row_to_item_dict,
+)
 from app.signals.stats import (
     DEFAULT_BOOTSTRAP_SEED,
     SCOPE_ALL,
@@ -267,6 +280,18 @@ def get_detectors(db: Session = Depends(get_db)):
     for row in stats_rows:
         by_key[(row.detector_id, row.detector_version, row.bucket_hash)].append(row)
 
+    # Fetch all strategy-level market ratings in one small query (#351–#353).
+    mr_rows = (
+        db.execute(
+            select(SignalMarketRating).where(SignalMarketRating.bucket_key == ALL_BUCKET_HASH)
+        )
+        .scalars()
+        .all()
+    )
+    mr_by_strategy: dict[tuple[str, str, str], list[SignalMarketRating]] = defaultdict(list)
+    for mr in mr_rows:
+        mr_by_strategy[(mr.detector_id, mr.detector_version, mr.strategy_id)].append(mr)
+
     payload: list[dict[str, Any]] = []
     for det in detectors:
         meta = detector_metadata(det)
@@ -286,6 +311,10 @@ def get_detectors(db: Session = Depends(get_db)):
                     for r in s_rows
                 }
             )
+            strat_mrs = sorted(
+                mr_by_strategy.get((det.id, det.version, strat_id), []),
+                key=lambda r: (r.rating_market, r.direction, int(r.horizon_bars)),
+            )
             strategies.append(
                 {
                     "id": strat_id,
@@ -294,6 +323,7 @@ def get_detectors(db: Session = Depends(get_db)):
                     "edge_window_bars": edge_window_bars,
                     "half_edge_bars": half_edge_bars,
                     "track_record": _build_track_record(s_rows, det.version),
+                    "market_ratings": [rating_row_to_item_dict(r) for r in strat_mrs],
                 }
             )
         meta["strategies"] = strategies
@@ -425,6 +455,15 @@ def get_ticker_signal_history(
 
         latest_event_by_det[ev.detector_id] = ev
 
+    ticker_market = market_code(ticker.exchange, ticker.asset_class)
+    mr_by_key = load_market_ratings(
+        db,
+        detector_ids=list(detector_by_id.keys()),
+        horizons=[horizon],
+        rating_markets=[ticker_market],
+        bucket_keys=[ALL_BUCKET_HASH],
+    )
+
     ticker_summary: dict[str, dict[str, Any]] = {}
     view_summary: dict[str, dict[str, Any]] = {}
     similar_summary: dict[str, dict[str, Any]] = {}
@@ -484,14 +523,36 @@ def get_ticker_signal_history(
             if found_stat is not None:
                 break
 
+        mr_sim: SignalMarketRating | None = None
+        if latest_ev is not None:
+            latest_strat = extract_strategy_id(
+                latest_ev.detector_id, latest_ev.direction, latest_ev.sub_type, latest_ev.context
+            )
+            mr_sim = mr_by_key.get(
+                (
+                    det.id,
+                    latest_ev.detector_version,
+                    latest_strat,
+                    latest_ev.direction,
+                    ALL_BUCKET_HASH,
+                    horizon,
+                    ticker_market,
+                )
+            )
+        sim_mr_fields = rating_fields_dict(
+            mr_sim, rating_market=ticker_market, horizon_bars=horizon
+        )
+
         if found_stat is not None:
             similar_summary[det.id] = {
                 **_stats_row_to_dict(found_stat),
+                **sim_mr_fields,
                 "matched_keys": used_keys,
             }
         else:
             similar_summary[det.id] = {
                 **_empty_audit_stats(horizon),
+                **sim_mr_fields,
                 "matched_keys": {},
             }
 
@@ -499,6 +560,18 @@ def get_ticker_signal_history(
     for ev in view_events:
         det = detector_by_id[ev.detector_id]
         ev_outcomes = outcomes_by_event.get(ev.id, {})
+        ev_strat = extract_strategy_id(ev.detector_id, ev.direction, ev.sub_type, ev.context)
+        ev_mr = mr_by_key.get(
+            (
+                ev.detector_id,
+                ev.detector_version,
+                ev_strat,
+                ev.direction,
+                ALL_BUCKET_HASH,
+                horizon,
+                ticker_market,
+            )
+        )
         serialized_outcomes = {
             str(h): {
                 "status": out.status,
@@ -531,6 +604,7 @@ def get_ticker_signal_history(
                 "context": dict(ev.context or {}),
                 "maturity": _event_maturity(det, ev),
                 "outcomes": serialized_outcomes,
+                **rating_fields_dict(ev_mr, rating_market=ticker_market, horizon_bars=horizon),
             }
         )
 
@@ -879,6 +953,13 @@ def get_signal_confluence(
     include_experimental: bool = Query(
         False, description="Include signals from experimental detectors and strategies"
     ),
+    actionable_only: bool = Query(
+        False,
+        description=(
+            "Only return tickers with an actionable (20-bar edge + profitable) signal in "
+            "the requested direction; bypasses the maturity filter (#351)"
+        ),
+    ),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=INT64_MAX),
     db: Session = Depends(get_db),
@@ -891,6 +972,7 @@ def get_signal_confluence(
         index_code=None if scope == SCOPE_ALL else scope,
         min_traded_value=min_traded_value,
         include_experimental=include_experimental,
+        actionable_only=actionable_only,
     )
     items = result.pop("items")
     return {
@@ -954,6 +1036,28 @@ def get_similar_signals(
     stats_dict = (
         _stats_row_to_dict(stat_row) if stat_row is not None else _empty_audit_stats(horizon)
     )
+    ev_ticker = db.get(Ticker, event.ticker_id)
+    ev_market = (
+        market_code(ev_ticker.exchange, ev_ticker.asset_class) if ev_ticker is not None else None
+    )
+    ev_strat = extract_strategy_id(
+        event.detector_id, event.direction, event.sub_type, event.context
+    )
+    mr_row: SignalMarketRating | None = None
+    if ev_market is not None:
+        mr_row = db.get(
+            SignalMarketRating,
+            (
+                event.detector_id,
+                event.detector_version,
+                ev_strat,
+                event.direction,
+                ALL_BUCKET_HASH,
+                horizon,
+                ev_market,
+            ),
+        )
+    stats_dict.update(rating_fields_dict(mr_row, rating_market=ev_market, horizon_bars=horizon))
 
     examples_stmt = (
         select(

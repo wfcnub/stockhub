@@ -105,6 +105,10 @@ def list_signal_alerts(
     include_backfill: Annotated[
         bool, Query(description="Also return signals older than the latest session - 1")
     ] = False,
+    actionable_only: Annotated[
+        bool,
+        Query(description="Only return actionable (20-bar edge + profitable) signals (#351)"),
+    ] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> SignalAlertsResponse:
     flt = AlertFilter(
@@ -113,6 +117,7 @@ def list_signal_alerts(
         edge_statuses=frozenset({edge_status}) if edge_status else None,
         include_experimental=include_experimental,
         include_backfill=include_backfill,
+        actionable_only=actionable_only,
     )
     items, cursor = select_alerts(db, after_id=since, flt=flt, limit=limit)
     return SignalAlertsResponse(items=items, next_cursor=cursor)

@@ -26,6 +26,10 @@ const item: ConfluenceItem = {
       edge_status: 'unproven',
       edge_window_bars: null,
       half_edge_bars: null,
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
     },
     {
       event_id: 2,
@@ -39,10 +43,15 @@ const item: ConfluenceItem = {
       edge_status: 'edge',
       edge_window_bars: 20,
       half_edge_bars: 7.5,
+      market_edge_status: 'unproven',
+      profit_status: 'unproven',
+      actionable: false,
+      info_only: false,
     },
   ],
   missing: ['pbv'],
   low_sample: true,
+  actionable: false,
 };
 
 describe('ConfluenceTable', () => {

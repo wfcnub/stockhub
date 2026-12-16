@@ -130,6 +130,18 @@ def test_edge_derivation_and_default_filter() -> None:
     assert only.allows_edge("edge") and not only.allows_edge("unproven")
     assert AlertFilter.from_json({"edge_statuses": ["no_edge"]}).allows_edge("no_edge")
 
+    # actionable_only bypasses the default pooled no_edge gate, while keeping explicit edge_statuses
+    act_no_edge = {"edge_status": "no_edge", "actionable": True}
+    non_act_edge = {"edge_status": "edge", "actionable": False}
+    assert not default.allows_alert(act_no_edge)
+    assert default.allows_alert(non_act_edge)
+    act_only = AlertFilter(actionable_only=True)
+    assert act_only.allows_alert(act_no_edge)
+    assert not act_only.allows_alert(non_act_edge)
+    act_with_explicit = AlertFilter(actionable_only=True, edge_statuses=frozenset({"edge"}))
+    assert not act_with_explicit.allows_alert(act_no_edge)
+    assert act_with_explicit.allows_alert({"edge_status": "edge", "actionable": True})
+
 
 def test_post_pinned_connects_to_vetted_ip_and_verifies_original_host(monkeypatch) -> None:
     import socket

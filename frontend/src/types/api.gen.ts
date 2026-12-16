@@ -1096,6 +1096,11 @@ export interface components {
          * @description Summary grading statistics for a set of signals at one horizon.
          */
         AuditStatsResponse: {
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
             /** Avg Mae Pct */
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
@@ -1106,6 +1111,10 @@ export interface components {
             baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
@@ -1122,18 +1131,55 @@ export interface components {
             hits: number;
             /** Horizon */
             horizon: number;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
             /** Invalidated */
             invalidated: number;
             /** Invalidation Rate */
             invalidation_rate: number | null;
             /** Low Sample */
             low_sample: boolean;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Misses */
             misses: number;
             /** N */
             n: number;
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
             /** Pending */
             pending: number;
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /** Win Rate */
             win_rate: number | null;
             /** Win Rate Ci High */
@@ -1273,6 +1319,11 @@ export interface components {
          */
         ConfluenceItemResponse: {
             /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
+            /**
              * Agreement Count
              * @description Distinct detectors firing in the direction minus distinct ones firing the opposite way, floor 0; no_edge signals are not counted. First sort key.
              */
@@ -1286,6 +1337,10 @@ export interface components {
             median_traded_value_20d: number | null;
             /** Missing */
             missing: string[];
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
             /**
              * Score
              * @description Always null: the score is not validated (#221).
@@ -1329,8 +1384,17 @@ export interface components {
          * @description One live pending signal behind a confluence row.
          */
         ConfluenceSignalResponse: {
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
             /** Age Bars */
             age_bars: number;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Detector Id */
             detector_id: string;
             /** Detector Version */
@@ -1356,8 +1420,45 @@ export interface components {
             expectancy_pct?: number | null;
             /** Half Edge Bars */
             half_edge_bars: number | null;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
             /** Signal Date */
             signal_date: string;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /** Strategy Id */
             strategy_id: string;
             /** Sub Type */
@@ -1514,6 +1615,8 @@ export interface components {
             half_edge_bars?: number | null;
             /** Id */
             id: string;
+            /** Market Ratings */
+            market_ratings?: components["schemas"]["MarketRatingItemResponse"][];
             /**
              * Maturity
              * @enum {string}
@@ -1606,12 +1709,21 @@ export interface components {
             /** Action */
             action: string;
             /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
+            /**
              * Asset Class
              * @default equity
              */
             asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d?: number | null;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Color Hex */
             color_hex: string;
             /** Confirmation Degree */
@@ -1646,6 +1758,11 @@ export interface components {
              * @enum {string}
              */
             grade: "oversold" | "neutral";
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
             /** Invalidation Level */
             invalidation_level: number;
             /** Is Invalidated */
@@ -1660,12 +1777,44 @@ export interface components {
              * @enum {string}
              */
             logic_type: "regular" | "hidden";
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Name */
             name: string | null;
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
             p1: components["schemas"]["DivergencePoint"];
             p2: components["schemas"]["DivergencePoint"];
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
             /** Signal Timestamp */
             signal_timestamp: number;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /**
              * Strategy Type
              * @enum {string}
@@ -2687,6 +2836,72 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /**
+         * MarketRatingItemResponse
+         * @description Per-market, per-direction calendar-block rating for one strategy (#351, #352, #353).
+         */
+        MarketRatingItemResponse: {
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
+            /** Avg Excess Return Pct */
+            avg_excess_return_pct?: number | null;
+            /** Avg Net Return Pct */
+            avg_net_return_pct?: number | null;
+            /** Block Count */
+            block_count: number;
+            /**
+             * Block Unit
+             * @enum {string}
+             */
+            block_unit: "month" | "quarter";
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "bullish" | "bearish";
+            /** Excess Ci High */
+            excess_ci_high?: number | null;
+            /** Excess Ci Low */
+            excess_ci_low?: number | null;
+            /** Horizon Bars */
+            horizon_bars: number;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market: string;
+            /** Rating Market Label */
+            rating_market_label: string;
+            /** Sample Count */
+            sample_count: number;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
+            /** Week Excess Ci High */
+            week_excess_ci_high?: number | null;
+            /** Week Excess Ci Low */
+            week_excess_ci_low?: number | null;
+        };
         /** MarketRegimeResponse */
         MarketRegimeResponse: {
             /** History */
@@ -2893,7 +3108,16 @@ export interface components {
         };
         /** SignalAlert */
         SignalAlert: {
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
             audit?: components["schemas"]["AlertAudit"] | null;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Detector Id */
             detector_id: string;
             /** Detector Version */
@@ -2911,13 +3135,50 @@ export interface components {
             event_id: number;
             /** Index Code */
             index_code: string;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
             /** Invalidation Level */
             invalidation_level?: number | null;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
             /**
              * Signal Date
              * Format: date
              */
             signal_date: string;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /** Sub Type */
             sub_type: string;
             /** Symbol */
@@ -2940,6 +3201,15 @@ export interface components {
          * @description One persisted historical signal event with its chart geometry and graded outcomes.
          */
         SignalHistoryEventResponse: {
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Bucket */
             bucket: {
                 [key: string]: string;
@@ -2965,19 +3235,56 @@ export interface components {
             };
             /** Id */
             id: number;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
             /** Invalidation Level */
             invalidation_level: number | null;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /**
              * Maturity
              * @enum {string}
              */
             maturity: "stable" | "experimental";
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
             /** Outcomes */
             outcomes: {
                 [key: string]: components["schemas"]["SignalOutcomeResponse"];
             };
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
             /** Signal Date */
             signal_date: string;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /** Sub Type */
             sub_type: string;
             /** Target Level */
@@ -3042,6 +3349,11 @@ export interface components {
          * @description Market-wide bucket stats plus the bucket key-values that were matched.
          */
         SimilarAuditStatsResponse: {
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
             /** Avg Mae Pct */
             avg_mae_pct: number | null;
             /** Avg Mfe Pct */
@@ -3052,6 +3364,10 @@ export interface components {
             baseline_excess_ci_low?: number | null;
             /** Baseline Excess Pct */
             baseline_excess_pct: number | null;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Ci High */
             ci_high: number | null;
             /** Ci Low */
@@ -3068,12 +3384,33 @@ export interface components {
             hits: number;
             /** Horizon */
             horizon: number;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
             /** Invalidated */
             invalidated: number;
             /** Invalidation Rate */
             invalidation_rate: number | null;
             /** Low Sample */
             low_sample: boolean;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Matched Keys */
             matched_keys: {
                 [key: string]: string;
@@ -3082,8 +3419,24 @@ export interface components {
             misses: number;
             /** N */
             n: number;
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
             /** Pending */
             pending: number;
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /** Win Rate */
             win_rate: number | null;
             /** Win Rate Ci High */
@@ -3426,6 +3779,11 @@ export interface components {
         TriangleScreenerEvent: {
             /** Action */
             action: string;
+            /**
+             * Actionable
+             * @default false
+             */
+            actionable: boolean;
             /** Apex Timestamp */
             apex_timestamp: number;
             /**
@@ -3435,6 +3793,10 @@ export interface components {
             asset_class: string;
             /** Avg Traded Value 20D */
             avg_traded_value_20d?: number | null;
+            /** Block Count */
+            block_count?: number | null;
+            /** Block Unit */
+            block_unit?: ("month" | "quarter") | null;
             /** Breakout Close Count */
             breakout_close_count: number;
             /** Breakout Direction */
@@ -3473,6 +3835,11 @@ export interface components {
             expectancy_pct?: number | null;
             /** Formation Start Timestamp */
             formation_start_timestamp: number;
+            /**
+             * Info Only
+             * @default false
+             */
+            info_only: boolean;
             /** Invalidation Level */
             invalidation_level: number | null;
             /**
@@ -3483,8 +3850,38 @@ export interface components {
             lower_line: components["schemas"]["TriangleLine"];
             /** Lower Touch Count */
             lower_touch_count: number;
+            /** Market Avg Excess Return Pct */
+            market_avg_excess_return_pct?: number | null;
+            /** Market Avg Net Return Pct */
+            market_avg_net_return_pct?: number | null;
+            /**
+             * Market Edge Status
+             * @default unproven
+             * @enum {string}
+             */
+            market_edge_status: "edge" | "no_edge" | "unproven";
+            /** Market Excess Ci High */
+            market_excess_ci_high?: number | null;
+            /** Market Excess Ci Low */
+            market_excess_ci_low?: number | null;
+            /** Market Sample Count */
+            market_sample_count?: number | null;
             /** Name */
             name: string | null;
+            /** Net Ci High */
+            net_ci_high?: number | null;
+            /** Net Ci Low */
+            net_ci_low?: number | null;
+            /**
+             * Profit Status
+             * @default unproven
+             * @enum {string}
+             */
+            profit_status: "profitable" | "losing" | "unproven";
+            /** Rating Market */
+            rating_market?: string | null;
+            /** Rating Market Label */
+            rating_market_label?: string | null;
             /** Signal Timestamp */
             signal_timestamp: number;
             /**
@@ -3492,6 +3889,8 @@ export interface components {
              * @enum {string}
              */
             state: "potential" | "breakout";
+            /** Stock Avg Return Pct */
+            stock_avg_return_pct?: number | null;
             /** Symbol */
             symbol: string;
             /** Total Touch Count */
@@ -3743,6 +4142,8 @@ export interface operations {
                 include_experimental?: boolean;
                 /** @description Also return signals older than the latest session - 1 */
                 include_backfill?: boolean;
+                /** @description Only return actionable (20-bar edge + profitable) signals (#351) */
+                actionable_only?: boolean;
                 limit?: number;
             };
             header?: {
@@ -5360,6 +5761,8 @@ export interface operations {
                 min_traded_value?: number | null;
                 /** @description Include signals from experimental detectors and strategies */
                 include_experimental?: boolean;
+                /** @description Only return tickers with an actionable (20-bar edge + profitable) signal in the requested direction; bypasses the maturity filter (#351) */
+                actionable_only?: boolean;
                 limit?: number;
                 offset?: number;
             };

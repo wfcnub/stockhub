@@ -184,9 +184,10 @@ def annotate_screener_rows(
     detector_id: str,
     rows: list[dict[str, Any]],
     strategy_of: Callable[[dict[str, Any]], str | None],
+    direction_of: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> list[dict[str, Any]]:
-    """Set ``edge_status`` and ``expectancy_pct`` on each screener row from its strategy's
-    20-bar stats row in the ticker's home index scope (``label_row``; #318, #324).
+    """Set legacy ``edge_status``/``expectancy_pct`` (#318, #324) and the new market-rating
+    fields (#351–#353) on each screener row.
 
     ``strategy_of(row)`` returns the row's strategy id, or ``None`` when the row is
     not a gradable signal (e.g. a triangle still in ``potential`` state), which maps
@@ -194,12 +195,18 @@ def annotate_screener_rows(
     """
     if not rows:
         return rows
+    from app.markets import market_code
+    from app.signals.grader import ALL_BUCKET_HASH
+    from app.signals.market_ratings import load_market_ratings, rating_fields_dict
+
     try:
         detector = get_detector(detector_id)
     except KeyError:
         for row in rows:
+            mkt = market_code(row.get("exchange"), row.get("asset_class"))
             row["edge_status"] = UNPROVEN
             row["expectancy_pct"] = None
+            row.update(rating_fields_dict(None, rating_market=mkt, horizon_bars=20))
         return rows
     strategies = {s for s in (strategy_of(r) for r in rows) if s}
     h = detector.grading_config.default_horizon
@@ -216,6 +223,19 @@ def annotate_screener_rows(
         horizons=[h],
         home_scopes=homes.values(),
     )
+    markets = {market_code(r.get("exchange"), r.get("asset_class")) for r in rows}
+    mr_rows = (
+        load_market_ratings(
+            db,
+            detector_ids=[detector.id],
+            horizons=[h],
+            rating_markets=markets,
+            bucket_keys=[ALL_BUCKET_HASH],
+            strategy_ids=strategies,
+        )
+        if strategies
+        else {}
+    )
     for row in rows:
         sid = strategy_of(row)
         found = (
@@ -228,4 +248,13 @@ def annotate_screener_rows(
         row["edge_status"] = edge_status_of_row(found) if sid else UNPROVEN
         # Same row as the badge, so the badge and its number share one scope (#324).
         row["expectancy_pct"] = found.expectancy_pct if found is not None else None
+
+        mkt = market_code(row.get("exchange"), row.get("asset_class"))
+        direction = direction_of(row) if direction_of is not None else None
+        mr_row = (
+            mr_rows.get((detector.id, detector.version, sid, direction, ALL_BUCKET_HASH, h, mkt))
+            if sid and direction
+            else None
+        )
+        row.update(rating_fields_dict(mr_row, rating_market=mkt, horizon_bars=h))
     return rows

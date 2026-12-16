@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.17.0)
+# StockHub Database Design (v1.18.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -540,6 +540,9 @@ One row per ticker and logged session: `score` (null when the row fails the gate
 ### 25. price_correction_status
 Persisted evaluation status for versioned price corrections (#350, migration 0016): one row per correction ID (`applied`, `obsolete`, or `uncovered`), updated whenever a sync fetches a window that spans the correction. Entries marked `obsolete` (upstream fixed the defect) surface in data-health (`obsolete_corrections`) so they can be retired.
 
+### 26. signal_market_ratings
+Separate per-market, per-direction calendar-block signal ratings (#351, #352, #353, migration 0017). Filled in the same streaming pass as `signal_bucket_stats` (no second scan); `signal_bucket_stats` and legacy `edge_status` stay untouched so the `#342` shadow logger keeps reading the frozen legacy table. Natural PK: `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. `rating_market` pools US stocks into `US_EQ` (each listing counted once), keeps `US_ETF` separate, and keeps every other exchange (`IDX`, `SGX`, `HKEX`, `TSE`, `KLSE`, ...) on its own. Confidence ranges use a cluster-robust Student's *t* interval over calendar blocks (`month` for `h <= 20`, min 24 blocks; `quarter` for `h = 60`, min 12 blocks; `sample_count >= 30`) with a Bartlett lag-1 neighbour term (`max(v0 + v1, v0)`, no neighbour term across calendar gaps), applied to both excess return (`edge_status`) and absolute net return (`profit_status`). `actionable` is `true` only for 20-bar `edge` + `profitable`; 60-bar ratings are information-only. Also stores `stock_avg_return_pct` (un-flipped underlying stock move without costs) and `week_excess_ci_low` / `week_excess_ci_high` (secondary `(symbol, ISO week)` bootstrap comparison on strategy rollups).
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -1001,6 +1004,40 @@ CREATE TABLE price_correction_status (
     CONSTRAINT ck_price_correction_status_status_valid CHECK (status IN ('applied', 'obsolete', 'uncovered'))
 );
 
+-- Separate per-market, per-direction calendar-block signal ratings (#351, #352, #353, migration 0017).
+CREATE TABLE signal_market_ratings (
+    detector_id VARCHAR(64) NOT NULL,
+    detector_version VARCHAR(32) NOT NULL,
+    strategy_id VARCHAR(128) NOT NULL,
+    direction VARCHAR(16) NOT NULL,
+    bucket_key VARCHAR(32) NOT NULL,
+    horizon_bars INTEGER NOT NULL,
+    rating_market VARCHAR(32) NOT NULL,
+    bucket JSONB DEFAULT '{}'::jsonb NOT NULL,
+    sample_count INTEGER DEFAULT 0 NOT NULL,
+    block_count INTEGER DEFAULT 0 NOT NULL,
+    block_unit VARCHAR(16) NOT NULL,
+    avg_excess_return_pct DOUBLE PRECISION,
+    excess_ci_low DOUBLE PRECISION,
+    excess_ci_high DOUBLE PRECISION,
+    avg_net_return_pct DOUBLE PRECISION,
+    net_ci_low DOUBLE PRECISION,
+    net_ci_high DOUBLE PRECISION,
+    stock_avg_return_pct DOUBLE PRECISION,
+    week_excess_ci_low DOUBLE PRECISION,
+    week_excess_ci_high DOUBLE PRECISION,
+    edge_status VARCHAR(16) DEFAULT 'unproven' NOT NULL,
+    profit_status VARCHAR(16) DEFAULT 'unproven' NOT NULL,
+    actionable BOOLEAN DEFAULT false NOT NULL,
+    computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_signal_market_ratings PRIMARY KEY (detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market),
+    CONSTRAINT ck_signal_market_ratings_direction_valid CHECK (direction IN ('bullish', 'bearish')),
+    CONSTRAINT ck_signal_market_ratings_block_unit_valid CHECK (block_unit IN ('month', 'quarter')),
+    CONSTRAINT ck_signal_market_ratings_edge_status_valid CHECK (edge_status IN ('edge', 'no_edge', 'unproven')),
+    CONSTRAINT ck_signal_market_ratings_profit_status_valid CHECK (profit_status IN ('profitable', 'losing', 'unproven'))
+);
+CREATE INDEX ix_signal_market_ratings_lookup ON signal_market_ratings (detector_id, detector_version, bucket_key, horizon_bars, rating_market);
+
 CREATE TABLE score_shadow_rows (
     index_code VARCHAR(16) NOT NULL,
     log_date DATE NOT NULL,
@@ -1029,6 +1066,7 @@ CREATE TRIGGER score_shadow_rows_write_once BEFORE UPDATE OR DELETE ON score_sha
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.18.0 | 2026-12-16 | Revision `0017` (#351, #352, #353), expand-only: new `signal_market_ratings` table keyed by `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. Filled in the same pass as `signal_bucket_stats`; `signal_bucket_stats` stays untouched for `#342`. Chained onto `0016`. |
 | 1.17.0 | 2026-12-14 | Revision `0015` (hidden `score_v2` forward shadow, #342), expand-only: new write-once tables `score_shadow_days` and `score_shadow_rows`, filled after the daily JCI sync. Nothing is backfilled; no API route reads them. Chained onto `0014`. |
 | 1.16.2 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats` bootstrap CIs use one generator per row, seeded from the rebuild seed plus `(detector_id, detector_version, bucket_hash, horizon_bars)` (#319), instead of one generator shared by all rows in key order. Identical events now give identical CIs in every scope and run. Rows refresh at the next `rebuild_bucket_stats`. |
 | 1.16.1 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats.baseline_excess_*` use a past-only rolling **mean** baseline instead of the v1.16.0 median (#302 reopen): the arithmetic mean of the ticker's H-bar simple returns ending before the signal date, last 504, at least 60. Rows refresh at the next `rebuild_bucket_stats`. |

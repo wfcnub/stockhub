@@ -12,7 +12,7 @@ from app.models.price_correction import PriceCorrectionStatus
 from app.models.price_revision import PriceRevision
 from app.models.regime import MarketRegime
 from app.models.score_shadow import ScoreShadowDay, ScoreShadowRow
-from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
+from app.models.signal import SignalBucketStats, SignalEvent, SignalMarketRating, SignalOutcome
 from app.models.sync_job import SyncJob
 from app.models.ticker import IndexTicker, Ticker, in_index
 from app.models.watchlist import Watchlist, WatchlistItem
@@ -40,6 +40,7 @@ __all__ = [
     "SignalEvent",
     "SignalOutcome",
     "SignalBucketStats",
+    "SignalMarketRating",
     "Watchlist",
     "WatchlistItem",
     "JournalTrade",

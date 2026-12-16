@@ -27,11 +27,18 @@ from app.evaluation.baseline import (
     signed_baseline as signed_baseline,
 )
 from app.evaluation.evaluator import _cluster_bootstrap
+from app.markets import market_code
 from app.models.index import Index
 from app.models.price import DailyPrice
-from app.models.signal import SignalBucketStats, SignalEvent, SignalOutcome
+from app.models.signal import SignalBucketStats, SignalEvent, SignalMarketRating, SignalOutcome
 from app.models.ticker import Ticker
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
+from app.signals.market_ratings import (
+    MarketRatingAcc,
+    MarketRatingKey,
+    block_unit_for_horizon,
+    rating_rng,
+)
 
 LOW_SAMPLE_THRESHOLD: int = 30
 DEFAULT_BOOTSTRAP_SAMPLES: int = 1000
@@ -313,6 +320,8 @@ def rebuild_bucket_stats(
         select(
             SignalEvent.ticker_id,
             Ticker.symbol,
+            Ticker.exchange,
+            Ticker.asset_class,
             Index.code.label("index_code"),
             SignalEvent.detector_id,
             SignalEvent.detector_version,
@@ -323,6 +332,7 @@ def rebuild_bucket_stats(
             SignalEvent.bucket,
             SignalOutcome.horizon_bars,
             SignalOutcome.status,
+            SignalOutcome.raw_return_pct,
             SignalOutcome.exit_return_pct,
             SignalOutcome.fee_bps,
             SignalOutcome.mfe_pct,
@@ -333,11 +343,14 @@ def rebuild_bucket_stats(
         .outerjoin(Index, Index.id == Ticker.index_id)
     )
 
-    # Clear existing stats for the rebuilt detector(s).
+    # Clear existing stats and market ratings for the rebuilt detector(s).
     del_stmt = delete(SignalBucketStats)
+    del_mr_stmt = delete(SignalMarketRating)
     if detector_ids:
         del_stmt = del_stmt.where(SignalBucketStats.detector_id.in_(list(detector_ids)))
+        del_mr_stmt = del_mr_stmt.where(SignalMarketRating.detector_id.in_(list(detector_ids)))
     db.execute(del_stmt)
+    db.execute(del_mr_stmt)
 
     det_stmt = select(SignalEvent.detector_id).join(
         SignalOutcome, SignalOutcome.event_id == SignalEvent.id
@@ -362,6 +375,7 @@ def rebuild_bucket_stats(
     inserted = 0
     for det in detectors:
         groups: dict[tuple[str, str, str, int, str], _GroupAcc] = {}
+        market_groups: dict[MarketRatingKey, MarketRatingAcc] = {}
         bucket_payloads: dict[tuple[str, str, str], dict[str, Any]] = {}
         cluster_ids: dict[tuple[str, int, int], int] = {}
         hash_cache: dict[str, str] = {}
@@ -370,6 +384,14 @@ def rebuild_bucket_stats(
             acc = groups.get(key)
             if acc is None:
                 acc = groups[key] = _GroupAcc()
+            return acc
+
+        def mr_acc_for(key: MarketRatingKey, *, track_week: bool) -> MarketRatingAcc:
+            acc = market_groups.get(key)
+            if acc is None:
+                acc = market_groups[key] = MarketRatingAcc(
+                    block_unit_for_horizon(key[5]), track_week_clusters=track_week
+                )
             return acc
 
         stream = db.execute(
@@ -411,6 +433,50 @@ def rebuild_bucket_stats(
                     acc_for(key).add(
                         str(r.status), r.exit_return_pct, r.mfe_pct, r.mae_pct, cluster, base_ret
                     )
+
+            # Same-pass accumulation for signal_market_ratings (#351, #352, #353):
+            # keyed by (detector, version, strategy, direction, bucket_key, horizon, market).
+            rating_mkt = market_code(r.exchange, r.asset_class)
+            mr_strat_key: MarketRatingKey = (
+                det,
+                det_ver,
+                strategy_id,
+                direction,
+                ALL_BUCKET_HASH,
+                horizon,
+                rating_mkt,
+            )
+            mr_acc_for(mr_strat_key, track_week=True).add(
+                status=str(r.status),
+                signal_date=r.signal_date,
+                direction=direction,
+                exit_return_pct=r.exit_return_pct,
+                raw_return_pct=r.raw_return_pct,
+                fee_bps=float(r.fee_bps),
+                base_ret=base_ret,
+                week_cluster=cluster,
+            )
+            if b_hash != ALL_BUCKET_HASH:
+                mr_bucket_key: MarketRatingKey = (
+                    det,
+                    det_ver,
+                    strategy_id,
+                    direction,
+                    b_hash,
+                    horizon,
+                    rating_mkt,
+                )
+                mr_acc_for(mr_bucket_key, track_week=False).add(
+                    status=str(r.status),
+                    signal_date=r.signal_date,
+                    direction=direction,
+                    exit_return_pct=r.exit_return_pct,
+                    raw_return_pct=r.raw_return_pct,
+                    fee_bps=float(r.fee_bps),
+                    base_ret=base_ret,
+                    week_cluster=cluster,
+                )
+
             if b_hash != ALL_BUCKET_HASH:
                 bucket_payloads[(det, det_ver, b_hash)] = bucket
             bucket_payloads[(det, det_ver, s_hash)] = {"strategy": strategy_id}
@@ -437,9 +503,45 @@ def rebuild_bucket_stats(
             db.add(row)
             added.append(row)
             inserted += 1
+
+        added_mr: list[SignalMarketRating] = []
+        for mr_key in sorted(market_groups.keys()):
+            det_id, det_ver, strat_id, direction, b_key, horizon, rating_mkt = mr_key
+            mr_acc = market_groups.pop(mr_key)
+            mr_agg = mr_acc.finalize(
+                horizon_bars=horizon,
+                n_bootstrap=n_bootstrap,
+                rng=(
+                    rating_rng(
+                        seed, det_id, det_ver, strat_id, direction, b_key, horizon, rating_mkt
+                    )
+                    if mr_acc.track_week_clusters
+                    else None
+                ),
+                bucket_key=b_key,
+            )
+            mr_row = SignalMarketRating(
+                detector_id=det_id,
+                detector_version=det_ver,
+                strategy_id=strat_id,
+                direction=direction,
+                bucket_key=b_key,
+                horizon_bars=horizon,
+                rating_market=rating_mkt,
+                bucket=bucket_payloads.get((det_id, det_ver, b_key), {})
+                if b_key != ALL_BUCKET_HASH
+                else {},
+                computed_at=now,
+                **mr_agg,
+            )
+            db.add(mr_row)
+            added_mr.append(mr_row)
+
         db.flush()
         for row in added:  # keep the session small; the caller's own objects stay attached
             db.expunge(row)
+        for mr_row in added_mr:
+            db.expunge(mr_row)
 
     db.commit()
     return inserted

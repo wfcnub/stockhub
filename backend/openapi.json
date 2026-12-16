@@ -60,6 +60,11 @@
       "AuditStatsResponse": {
         "description": "Summary grading statistics for a set of signals at one horizon.",
         "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "avg_mae_pct": {
             "anyOf": [
               {
@@ -115,6 +120,32 @@
             ],
             "title": "Baseline Excess Pct"
           },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
+          },
           "ci_high": {
             "anyOf": [
               {
@@ -166,6 +197,11 @@
             "title": "Horizon",
             "type": "integer"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
           "invalidated": {
             "title": "Invalidated",
             "type": "integer"
@@ -185,6 +221,71 @@
             "title": "Low Sample",
             "type": "boolean"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
           "misses": {
             "title": "Misses",
             "type": "integer"
@@ -193,9 +294,74 @@
             "title": "N",
             "type": "integer"
           },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
           "pending": {
             "title": "Pending",
             "type": "integer"
+          },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "win_rate": {
             "anyOf": [
@@ -589,6 +755,11 @@
       "ConfluenceItemResponse": {
         "description": "One ticker's confluence row.",
         "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "agreement_count": {
             "description": "Distinct detectors firing in the direction minus distinct ones firing the opposite way, floor 0; no_edge signals are not counted. First sort key.",
             "title": "Agreement Count",
@@ -622,6 +793,28 @@
             },
             "title": "Missing",
             "type": "array"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
           },
           "score": {
             "anyOf": [
@@ -749,9 +942,40 @@
       "ConfluenceSignalResponse": {
         "description": "One live pending signal behind a confluence row.",
         "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "age_bars": {
             "title": "Age Bars",
             "type": "integer"
+          },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
           },
           "detector_id": {
             "title": "Detector Id",
@@ -816,9 +1040,144 @@
             ],
             "title": "Half Edge Bars"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
+          },
           "signal_date": {
             "title": "Signal Date",
             "type": "string"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "strategy_id": {
             "title": "Strategy Id",
@@ -1207,6 +1566,13 @@
             "title": "Id",
             "type": "string"
           },
+          "market_ratings": {
+            "items": {
+              "$ref": "#/components/schemas/MarketRatingItemResponse"
+            },
+            "title": "Market Ratings",
+            "type": "array"
+          },
           "maturity": {
             "enum": [
               "stable",
@@ -1425,6 +1791,11 @@
             "title": "Action",
             "type": "string"
           },
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "asset_class": {
             "default": "equity",
             "title": "Asset Class",
@@ -1440,6 +1811,32 @@
               }
             ],
             "title": "Avg Traded Value 20D"
+          },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
           },
           "color_hex": {
             "title": "Color Hex",
@@ -1495,6 +1892,11 @@
             "title": "Grade",
             "type": "string"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
           "invalidation_level": {
             "title": "Invalidation Level",
             "type": "number"
@@ -1519,6 +1921,71 @@
             "title": "Logic Type",
             "type": "string"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
           "name": {
             "anyOf": [
               {
@@ -1530,15 +1997,80 @@
             ],
             "title": "Name"
           },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
           "p1": {
             "$ref": "#/components/schemas/DivergencePoint"
           },
           "p2": {
             "$ref": "#/components/schemas/DivergencePoint"
           },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
+          },
           "signal_timestamp": {
             "title": "Signal Timestamp",
             "type": "integer"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "strategy_type": {
             "enum": [
@@ -4743,6 +5275,187 @@
         "title": "MacroSeriesSummary",
         "type": "object"
       },
+      "MarketRatingItemResponse": {
+        "description": "Per-market, per-direction calendar-block rating for one strategy (#351, #352, #353).",
+        "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
+          "avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Excess Return Pct"
+          },
+          "avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Net Return Pct"
+          },
+          "block_count": {
+            "title": "Block Count",
+            "type": "integer"
+          },
+          "block_unit": {
+            "enum": [
+              "month",
+              "quarter"
+            ],
+            "title": "Block Unit",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "bullish",
+              "bearish"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excess Ci High"
+          },
+          "excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excess Ci Low"
+          },
+          "horizon_bars": {
+            "title": "Horizon Bars",
+            "type": "integer"
+          },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "title": "Rating Market",
+            "type": "string"
+          },
+          "rating_market_label": {
+            "title": "Rating Market Label",
+            "type": "string"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
+          },
+          "week_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Excess Ci High"
+          },
+          "week_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Excess Ci Low"
+          }
+        },
+        "required": [
+          "direction",
+          "rating_market",
+          "rating_market_label",
+          "horizon_bars",
+          "sample_count",
+          "block_count",
+          "block_unit"
+        ],
+        "title": "MarketRatingItemResponse",
+        "type": "object"
+      },
       "MarketRegimeResponse": {
         "properties": {
           "history": {
@@ -5466,6 +6179,11 @@
       },
       "SignalAlert": {
         "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "audit": {
             "anyOf": [
               {
@@ -5475,6 +6193,32 @@
                 "type": "null"
               }
             ]
+          },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
           },
           "detector_id": {
             "title": "Detector Id",
@@ -5509,6 +6253,11 @@
             "title": "Index Code",
             "type": "string"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
           "invalidation_level": {
             "anyOf": [
               {
@@ -5520,10 +6269,140 @@
             ],
             "title": "Invalidation Level"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
+          },
           "signal_date": {
             "format": "date",
             "title": "Signal Date",
             "type": "string"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "sub_type": {
             "title": "Sub Type",
@@ -5591,6 +6470,37 @@
       "SignalHistoryEventResponse": {
         "description": "One persisted historical signal event with its chart geometry and graded outcomes.",
         "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
+          },
           "bucket": {
             "additionalProperties": {
               "type": "string"
@@ -5632,6 +6542,11 @@
             "title": "Id",
             "type": "integer"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
           "invalidation_level": {
             "anyOf": [
               {
@@ -5643,6 +6558,71 @@
             ],
             "title": "Invalidation Level"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
           "maturity": {
             "enum": [
               "stable",
@@ -5651,6 +6631,28 @@
             "title": "Maturity",
             "type": "string"
           },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
           "outcomes": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SignalOutcomeResponse"
@@ -5658,9 +6660,52 @@
             "title": "Outcomes",
             "type": "object"
           },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
+          },
           "signal_date": {
             "title": "Signal Date",
             "type": "string"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "sub_type": {
             "title": "Sub Type",
@@ -5888,6 +6933,11 @@
       "SimilarAuditStatsResponse": {
         "description": "Market-wide bucket stats plus the bucket key-values that were matched.",
         "properties": {
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "avg_mae_pct": {
             "anyOf": [
               {
@@ -5943,6 +6993,32 @@
             ],
             "title": "Baseline Excess Pct"
           },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
+          },
           "ci_high": {
             "anyOf": [
               {
@@ -5994,6 +7070,11 @@
             "title": "Horizon",
             "type": "integer"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
           "invalidated": {
             "title": "Invalidated",
             "type": "integer"
@@ -6013,6 +7094,71 @@
             "title": "Low Sample",
             "type": "boolean"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
           "matched_keys": {
             "additionalProperties": {
               "type": "string"
@@ -6028,9 +7174,74 @@
             "title": "N",
             "type": "integer"
           },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
           "pending": {
             "title": "Pending",
             "type": "integer"
+          },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "win_rate": {
             "anyOf": [
@@ -7013,6 +8224,11 @@
             "title": "Action",
             "type": "string"
           },
+          "actionable": {
+            "default": false,
+            "title": "Actionable",
+            "type": "boolean"
+          },
           "apex_timestamp": {
             "title": "Apex Timestamp",
             "type": "integer"
@@ -7032,6 +8248,32 @@
               }
             ],
             "title": "Avg Traded Value 20D"
+          },
+          "block_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Count"
+          },
+          "block_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Unit"
           },
           "breakout_close_count": {
             "title": "Breakout Close Count",
@@ -7107,6 +8349,11 @@
             "title": "Formation Start Timestamp",
             "type": "integer"
           },
+          "info_only": {
+            "default": false,
+            "title": "Info Only",
+            "type": "boolean"
+          },
           "invalidation_level": {
             "anyOf": [
               {
@@ -7133,6 +8380,71 @@
             "title": "Lower Touch Count",
             "type": "integer"
           },
+          "market_avg_excess_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Excess Return Pct"
+          },
+          "market_avg_net_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Avg Net Return Pct"
+          },
+          "market_edge_status": {
+            "default": "unproven",
+            "enum": [
+              "edge",
+              "no_edge",
+              "unproven"
+            ],
+            "title": "Market Edge Status",
+            "type": "string"
+          },
+          "market_excess_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci High"
+          },
+          "market_excess_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Excess Ci Low"
+          },
+          "market_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Sample Count"
+          },
           "name": {
             "anyOf": [
               {
@@ -7143,6 +8455,60 @@
               }
             ],
             "title": "Name"
+          },
+          "net_ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci High"
+          },
+          "net_ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Ci Low"
+          },
+          "profit_status": {
+            "default": "unproven",
+            "enum": [
+              "profitable",
+              "losing",
+              "unproven"
+            ],
+            "title": "Profit Status",
+            "type": "string"
+          },
+          "rating_market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market"
+          },
+          "rating_market_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Market Label"
           },
           "signal_timestamp": {
             "title": "Signal Timestamp",
@@ -7155,6 +8521,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "stock_avg_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Avg Return Pct"
           },
           "symbol": {
             "title": "Symbol",
@@ -7926,6 +9303,18 @@
               "default": false,
               "description": "Also return signals older than the latest session - 1",
               "title": "Include Backfill",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only return actionable (20-bar edge + profitable) signals (#351)",
+            "in": "query",
+            "name": "actionable_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only return actionable (20-bar edge + profitable) signals (#351)",
+              "title": "Actionable Only",
               "type": "boolean"
             }
           },
@@ -11642,6 +13031,18 @@
               "default": false,
               "description": "Include signals from experimental detectors and strategies",
               "title": "Include Experimental",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only return tickers with an actionable (20-bar edge + profitable) signal in the requested direction; bypasses the maturity filter (#351)",
+            "in": "query",
+            "name": "actionable_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only return tickers with an actionable (20-bar edge + profitable) signal in the requested direction; bypasses the maturity filter (#351)",
+              "title": "Actionable Only",
               "type": "boolean"
             }
           },

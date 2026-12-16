@@ -43,10 +43,15 @@ function makeItem(overrides: Partial<ConfluenceItem> = {}): ConfluenceItem {
         edge_status: 'no_edge',
         edge_window_bars: null,
         half_edge_bars: null,
+        market_edge_status: 'unproven',
+        profit_status: 'unproven',
+        actionable: false,
+        info_only: false,
       },
     ],
     missing: [],
     low_sample: false,
+    actionable: false,
     ...overrides,
   };
 }
