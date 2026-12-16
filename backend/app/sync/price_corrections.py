@@ -267,8 +267,20 @@ def apply_price_corrections(
                 )
                 logger.info("Price correction %s applied: %s", corr.id, detail)
                 outcomes.append(CorrectionOutcome(corr.id, "applied", detail))
-            else:
+            elif observed is None or abs(observed - corr.ratio) < abs(observed - 1.0):
+                # Neither the known defect nor a clean series (missing close at the cutoff, or a
+                # step of another size): calling it fixed would store the bad prices (#350).
                 obs_str = f"{observed:.4g}" if observed is not None else "n/a"
+                dropped = sum(pre_mask)
+                out = out.loc[[not m for m in pre_mask]]
+                detail = (
+                    f"unclear step at {corr.target_date} (observed ratio={obs_str}, "
+                    f"expected={corr.ratio:.6g}); left {dropped} pre-cutoff bar(s) unwritten"
+                )
+                logger.warning("Price correction %s uncovered: %s", corr.id, detail)
+                outcomes.append(CorrectionOutcome(corr.id, "uncovered", detail))
+            else:
+                obs_str = f"{observed:.4g}"
                 detail = (
                     f"step absent at {corr.target_date} (observed ratio={obs_str}, "
                     f"expected={corr.ratio:.6g}); skipped rescale"

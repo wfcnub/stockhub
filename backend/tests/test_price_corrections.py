@@ -121,6 +121,22 @@ def test_uncovered_window_leaves_old_bars_unwritten_and_warns(
     assert any("uncovered" in r.message for r in caplog.records)
 
 
+@pytest.mark.parametrize("last_old_close", [float("nan"), 7000.0])
+def test_unclear_step_never_writes_old_bars_as_fixed(last_old_close: float) -> None:
+    # A missing close at the cutoff, or a step of another size, is not proof that upstream
+    # repaired its history: the old bars stay unwritten and the entry is not called obsolete.
+    df = _df(
+        [
+            ("2025-08-28", 10114.0, 10114.0, 10114.0, 10114.0, 1000),
+            ("2025-08-29", 10114.0, 10114.0, 10114.0, last_old_close, 2000),
+            ("2025-09-01", 1011.44, 1011.44, 1011.44, 1011.44, 0),
+        ]
+    )
+    out, outcomes = apply_price_corrections(df, exchange="IDX", symbol="FISH")
+    assert list(out["Date"]) == [date(2025, 9, 1)]
+    assert [o.status for o in outcomes] == ["uncovered"]
+
+
 def test_full_sync_bad_source_preserves_repaired_rows_and_is_idempotent(
     db_session: Session,
 ) -> None:
