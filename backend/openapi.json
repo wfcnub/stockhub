@@ -13035,6 +13035,18 @@
             }
           },
           {
+            "description": "Only return tickers with an actionable (20-bar edge + profitable) signal in the requested direction; bypasses the maturity filter (#351)",
+            "in": "query",
+            "name": "actionable_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only return tickers with an actionable (20-bar edge + profitable) signal in the requested direction; bypasses the maturity filter (#351)",
+              "title": "Actionable Only",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,

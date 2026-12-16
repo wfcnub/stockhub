@@ -1005,3 +1005,120 @@ def test_similar_endpoints_use_whole_strategy_rating_only(db, client) -> None:
     assert sb["market_avg_excess_return_pct"] == pytest.approx(2.2)
     assert sb["market_excess_ci_low"] == pytest.approx(0.8)
     assert sb["market_excess_ci_high"] == pytest.approx(3.6)
+
+
+def test_confluence_actionable_only_endpoint(db, client) -> None:
+    """actionable_only=true bypasses maturity, filters to actionable, and paginates after."""
+    jci = Index(code="JCI", name="IDX Composite")
+    db.add(jci)
+    db.flush()
+
+    t_aaa = Ticker(symbol="AAAA", name="Alpha", exchange="IDX", currency="IDR", index_id=jci.id)
+    t_bbb = Ticker(symbol="BBBB", name="Beta", exchange="IDX", currency="IDR", index_id=jci.id)
+    t_zzz = Ticker(symbol="ZZZZ", name="Zeta", exchange="IDX", currency="IDR", index_id=jci.id)
+    db.add_all([t_aaa, t_bbb, t_zzz])
+    db.flush()
+
+    for t in (t_aaa, t_bbb, t_zzz):
+        dates = _seed_prices(db, t.id, date(2026, 11, 1), 25)
+    sig_date = dates[-1]
+
+    # AAAA and BBBB have stable triangle signals (non-actionable) so they fill page 1
+    ev_a = SignalEvent(
+        ticker_id=t_aaa.id,
+        detector_id="triangle",
+        detector_version="1.0.0",
+        params_hash="p",
+        dedup_key="conf-act-a",
+        signal_date=sig_date,
+        direction="bullish",
+        sub_type="symmetrical",
+        entry_price=100.0,
+        context={"strategy_type": "BREAKOUT_BULLISH"},
+        bucket={},
+    )
+    ev_b = SignalEvent(
+        ticker_id=t_bbb.id,
+        detector_id="triangle",
+        detector_version="1.0.0",
+        params_hash="p",
+        dedup_key="conf-act-b",
+        signal_date=sig_date,
+        direction="bullish",
+        sub_type="symmetrical",
+        entry_price=100.0,
+        context={"strategy_type": "BREAKOUT_BULLISH"},
+        bucket={},
+    )
+    # ZZZZ has an experimental volatility_squeeze bullish signal that IS actionable
+    ev_z = SignalEvent(
+        ticker_id=t_zzz.id,
+        detector_id="volatility_squeeze",
+        detector_version="1.0.0",
+        params_hash="p",
+        dedup_key="conf-act-z",
+        signal_date=sig_date,
+        direction="bullish",
+        sub_type="release",
+        entry_price=100.0,
+        context={"strategy_type": "release"},
+        bucket={},
+    )
+    db.add_all([ev_a, ev_b, ev_z])
+    db.flush()
+    for ev in (ev_a, ev_b, ev_z):
+        db.add(SignalOutcome(event_id=ev.id, horizon_bars=20, status="pending", fee_bps=40.0))
+
+    db.add(
+        SignalMarketRating(
+            detector_id="volatility_squeeze",
+            detector_version="1.0.0",
+            strategy_id="release",
+            direction="bullish",
+            bucket_key=ALL_BUCKET_HASH,
+            horizon_bars=20,
+            rating_market="IDX",
+            sample_count=90,
+            block_count=30,
+            block_unit="month",
+            avg_excess_return_pct=2.8,
+            excess_ci_low=0.5,
+            excess_ci_high=5.1,
+            avg_net_return_pct=4.1,
+            net_ci_low=1.8,
+            net_ci_high=6.4,
+            stock_avg_return_pct=4.5,
+            edge_status="edge",
+            profit_status="profitable",
+            actionable=True,
+        )
+    )
+    db.commit()
+
+    # 1. Default response (actionable_only=false, include_experimental=false): unchanged, drops ZZZZ
+    res_def = client.get("/api/v1/signals/confluence?direction=bullish&limit=1")
+    assert res_def.status_code == 200
+    body_def = res_def.json()
+    assert body_def["total"] == 2
+    assert [i["symbol"] for i in body_def["items"]] == ["AAAA"]
+
+    # 2. With include_experimental=true, ZZZZ is beyond page 1 (limit=1)
+    res_exp = client.get(
+        "/api/v1/signals/confluence?direction=bullish&include_experimental=true&limit=1"
+    )
+    assert res_exp.status_code == 200
+    assert res_exp.json()["total"] == 3
+    assert [i["symbol"] for i in res_exp.json()["items"]] == ["AAAA"]
+
+    # 3. With actionable_only=true and default include_experimental=false:
+    #    finds experimental ZZZZ even with limit=1 and sets total=1 after filtering
+    res_act = client.get(
+        "/api/v1/signals/confluence?direction=bullish&actionable_only=true&limit=1"
+    )
+    assert res_act.status_code == 200
+    body_act = res_act.json()
+    assert body_act["total"] == 1
+    assert len(body_act["items"]) == 1
+    assert body_act["items"][0]["symbol"] == "ZZZZ"
+    assert body_act["items"][0]["actionable"] is True
+    assert body_act["items"][0]["signals"][0]["detector_id"] == "volatility_squeeze"

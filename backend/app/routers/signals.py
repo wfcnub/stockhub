@@ -953,6 +953,13 @@ def get_signal_confluence(
     include_experimental: bool = Query(
         False, description="Include signals from experimental detectors and strategies"
     ),
+    actionable_only: bool = Query(
+        False,
+        description=(
+            "Only return tickers with an actionable (20-bar edge + profitable) signal in "
+            "the requested direction; bypasses the maturity filter (#351)"
+        ),
+    ),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0, le=INT64_MAX),
     db: Session = Depends(get_db),
@@ -965,6 +972,7 @@ def get_signal_confluence(
         index_code=None if scope == SCOPE_ALL else scope,
         min_traded_value=min_traded_value,
         include_experimental=include_experimental,
+        actionable_only=actionable_only,
     )
     items = result.pop("items")
     return {

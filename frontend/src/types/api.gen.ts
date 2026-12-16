@@ -5761,6 +5761,8 @@ export interface operations {
                 min_traded_value?: number | null;
                 /** @description Include signals from experimental detectors and strategies */
                 include_experimental?: boolean;
+                /** @description Only return tickers with an actionable (20-bar edge + profitable) signal in the requested direction; bypasses the maturity filter (#351) */
+                actionable_only?: boolean;
                 limit?: number;
                 offset?: number;
             };

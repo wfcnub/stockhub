@@ -588,6 +588,7 @@ def compute_confluence(
     index_code: str | None = None,
     min_traded_value: float | None = None,
     include_experimental: bool = False,
+    actionable_only: bool = False,
     weights: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Rank every ticker with a live pending signal in ``direction``; no score is served."""
@@ -595,7 +596,7 @@ def compute_confluence(
     detectors = {(d.id, d.version): d for d in list_detectors()}
     able = sum(1 for d in detectors.values() if direction in d.directions)
 
-    raw, tickers = _load_pending(db, detectors, index_code, include_experimental)
+    raw, tickers = _load_pending(db, detectors, index_code, include_experimental or actionable_only)
     closes, as_of = _latest_closes(db, tickers)
     signals = drop_stale_and_duplicates(raw, closes)
     _attach_stats(db, signals)
@@ -641,6 +642,8 @@ def compute_confluence(
             if i["median_traded_value_20d"] is not None
             and i["median_traded_value_20d"] >= min_traded_value
         ]
+    if actionable_only:
+        items = [i for i in items if i["actionable"]]
     # #221 fallback: the score failed its holdout, so it is withheld and does not order rows.
     for i in items:
         i["score"] = None
