@@ -37,6 +37,7 @@ class StatsIndex(BaseModel):
 
 
 class StatsResponse(BaseModel):
+    version: str
     total_tickers: int
     total_indexes: int
     last_global_sync: str | None

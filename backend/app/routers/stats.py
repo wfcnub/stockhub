@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
+from app import get_version
 from app.db.database import get_db
 from app.models import DailyPrice, Index, KeyMetric, Ticker
 from app.schemas.common import INT64_MAX, NO_NUL_PATTERN
@@ -47,6 +48,7 @@ def get_platform_stats(db: Session = Depends(get_db)):
     indexes = db.query(Index).filter(Index.is_active == True).all()
 
     return {
+        "version": get_version(),
         "total_tickers": total_tickers,
         "total_indexes": total_indexes,
         "last_global_sync": last_global_sync,

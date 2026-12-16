@@ -3,7 +3,7 @@
  *
  * The backend computes post-sync checks; each has a count of affected tickers (or rows, or trading
  * days for `sync_missed`), a warn/fail threshold, and up to 10 samples. Samples are ticker symbols,
- * except for `sync_missed`, whose samples are index codes. The card shows the worst status first.
+ * except for `sync_missed` (index codes) and `late_macro_series` (series codes). The card shows the worst status first.
  */
 import type { DataHealthCheck, DataHealthStatus } from '@/types';
 
@@ -38,16 +38,20 @@ export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
     label: 'Missed syncs',
     description: 'Trading days on which the scheduled sync did not run.',
   },
+  late_macro_series: {
+    label: 'Late market data',
+    description: 'Currencies, commodities or index levels more than one session behind.',
+  },
   obsolete_corrections: {
     label: 'Outdated price fixes',
     description: 'Our manual price corrections that the data provider has since fixed; they can be removed.',
   },
 };
 
-/** Checks whose samples are index codes rather than ticker symbols. */
-const INDEX_SAMPLE_CHECKS = new Set(['sync_missed']);
+/** Checks whose samples are index or series codes rather than ticker symbols. */
+const INDEX_SAMPLE_CHECKS = new Set(['sync_missed', 'late_macro_series']);
 
-/** Whether a check's samples are ticker symbols (linkable to /tickers) or index codes. */
+/** Whether a check's samples are ticker symbols (linkable to /tickers) or index/series codes. */
 export function dataHealthSampleKind(id: string): 'ticker' | 'index' {
   return INDEX_SAMPLE_CHECKS.has(id) ? 'index' : 'ticker';
 }

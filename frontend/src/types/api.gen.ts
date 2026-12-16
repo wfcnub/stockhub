@@ -1405,12 +1405,12 @@ export interface components {
             detail?: string | null;
             /**
              * Id
-             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed | obsolete_corrections; clients should show unknown ids as they are
+             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed | late_macro_series | obsolete_corrections; clients should show unknown ids as they are
              */
             id: string;
             /**
              * Sample Tickers
-             * @description At most 10 symbols (index codes for sync_missed)
+             * @description At most 10 symbols (index codes for sync_missed, series codes for late_macro_series)
              */
             sample_tickers: string[];
             /**
@@ -3160,6 +3160,8 @@ export interface components {
             total_indexes: number;
             /** Total Tickers */
             total_tickers: number;
+            /** Version */
+            version: string;
         };
         /**
          * StrategyTrackRecordResponse
