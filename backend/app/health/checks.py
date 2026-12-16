@@ -54,12 +54,14 @@ from app.models import (
     IndexTicker,
     MacroObservation,
     MacroSeries,
+    PriceCorrectionStatus,
     PriceRevision,
     SyncJob,
     Ticker,
     in_index,
 )
 from app.sync.market_time import market_cutoff, zone
+from app.sync.price_corrections import CORRECTIONS_BY_ID
 
 STATUSES = ("ok", "warn", "fail")
 CHECK_IDS = (
@@ -70,6 +72,7 @@ CHECK_IDS = (
     "price_spikes",
     "sync_missed",
     "late_macro_series",
+    "obsolete_corrections",
 )
 THRESHOLDS: dict[str, dict[str, int]] = {
     "stale_bars": {"warn": 1, "fail": 20},
@@ -81,6 +84,8 @@ THRESHOLDS: dict[str, dict[str, int]] = {
     "sync_missed": {"warn": 1, "fail": 2},
     # Daily macro series more than 1 expected session behind (#356).
     "late_macro_series": {"warn": 1, "fail": 999},
+    # Upstream fixed a guarded price defect; warn so the entry can be retired (#350).
+    "obsolete_corrections": {"warn": 1, "fail": 999},
 }
 MAX_SAMPLES = 10
 # stale_bars skips a ticker whose last this-many stored bars all traded zero volume (suspended).
@@ -540,6 +545,39 @@ def _late_macro_series(db: Session, now: datetime) -> dict:
     return _check("late_macro_series", len(late), [x[1] for x in late], detail)
 
 
+def _obsolete_corrections(db: Session, index: Index | None) -> dict:
+    """Versioned price corrections whose upstream defect has disappeared (#350)."""
+    rows = db.scalars(
+        select(PriceCorrectionStatus)
+        .where(PriceCorrectionStatus.status == "obsolete")
+        .order_by(PriceCorrectionStatus.correction_id)
+    ).all()
+    if index is not None:
+        index_exchange = index.exchange.upper()
+        matched = [
+            (row, CORRECTIONS_BY_ID[row.correction_id])
+            for row in rows
+            if row.correction_id in CORRECTIONS_BY_ID
+            and CORRECTIONS_BY_ID[row.correction_id].exchange.upper() == index_exchange
+        ]
+    else:
+        matched = [
+            (row, CORRECTIONS_BY_ID[row.correction_id])
+            for row in rows
+            if row.correction_id in CORRECTIONS_BY_ID
+        ]
+    samples = [corr.symbol for _, corr in matched]
+    detail = (
+        "; ".join(
+            f"{corr.symbol} ({corr.id}: {row.detail or 'upstream fixed'})"
+            for row, corr in matched[:MAX_SAMPLES]
+        )
+        if matched
+        else None
+    )
+    return _check("obsolete_corrections", len(matched), samples, detail)
+
+
 def run_data_checks(db: Session, index: Index | None = None, now: datetime | None = None) -> dict:
     """The ``GET /health/data`` body for one index, or every active index when ``None``."""
     now = now or datetime.now(timezone.utc)
@@ -566,10 +604,11 @@ def run_data_checks(db: Session, index: Index | None = None, now: datetime | Non
         checks = [
             _check(c, 0, [], None)
             for c in CHECK_IDS
-            if c not in ("sync_missed", "late_macro_series")
+            if c not in ("sync_missed", "late_macro_series", "obsolete_corrections")
         ]
     checks.append(_sync_missed(db, indexes, now))
     checks.append(_late_macro_series(db, now))
+    checks.append(_obsolete_corrections(db, index))
     return {
         "generated_at": now,
         "last_run_at": last_run_at(db, index),

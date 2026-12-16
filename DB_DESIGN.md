@@ -537,6 +537,9 @@ Hidden forward shadow of `score_v2` (#342, pre-registration on #221): one row pe
 ### 24. score_shadow_rows
 One row per ticker and logged session: `score` (null when the row fails the gate), the three terms, the gate inputs (`has_viable_signal`, `liquidity_tier`, `median_traded_value_20d`) and `signals` (detector versions and the `edge_status` live that day). `ticker_id` has no foreign key, so ticker changes never touch the log. Write-once like the day table. Do not read scores against returns before the evaluation.
 
+### 25. price_correction_status
+Persisted evaluation status for versioned price corrections (#350, migration 0016): one row per correction ID (`applied`, `obsolete`, or `uncovered`), updated whenever a sync fetches a window that spans the correction. Entries marked `obsolete` (upstream fixed the defect) surface in data-health (`obsolete_corrections`) so they can be retired.
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -986,6 +989,16 @@ CREATE TABLE score_shadow_days (
     edge_strategies INTEGER NOT NULL,
     edge_strategy_keys JSONB NOT NULL,
     CONSTRAINT pk_score_shadow_days PRIMARY KEY (index_code, log_date)
+);
+
+-- Versioned price corrections evaluation status (#350, migration 0016).
+CREATE TABLE price_correction_status (
+    correction_id VARCHAR(64) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    checked_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    detail VARCHAR(300),
+    CONSTRAINT pk_price_correction_status PRIMARY KEY (correction_id),
+    CONSTRAINT ck_price_correction_status_status_valid CHECK (status IN ('applied', 'obsolete', 'uncovered'))
 );
 
 CREATE TABLE score_shadow_rows (

@@ -42,6 +42,10 @@ export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
     label: 'Late market data',
     description: 'Currencies, commodities or index levels more than one session behind.',
   },
+  obsolete_corrections: {
+    label: 'Outdated price fixes',
+    description: 'Our manual price corrections that the data provider has since fixed; they can be removed.',
+  },
 };
 
 /** Checks whose samples are index or series codes rather than ticker symbols. */

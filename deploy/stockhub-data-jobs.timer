@@ -2,10 +2,11 @@
 Description=StockHub daily data jobs (macro series, corporate actions) after the price syncs
 
 [Timer]
-# 06:30 WIB is after the 17:30 WIB JCI sync of the previous evening and after the US close
-# (22:30 UTC = 05:30 WIB). The jobs are idempotent, so they run every day, and they share
-# /var/lib/stockhub/heavy-job.lock with the price syncs and the 00:30 WIB backup.
-OnCalendar=*-*-* 06:30:00 Asia/Jakarta
+# 07:15 WIB (00:15 UTC) is after midnight UTC/London in both winter (00:15 GMT) and summer
+# (01:15 BST), so Yahoo currency and crypto bars are final (#356), after the US sync
+# (05:30 WIB EST / 04:30 WIB EDT), and clear of the 08:15 WIB morning brief. The jobs are
+# idempotent and share /var/lib/stockhub/heavy-job.lock with the price syncs and 00:30 backup.
+OnCalendar=*-*-* 07:15:00 Asia/Jakarta
 Persistent=true
 
 [Install]

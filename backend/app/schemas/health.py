@@ -18,7 +18,7 @@ class DataHealthThreshold(BaseModel):
 class DataHealthCheck(BaseModel):
     id: str = Field(
         description="stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | "
-        "price_spikes | sync_missed | late_macro_series; "
+        "price_spikes | sync_missed | late_macro_series | obsolete_corrections; "
         "clients should show unknown ids as they are"
     )
     status: DataHealthStatus
@@ -27,7 +27,8 @@ class DataHealthCheck(BaseModel):
     )
     threshold: DataHealthThreshold
     sample_tickers: list[str] = Field(
-        description="At most 10 symbols (index codes for sync_missed)"
+        description="At most 10 symbols (index codes for sync_missed, "
+        "series codes for late_macro_series)"
     )
     detail: str | None = None
 
