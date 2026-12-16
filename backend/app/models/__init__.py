@@ -8,6 +8,7 @@ from app.models.journal import JournalTrade
 from app.models.key_metric import KeyMetric
 from app.models.macro import MacroObservation, MacroSeries
 from app.models.price import DailyPrice, SyncStatus
+from app.models.price_correction import PriceCorrectionStatus
 from app.models.price_revision import PriceRevision
 from app.models.regime import MarketRegime
 from app.models.score_shadow import ScoreShadowDay, ScoreShadowRow
@@ -27,6 +28,7 @@ __all__ = [
     "in_index",
     "DailyPrice",
     "SyncStatus",
+    "PriceCorrectionStatus",
     "PriceRevision",
     "MarketRegime",
     "ScoreShadowDay",

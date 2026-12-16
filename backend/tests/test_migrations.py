@@ -40,6 +40,7 @@ APP_TABLES = {
     "index_tickers",
     "corporate_actions",
     "price_revisions",
+    "price_correction_status",
     "market_regimes",
     "calendar_events",
 }

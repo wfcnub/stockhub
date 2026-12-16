@@ -38,6 +38,10 @@ export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
     label: 'Missed syncs',
     description: 'Trading days on which the scheduled sync did not run.',
   },
+  obsolete_corrections: {
+    label: 'Outdated price fixes',
+    description: 'Our manual price corrections that the data provider has since fixed; they can be removed.',
+  },
 };
 
 /** Checks whose samples are index codes rather than ticker symbols. */

@@ -36,7 +36,7 @@ describe('dataHealth helpers (#193)', () => {
   });
 
   it('has copy for the five agreed checks and falls back to the id', () => {
-    for (const id of ['stale_bars', 'missing_sessions', 'zero_null_ohlc', 'history_rewrites', 'sync_missed']) {
+    for (const id of ['stale_bars', 'missing_sessions', 'zero_null_ohlc', 'history_rewrites', 'sync_missed', 'obsolete_corrections']) {
       expect(dataHealthCheckCopy(id).description).not.toBe('');
     }
     expect(dataHealthCheckCopy('new_check')).toEqual({ label: 'new check', description: '' });
