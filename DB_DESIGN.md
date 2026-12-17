@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.18.0)
+# StockHub Database Design (v1.19.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -543,6 +543,27 @@ Persisted evaluation status for versioned price corrections (#350, migration 001
 ### 26. signal_market_ratings
 Separate per-market, per-direction calendar-block signal ratings (#351, #352, #353, migration 0017). Filled in the same streaming pass as `signal_bucket_stats` (no second scan); `signal_bucket_stats` and legacy `edge_status` stay untouched so the `#342` shadow logger keeps reading the frozen legacy table. Natural PK: `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. `rating_market` pools US stocks into `US_EQ` (each listing counted once), keeps `US_ETF` separate, and keeps every other exchange (`IDX`, `SGX`, `HKEX`, `TSE`, `KLSE`, ...) on its own. Confidence ranges use a cluster-robust Student's *t* interval over calendar blocks (`month` for `h <= 20`, min 24 blocks; `quarter` for `h = 60`, min 12 blocks; `sample_count >= 30`) with a Bartlett lag-1 neighbour term (`max(v0 + v1, v0)`, no neighbour term across calendar gaps), applied to both excess return (`edge_status`) and absolute net return (`profit_status`). `actionable` is `true` only for 20-bar `edge` + `profitable`; 60-bar ratings are information-only. Also stores `stock_avg_return_pct` (un-flipped underlying stock move without costs) and `week_excess_ci_low` / `week_excess_ci_high` (secondary `(symbol, ISO week)` bootstrap comparison on strategy rollups).
 
+### 27. price_rescales
+Dividend price rewrites (#372, migration 0018): one row per dividend factor applied to one ticker, written in the same transaction as the prices. Unique `(ticker_id, ex_date)` while `undone_at` is null (`uq_price_rescales_active`), so a dividend is applied at most once. Bars dated before `step_date` had open, high, low, close and adjusted close multiplied by `factor` (volume unchanged). `snapshot` keeps the prior values of those bars, of the signal levels and of the regraded outcomes; `python -m app.rescale undo <id>` restores them.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK |
+| ticker_id | INTEGER | NOT NULL, FK -> tickers.id ON DELETE CASCADE |
+| ex_date | DATE | NOT NULL |
+| dividend | DOUBLE PRECISION | NOT NULL, per share |
+| factor | DOUBLE PRECISION | NOT NULL, `1 - dividend / last raw close before ex_date` |
+| step_date | DATE | NOT NULL |
+| first_date, last_date | DATE | NULL: first and last bar changed |
+| row_count, signal_count, outcome_count | INTEGER | NOT NULL |
+| source | VARCHAR(16) | NOT NULL, `sync` or `repair` |
+| applied_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| undone_at | TIMESTAMPTZ | NULL |
+| snapshot | JSONB | NOT NULL |
+
+### 28. price_rescale_reports
+Rewrites that were needed but not done (#372): `disagree` (price ratio and dividend formula differ), `no_dividend`, `split`, `over_limit`. Primary key `(ticker_id, ex_date)`; `reason`, `detail`, `detected_at`. Rows go away when the ticker is rewritten or the repair command finds it clean. Shown by the `dividend_rewrites` data-health check.
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -1004,6 +1025,40 @@ CREATE TABLE price_correction_status (
     CONSTRAINT ck_price_correction_status_status_valid CHECK (status IN ('applied', 'obsolete', 'uncovered'))
 );
 
+-- Dividend price rewrite log and reports (#372, migration 0018).
+CREATE TABLE price_rescales (
+    id BIGSERIAL NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    ex_date DATE NOT NULL,
+    dividend DOUBLE PRECISION NOT NULL,
+    factor DOUBLE PRECISION NOT NULL,
+    step_date DATE NOT NULL,
+    first_date DATE,
+    last_date DATE,
+    row_count INTEGER NOT NULL,
+    signal_count INTEGER NOT NULL,
+    outcome_count INTEGER NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    applied_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    undone_at TIMESTAMP WITH TIME ZONE,
+    snapshot JSONB NOT NULL,
+    CONSTRAINT pk_price_rescales PRIMARY KEY (id),
+    CONSTRAINT ck_price_rescales_source_valid CHECK (source IN ('sync', 'repair')),
+    CONSTRAINT fk_price_rescales_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX uq_price_rescales_active ON price_rescales (ticker_id, ex_date) WHERE undone_at IS NULL;
+
+CREATE TABLE price_rescale_reports (
+    ticker_id INTEGER NOT NULL,
+    ex_date DATE NOT NULL,
+    reason VARCHAR(16) NOT NULL,
+    detail VARCHAR(300),
+    detected_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_price_rescale_reports PRIMARY KEY (ticker_id, ex_date),
+    CONSTRAINT ck_price_rescale_reports_reason_valid CHECK (reason IN ('disagree', 'no_dividend', 'split', 'over_limit')),
+    CONSTRAINT fk_price_rescale_reports_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+
 -- Separate per-market, per-direction calendar-block signal ratings (#351, #352, #353, migration 0017).
 CREATE TABLE signal_market_ratings (
     detector_id VARCHAR(64) NOT NULL,
@@ -1066,6 +1121,7 @@ CREATE TRIGGER score_shadow_rows_write_once BEFORE UPDATE OR DELETE ON score_sha
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.19.0 | 2026-12-17 | Revision `0018` (#372), expand-only: new `price_rescales` (dividend rewrite log with undo snapshot) and `price_rescale_reports`. No stored price changes until `DIVIDEND_REWRITE_ENABLED` is set or `python -m app.rescale repair --write` is run. Chained onto `0017`. |
 | 1.18.0 | 2026-12-16 | Revision `0017` (#351, #352, #353), expand-only: new `signal_market_ratings` table keyed by `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. Filled in the same pass as `signal_bucket_stats`; `signal_bucket_stats` stays untouched for `#342`. Chained onto `0016`. |
 | 1.17.0 | 2026-12-14 | Revision `0015` (hidden `score_v2` forward shadow, #342), expand-only: new write-once tables `score_shadow_days` and `score_shadow_rows`, filled after the daily JCI sync. Nothing is backfilled; no API route reads them. Chained onto `0014`. |
 | 1.16.2 | 2026-12-12 | No schema change, no migration. `signal_bucket_stats` bootstrap CIs use one generator per row, seeded from the rebuild seed plus `(detector_id, detector_version, bucket_hash, horizon_bars)` (#319), instead of one generator shared by all rows in key order. Identical events now give identical CIs in every scope and run. Rows refresh at the next `rebuild_bucket_stats`. |

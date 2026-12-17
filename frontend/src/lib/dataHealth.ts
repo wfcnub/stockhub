@@ -34,6 +34,10 @@ export const DATA_HEALTH_CHECK_COPY: Record<string, DataHealthCheckCopy> = {
     label: 'Price spikes',
     description: 'One-day moves over 40% that reverse on the next bar, a sign of a bad price print.',
   },
+  dividend_rewrites: {
+    label: 'Dividend adjustments',
+    description: 'Older prices still to be adjusted for a dividend; they need a look before any change.',
+  },
   sync_missed: {
     label: 'Missed syncs',
     description: 'Trading days on which the scheduled sync did not run.',

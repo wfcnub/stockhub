@@ -24,6 +24,17 @@ from app.models.key_metric import KeyMetric
 from app.models.price import DailyPrice, SyncStatus
 from app.models.price_revision import PriceRevision
 from app.models.ticker import IndexTicker, Ticker, in_index
+from app.rescale.core import Plan, Problem
+from app.rescale.service import (
+    Applied,
+    FetchActions,
+    RewriteDeferredError,
+    apply_rescales,
+    fetched_closes,
+    plan_for_sync,
+    record_report,
+    regrade,
+)
 from app.services.company_info import parse_key_metrics, parse_profile
 from app.sync.market_time import drop_unfinished_bars, local_today, now_wib
 from app.sync.price_corrections import (
@@ -36,7 +47,7 @@ from app.tools.ticker_list_fetchers.snapshot import (
     load_snapshot_tickers,
     load_suspended_tickers,
 )
-from app.tools.yfinance import download_stock_data, fetch_company_info
+from app.tools.yfinance import download_stock_data, fetch_actions, fetch_company_info
 from indicators.base import BaseIndicator, IndicatorResult
 from indicators.registry import IndicatorRegistry
 
@@ -106,6 +117,7 @@ class DataSyncService:
         now: Optional[Callable[[], datetime]] = None,
         fetch_info: Optional[FetchInfo] = None,
         sync_id: Optional[str] = None,
+        fetch_actions_fn: Optional[FetchActions] = None,
     ):
         self.db = db
         # Stamped on price_revisions rows (#193); None outside a sync job.
@@ -114,6 +126,10 @@ class DataSyncService:
         self.fetch_ticker_list = fetch_ticker_list or _default_fetch_ticker_list
         self.now = now or now_wib
         self.fetch_info = fetch_info or fetch_company_info
+        self.fetch_actions = fetch_actions_fn or fetch_actions
+        # What to do when a dividend rewrite is needed (#372): "apply" it, "defer" the ticker
+        # (the run counts them first) or "report" it because the run is over its limit.
+        self.rewrite_mode = "apply"
 
     def sync_index_ticker_list(self, index: Index) -> Dict[str, Any]:
         """
@@ -285,6 +301,7 @@ class DataSyncService:
         """
         ticker_id, symbol = ticker.id, ticker.symbol
         sync_status = self.get_or_create_sync_status(ticker_id)
+        previous_status, previous_error = sync_status.status, sync_status.error_message
         try:
             sync_status.status = "syncing"
             sync_status.error_message = None
@@ -328,13 +345,17 @@ class DataSyncService:
                 if correction_outcomes:
                     record_correction_outcomes(self.db, correction_outcomes, now)
             if df is not None and not df.empty:
+                applied = self._rewrite_for_dividends(ticker, df, last_stored, listing_today)
                 prices_written, earliest_changed = self._upsert_prices(ticker_id, df)
-                if full_recompute or last_stored is None:
+                if applied:
+                    earliest_changed = applied[-1].log.first_date or earliest_changed
+                if full_recompute or last_stored is None or applied:
                     since = None
                 else:
                     since = earliest_changed
                 if full_recompute or earliest_changed is not None:
                     indicators_written = self._calculate_and_upsert_indicators(ticker_id, since)
+                regrade(self.db, ticker, applied)
                 # Commit prices and indicators atomically in one transaction (#53).
                 self.db.commit()
             elif correction_outcomes:
@@ -368,10 +389,51 @@ class DataSyncService:
                 result["message"] = "No new data available"
             return result
 
+        except RewriteDeferredError:
+            self.db.rollback()  # nothing was written; the run comes back to this ticker
+            sync_status.status = previous_status
+            sync_status.error_message = previous_error
+            self.db.commit()
+            raise
         except Exception as exc:
             self.db.rollback()
             self.record_ticker_error(ticker_id, exc)
             raise
+
+    def _rewrite_for_dividends(
+        self,
+        ticker: Ticker,
+        df: pd.DataFrame,
+        last_stored: Optional[date],
+        listing_today: date,
+    ) -> list[Applied]:
+        """Scale the older bars by a new dividend's factor, before the window is upserted."""
+        if not settings.DIVIDEND_REWRITE_ENABLED or last_stored is None:
+            return []
+        plan: Plan = plan_for_sync(
+            self.db,
+            ticker,
+            df,
+            listing_today,
+            self.fetch_actions,
+            self.fetch_target(ticker),
+        )
+        if plan.problem is not None:
+            record_report(self.db, ticker.id, plan.problem)
+            return []
+        if not plan.rescales:
+            return []
+        if self.rewrite_mode == "defer":
+            raise RewriteDeferredError(ticker.symbol)
+        if self.rewrite_mode == "report":
+            detail = f"more than {settings.DIVIDEND_REWRITE_MAX_TICKERS} tickers in one run"
+            record_report(
+                self.db, ticker.id, Problem("over_limit", plan.rescales[0].ex_date, detail)
+            )
+            return []
+        return apply_rescales(
+            self.db, ticker.id, plan.rescales, source="sync", keep=set(fetched_closes(df))
+        )
 
     def update_company_info(
         self,

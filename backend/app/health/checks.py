@@ -55,6 +55,7 @@ from app.models import (
     MacroObservation,
     MacroSeries,
     PriceCorrectionStatus,
+    PriceRescaleReport,
     PriceRevision,
     SyncJob,
     Ticker,
@@ -73,6 +74,7 @@ CHECK_IDS = (
     "sync_missed",
     "late_macro_series",
     "obsolete_corrections",
+    "dividend_rewrites",
 )
 THRESHOLDS: dict[str, dict[str, int]] = {
     "stale_bars": {"warn": 1, "fail": 20},
@@ -86,6 +88,8 @@ THRESHOLDS: dict[str, dict[str, int]] = {
     "late_macro_series": {"warn": 1, "fail": 999},
     # Upstream fixed a guarded price defect; warn so the entry can be retired (#350).
     "obsolete_corrections": {"warn": 1, "fail": 999},
+    # Dividend rewrites that were needed but not done (#372).
+    "dividend_rewrites": {"warn": 1, "fail": 999},
 }
 MAX_SAMPLES = 10
 # stale_bars skips a ticker whose last this-many stored bars all traded zero volume (suspended).
@@ -578,6 +582,21 @@ def _obsolete_corrections(db: Session, index: Index | None) -> dict:
     return _check("obsolete_corrections", len(matched), samples, detail)
 
 
+def _dividend_rewrites(db: Session, listings: Sequence[Any]) -> dict:
+    """Listings with a dividend price step that was reported instead of rewritten (#372)."""
+    by_id = {listing.id: listing for listing in listings}
+    rows = db.execute(
+        select(PriceRescaleReport.ticker_id, PriceRescaleReport.ex_date, PriceRescaleReport.reason)
+        .where(PriceRescaleReport.ticker_id.in_(by_id))
+        .order_by(PriceRescaleReport.ex_date.desc())
+    ).all()
+    samples = list(dict.fromkeys(by_id[r.ticker_id].symbol for r in rows))
+    detail = "; ".join(
+        f"{by_id[t].symbol}: {reason} at {ex_date}" for t, ex_date, reason in rows[:MAX_SAMPLES]
+    )
+    return _check("dividend_rewrites", len(samples), samples, detail or None)
+
+
 def run_data_checks(db: Session, index: Index | None = None, now: datetime | None = None) -> dict:
     """The ``GET /health/data`` body for one index, or every active index when ``None``."""
     now = now or datetime.now(timezone.utc)
@@ -604,11 +623,18 @@ def run_data_checks(db: Session, index: Index | None = None, now: datetime | Non
         checks = [
             _check(c, 0, [], None)
             for c in CHECK_IDS
-            if c not in ("sync_missed", "late_macro_series", "obsolete_corrections")
+            if c
+            not in (
+                "sync_missed",
+                "late_macro_series",
+                "obsolete_corrections",
+                "dividend_rewrites",
+            )
         ]
     checks.append(_sync_missed(db, indexes, now))
     checks.append(_late_macro_series(db, now))
     checks.append(_obsolete_corrections(db, index))
+    checks.append(_dividend_rewrites(db, listings))
     return {
         "generated_at": now,
         "last_run_at": last_run_at(db, index),
