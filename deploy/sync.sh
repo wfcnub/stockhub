@@ -28,7 +28,7 @@ load_region_env() {
     key="${BASH_REMATCH[1]}"
     val="${BASH_REMATCH[2]}"
     case "$key" in
-      SYNC_INDEX_CODES|SYNC_INDEX_CODE|SYNC_INDEX_NAME|SYNC_YF_SUFFIX|SYNC_ENSURE_INDEX|SYNC_EXTRA_ARGS|STOCKHUB_LOCK_TIMEOUT)
+      SYNC_INDEX_CODES|SYNC_INDEX_CODE|SYNC_ENSURE_INDEX|SYNC_EXTRA_ARGS|STOCKHUB_LOCK_TIMEOUT)
         ;;
       *)
         echo "WARNING: ignoring unsupported key $key in $env_file" >&2
@@ -92,42 +92,24 @@ compose() { docker compose -f "$DIR/docker-compose.prod.yml" --env-file "$DIR/.e
 
 ensure_index() {
   local code="$1"
-  local name suffix
-  if [[ "$code" == "JCI" ]]; then
-    name="${SYNC_INDEX_NAME:-Jakarta Composite Index}"
-    suffix="${SYNC_YF_SUFFIX:-.JK}"
-  else
-    name="${SYNC_INDEX_NAME:-$code}"
-    suffix="${SYNC_YF_SUFFIX:-}"
-  fi
-
-  # The worker needs the index row to exist: create it once, idempotently (no error if present)
-  compose run --rm --no-deps -T \
-    -e INDEX_CODE="$code" -e INDEX_NAME="$name" -e YF_SUFFIX="$suffix" \
-    backend python - <<'PY'
-import os
-
-from sqlalchemy import select
-
-from app.db.database import SessionLocal
-from app.models import Index
-
-code = os.environ["INDEX_CODE"].upper()
-with SessionLocal() as db:
-    if db.scalar(select(Index).where(Index.code == code)) is None:
-        db.add(Index(code=code, name=os.environ["INDEX_NAME"],
-                     yfinance_suffix=os.environ["YF_SUFFIX"], is_active=True))
-        db.commit()
-        print(f"created index {code}")
-    else:
-        print(f"index {code} exists")
-PY
+  # The worker needs the index row to exist with the right market defaults
+  # (exchange, currency, timezone, yfinance_suffix, asset_class): delegate to
+  # `python -m app.sync init-index` so sync.sh never creates a row with IDX defaults.
+  compose run --rm --no-deps -T backend python -m app.sync init-index --index "$code"
 }
 
 failed_indexes=()
 for code in "${INDEX_CODES[@]}"; do
   if [[ "$code" == "JCI" || "${SYNC_ENSURE_INDEX:-0}" == "1" ]]; then
-    ensure_index "$code"
+    # A bad index (unknown code, or a row that differs from its preset) must not stop the
+    # other indexes of the wave, and must not pass as the worker's non-fatal exit 2.
+    init_rc=0
+    ensure_index "$code" || init_rc=$?
+    if [[ "$init_rc" -ne 0 ]]; then
+      echo "ERROR: init-index failed for $REGION/$code (exit $init_rc); sync skipped for this index" >&2
+      failed_indexes+=("$code:init-$init_rc")
+      continue
+    fi
   fi
 
   set +e

@@ -93,6 +93,31 @@ bash "$ROOT/deploy/test-timers.sh"
 
 step "sync.sh with a tiny run (--skip-ticker-list: no ticker source needed, no network)"
 STOCKHUB_DIR="$WORK" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" jci
+jci_row="$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At -f -' <<'SQL'
+SELECT code, exchange, currency, timezone, yfinance_suffix, asset_class FROM indexes WHERE code = 'JCI';
+SQL
+)"
+echo "JCI row: $jci_row"
+[[ "$jci_row" == "JCI|IDX|IDR|Asia/Jakarta|.JK|equity" ]] || { echo "unexpected JCI index row: $jci_row" >&2; exit 1; }
+
+step "sync.sh SYNC_ENSURE_INDEX=1 uses preset market defaults for non-JCI indexes (#373)"
+STOCKHUB_DIR="$WORK" SYNC_ENSURE_INDEX=1 SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" sg
+sti_row="$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At -f -' <<'SQL'
+SELECT code, exchange, currency, timezone, yfinance_suffix, asset_class FROM indexes WHERE code = 'STI';
+SQL
+)"
+echo "STI row: $sti_row"
+[[ "$sti_row" == "STI|SGX|SGD|Asia/Singapore|.SI|equity" ]] || { echo "unexpected STI index row (expected SGX preset, not IDX defaults): $sti_row" >&2; exit 1; }
+set +e
+STOCKHUB_DIR="$WORK" SYNC_ENSURE_INDEX=1 SYNC_INDEX_CODES="NOPE" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" us
+rc_nope=$?
+set -e
+[[ "$rc_nope" -ne 0 ]] || { echo "ERROR: sync.sh created an unknown index NOPE" >&2; exit 1; }
+nope_count="$(compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -At -f -' <<'SQL'
+SELECT count(*) FROM indexes WHERE code = 'NOPE';
+SQL
+)"
+[[ "$nope_count" == "0" ]] || { echo "ERROR: unknown index NOPE row exists in DB ($nope_count)" >&2; exit 1; }
 
 step "stack up (backend and frontend healthchecks)"
 compose up -d --wait
