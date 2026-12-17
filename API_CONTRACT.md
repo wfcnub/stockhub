@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.32.0)
+# StockHub API Contract (v1.33.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1702,6 +1702,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 | `sync_missed` | trading days | The most trading days one active index missed: days whose bar cutoff plus `DATA_HEALTH_SYNC_GRACE_MINUTES` (default 60) passed with no `completed` sync job finishing after that cutoff. Samples are index codes; an index that never synced is listed with a `warn`. Capped at 10 days |
 | `late_macro_series` | daily series | Seeded daily macro series (`frequency='daily'`) more than 1 expected session behind (`warn` at 1; #356). Index levels and US-clocked series count the days on which that market traded (from stored prices), so exchange holidays are not late; the others count weekdays, crypto every day. Samples are series codes |
 | `obsolete_corrections` | corrections | Versioned price corrections (#350) whose upstream defect was absent on the latest spanning sync, so the entry can be retired (`warn` at 1) |
+| `dividend_rewrites` | tickers | A dividend price step that was reported instead of rewritten (#372): the price ratio and the dividend formula disagree, a shift without a dividend, a split, or more tickers than `DIVIDEND_REWRITE_MAX_TICKERS` in one run. `warn` at 1. `detail` names the reason and date per ticker. Empty while `DIVIDEND_REWRITE_ENABLED` is off and no repair was run |
 
 - `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
 - `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
@@ -1919,6 +1920,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.33.0 | 2026-12-17 | `GET /health/data`, additive (#372): new `dividend_rewrites` check, listed last. Clients already show unknown check ids as they are. |
 | 1.32.0 | 2026-12-16 | Additive (#351, #352, #353): new per-market, per-direction calendar-block ratings from `signal_market_ratings` exposed alongside legacy `edge_status` on `GET /detectors` (`strategies[].market_ratings`), `GET /signals/confluence`, `GET /screener/divergences`, `GET /screener/triangles`, `GET /tickers/{symbol}/signals/history`, `GET /signals/{event_id}/similar`, and `GET /alerts/signals` (`rating_market`, `rating_market_label`, `market_edge_status`, `profit_status`, `actionable`, `info_only`, `market_sample_count`, `block_count`, `block_unit`, `market_avg_net_return_pct`, `net_ci_low`, `net_ci_high`, `market_avg_excess_return_pct`, `market_excess_ci_low`, `market_excess_ci_high`, `stock_avg_return_pct`). Detail rows (`bucket_key != "all"`) always store `actionable=false`; `similar_summary` and `GET /signals/{event_id}/similar` read rating fields from the whole-strategy row only. New `actionable_only` filter on `GET /signals/confluence`, `GET /alerts/signals`, and webhook subscriptions (`--actionable-only`); existing subscriptions unchanged. |
 | 1.31.0 | 2026-12-14 | `GET /signals/confluence` (#340), **breaking**: the score failed its holdout (#221), so `items[].score` is `null` on every row and `items[].score_reason` is `"ranking not validated"` (still `"no proven signal"` where it was). New `items[].agreement_count`. Rows sort by `agreement_count` desc, `components.freshness` desc, `symbol`, with `"no proven signal"` rows last. The `min_score` query parameter is removed (ignored if sent). |
 | 1.30.0 | 2026-12-14 | `GET /signals/confluence` (#331), **breaking for `score` nullability**: `items[].score` is now `float \| null` and `items[].score_reason` (`string \| null`, additive) is `"no proven signal"` when a ticker has only `no_edge` signals (or no signals) in `direction` (`unproven` keeps a numeric score; all five `components` remain). Null-scored rows sort last (by `symbol`) and are excluded by the new optional `min_score` query parameter. |

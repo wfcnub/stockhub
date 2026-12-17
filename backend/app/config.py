@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     # Re-fetch this many calendar days before the last stored bar, so late revisions by the
     # data source are picked up by the upsert.
     SYNC_REFETCH_DAYS: int = 7
+    # Dividend rewrite (#372): scale the older bars by a new dividend's factor during the sync.
+    # Off until the one-time repair is approved and done.
+    DIVIDEND_REWRITE_ENABLED: bool = False
+    # Max spread of fetched/stored ratios that count as one scale, and max gap between that
+    # ratio and 1 - dividend / last raw close (basis points).
+    DIVIDEND_OVERLAP_TOLERANCE_BPS: float = Field(default=1.0, gt=0)
+    DIVIDEND_FACTOR_TOLERANCE_BPS: float = Field(default=1.0, gt=0)
+    # Above this many tickers needing a rewrite in one run, none is rewritten.
+    DIVIDEND_REWRITE_MAX_TICKERS: int = Field(default=50, ge=0)
+    # Worker processes of `python -m app.rescale repair` (CT 202: about 400 MiB each).
+    DIVIDEND_REPAIR_WORKERS: int = Field(default=2, ge=1)
     # Macro and cross-asset series (#143): first-sync start and revision window.
     MACRO_DEFAULT_START_DATE: str = "2015-01-01"
     MACRO_REFETCH_DAYS: int = Field(default=10, ge=0)

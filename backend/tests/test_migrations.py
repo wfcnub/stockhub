@@ -44,6 +44,8 @@ APP_TABLES = {
     "price_correction_status",
     "market_regimes",
     "calendar_events",
+    "price_rescales",
+    "price_rescale_reports",
 }
 
 

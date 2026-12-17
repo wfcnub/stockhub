@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 from app.models import DailyPrice, Index, SyncJob, Ticker, in_index
+from app.rescale.service import RewriteDeferredError
 from app.services.data_sync import DataSyncService, fetch_start
 from app.sync.batch import BatchPrefetcher, FetchBarsBatch
 from app.tools.yfinance import download_bars_batch
@@ -210,8 +211,12 @@ def _sync_one(
     full_recompute: bool,
     prefetcher: Optional[BatchPrefetcher] = None,
     sync_id: Optional[str] = None,
+    rewrite_mode: str = "apply",
 ) -> tuple[str, Optional[str]]:
-    """Sync one ticker in its own session. Returns (symbol, error or None)."""
+    """Sync one ticker in its own session. Returns (symbol, error or None).
+
+    Raises RewriteDeferredError, with nothing written, when ``rewrite_mode`` is "defer" (#372).
+    """
     with session_factory() as db:
         ticker = db.get(Ticker, ticker_id)
         if ticker is None:
@@ -222,8 +227,11 @@ def _sync_one(
             if prefetcher is not None:
                 service.fetch_bars = prefetcher.fetch_bars
             service.sync_id = sync_id  # stamped on price_revisions rows (#193)
+            service.rewrite_mode = rewrite_mode
             service.sync_ticker(ticker, start_date, full_recompute=full_recompute)
             return symbol, None
+        except RewriteDeferredError:
+            raise
         except Exception as exc:  # recorded in sync_status by sync_ticker
             logger.warning("Sync failed for %s: %s: %s", symbol, type(exc).__name__, exc)
             return symbol, f"{type(exc).__name__}: {exc}"
@@ -368,34 +376,60 @@ def run_job(
         failed_symbols: list[str] = []
         first_error: Optional[str] = None
         cancelled = False
+        # Dividend rewrites are limited per run (#372): tickers that need one are first left
+        # unwritten and counted, then rewritten, or only reported when there are too many.
+        limited = settings.DIVIDEND_REWRITE_ENABLED
+        deferred: list[int] = []
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sync") as pool:
-            futures = [
-                pool.submit(
-                    _sync_one,
-                    session_factory,
-                    service_factory,
-                    t.id,
-                    start_date,
-                    full_recompute,
-                    prefetcher,
-                    sync_id,
-                )
-                for t in tickers
-            ]
-            for future in as_completed(futures):
-                symbol, error = future.result()
-                db.refresh(job)
-                if job.status == "cancelled":
-                    cancelled = True
-                    pool.shutdown(wait=True, cancel_futures=True)
-                    break
-                job.processed_tickers += 1
-                job.current_ticker = symbol
-                if error is not None:
-                    job.failed_tickers += 1
-                    failed_symbols.append(symbol)
-                    first_error = first_error or f"{symbol}: {error}"
-                db.commit()
+
+            def run_pass(ticker_ids: list[int], mode: str, batched) -> None:
+                nonlocal cancelled, first_error
+                futures = {
+                    pool.submit(
+                        _sync_one,
+                        session_factory,
+                        service_factory,
+                        ticker_id,
+                        start_date,
+                        full_recompute,
+                        batched,
+                        sync_id,
+                        mode,
+                    ): ticker_id
+                    for ticker_id in ticker_ids
+                }
+                for future in as_completed(futures):
+                    try:
+                        symbol, error = future.result()
+                    except RewriteDeferredError:
+                        deferred.append(futures[future])
+                        continue
+                    db.refresh(job)
+                    if job.status == "cancelled":
+                        cancelled = True
+                        pool.shutdown(wait=True, cancel_futures=True)
+                        break
+                    job.processed_tickers += 1
+                    job.current_ticker = symbol
+                    if error is not None:
+                        job.failed_tickers += 1
+                        failed_symbols.append(symbol)
+                        first_error = first_error or f"{symbol}: {error}"
+                    db.commit()
+
+            run_pass([t.id for t in tickers], "defer" if limited else "apply", prefetcher)
+            if deferred and not cancelled:
+                mode = "apply"
+                if len(deferred) > settings.DIVIDEND_REWRITE_MAX_TICKERS:
+                    mode = "report"
+                    logger.warning(
+                        "Sync %s: %d tickers need a dividend rewrite, over the limit of %d; "
+                        "none rewritten",
+                        sync_id,
+                        len(deferred),
+                        settings.DIVIDEND_REWRITE_MAX_TICKERS,
+                    )
+                run_pass(sorted(deferred), mode, prefetcher)
 
         db.refresh(job)
         if cancelled or job.status == "cancelled":
