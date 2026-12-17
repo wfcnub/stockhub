@@ -67,9 +67,12 @@ class SeriesResult:
 
 
 def _latest_final_day(d: MacroSeriesDef, now: datetime) -> date:
-    """The newest weekday whose daily bar is final (series with a session close)."""
+    """The newest trading day whose daily bar is final at ``now``."""
+    round_the_clock = d.final_after is None
     day = local_today(now, d.tz)
-    while not is_bar_final(day, now, d.final_after, d.tz) or day.weekday() >= 5:
+    while not is_bar_final(day, now, d.final_after, d.tz, round_the_clock=round_the_clock) or (
+        not d.trades_weekends and day.weekday() >= 5
+    ):
         day -= timedelta(days=1)
     return day
 
@@ -137,48 +140,44 @@ class MacroSyncService:
             ok = close is not None and not pd.isna(close) and math.isfinite(float(close))
             bars.append((bar_d, float(close) if ok else None))
         bars.sort(key=lambda b: b[0])
-        newest = bars[-1][0]
-        for bar_d, close in bars:
-            if not is_bar_final(bar_d, now, d.final_after, d.tz, round_the_clock=round_the_clock):
-                continue  # today's bar is still moving; a later run stores it
+        target = _latest_final_day(d, now) if d.frequency == "daily" else None
+        final_bars = [
+            (bar_d, close)
+            for bar_d, close in bars
+            if is_bar_final(bar_d, now, d.final_after, d.tz, round_the_clock=round_the_clock)
+        ]
+        target_status = "missing"
+        for bar_d, close in final_bars:
             if close is None:
-                if bar_d == newest:
-                    continue  # handled below: Yahoo blanks the newest close overnight (#254)
+                if bar_d == target:
+                    target_status = "blank"
+                    continue  # handled below: Yahoo blanks the newest close overnight (#254, #356)
                 logger.warning(
                     "Macro series %s: %s has no close from Yahoo; skipped", d.code, bar_d
                 )
                 continue
+            if bar_d == target:
+                target_status = "present"
             out.append((bar_d, close))
-        if d.frequency == "daily" and not round_the_clock:
-            filled = self._fill_newest(d, bars, now)
+        if target is not None and target_status != "present":
+            filled = self._fill_newest(d, target, was_blank=(target_status == "blank"))
             if filled is not None:
                 out.append(filled)
         return out
 
     def _fill_newest(
-        self, d: MacroSeriesDef, bars: list[tuple[date, Optional[float]]], now: datetime
+        self, d: MacroSeriesDef, target: date, *, was_blank: bool
     ) -> Optional[tuple[date, float]]:
-        """Recover the newest final daily close that Yahoo blanked or dropped (#254).
+        """Recover the newest final daily close that Yahoo blanked or dropped (#254, #356).
 
         Overnight Yahoo turns the newest daily close into NaN (and with ``auto_adjust`` drops
-        the row). The close is still in ``history_metadata.regularMarketPrice`` when
-        ``regularMarketTime`` falls on that date, else in the last hourly bar of that date. Only
-        quotes before the series cutoff count, so a futures evening session that trades under
-        the same calendar date is never taken for that day's close. Series with a session close
-        only (``final_after`` set).
+        the row). For fixed-close series (``final_after`` set), the close is read from
+        ``history_metadata.regularMarketPrice`` when ``regularMarketTime`` falls on ``target``
+        before the cutoff, else from the last hourly bar on ``target`` before the cutoff. For
+        round-the-clock series (crypto, FX; ``final_after`` is ``None``), only the last hourly
+        close of ``target`` is used, and only when the day's final hour (23:xx local) is present
+        so an unfinished day is never stored.
         """
-        cutoff = d.final_after
-        if cutoff is None:
-            return None
-        newest, newest_close = bars[-1]
-        if newest_close is None:
-            if not is_bar_final(newest, now, cutoff, d.tz):
-                return None
-            target = newest
-        else:
-            target = _latest_final_day(d, now)
-            if target <= newest:
-                return None  # nothing missing
         try:
             intra = self.fetch_intraday(
                 d.source_symbol,
@@ -195,34 +194,59 @@ class MacroSyncService:
             )
             return None
         tz = zone(d.tz)
+        cutoff = d.final_after
 
-        def in_session(ts: datetime) -> bool:
-            local = ts.astimezone(tz)
-            return local.date() == target and local.time() < cutoff
+        if cutoff is not None:
 
-        if (
-            intra.market_price is not None
-            and intra.market_time is not None
-            and in_session(intra.market_time)
-        ):
-            value, source = intra.market_price, "regularMarketPrice"
+            def in_session(ts: datetime) -> bool:
+                local = ts.astimezone(tz)
+                return local.date() == target and local.time() < cutoff
+
+            if (
+                intra.market_price is not None
+                and intra.market_time is not None
+                and in_session(intra.market_time)
+            ):
+                value, source = intra.market_price, "regularMarketPrice"
+            else:
+                same_day = [(ts, c) for ts, c in intra.hourly if in_session(ts)]
+                if not same_day:
+                    if was_blank:
+                        logger.warning(
+                            "Macro series %s: %s has no close from Yahoo and no same-day quote; "
+                            "skipped",
+                            d.code,
+                            target,
+                        )
+                    return None  # a missing row with no same-day quote is a holiday
+                value, source = max(same_day)[1], "last 1h close"
         else:
-            same_day = [(ts, c) for ts, c in intra.hourly if in_session(ts)]
+            same_day = [(ts, c) for ts, c in intra.hourly if ts.astimezone(tz).date() == target]
             if not same_day:
-                if newest_close is None:
+                if was_blank:
                     logger.warning(
                         "Macro series %s: %s has no close from Yahoo and no same-day quote; "
                         "skipped",
                         d.code,
                         target,
                     )
-                return None  # a missing row with no same-day quote is a holiday
-            value, source = max(same_day)[1], "last 1h close"
+                return None  # a missing row with no hourly prices is a holiday
+            last_ts, value = max(same_day)
+            if last_ts.astimezone(tz).hour != 23:
+                logger.warning(
+                    "Macro series %s: %s hourly bars end at %s (no final hour); skipped",
+                    d.code,
+                    target,
+                    last_ts.astimezone(tz).strftime("%H:%M"),
+                )
+                return None
+            source = "last 1h close"
+
         logger.warning(
             "Macro series %s: %s daily close %s from Yahoo; filled %.6g from %s",
             d.code,
             target,
-            "blank" if newest_close is None else "missing",
+            "blank" if was_blank else "missing",
             value,
             source,
         )
