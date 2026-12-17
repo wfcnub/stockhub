@@ -101,7 +101,15 @@ ensure_index() {
 failed_indexes=()
 for code in "${INDEX_CODES[@]}"; do
   if [[ "$code" == "JCI" || "${SYNC_ENSURE_INDEX:-0}" == "1" ]]; then
-    ensure_index "$code"
+    # A bad index (unknown code, or a row that differs from its preset) must not stop the
+    # other indexes of the wave, and must not pass as the worker's non-fatal exit 2.
+    init_rc=0
+    ensure_index "$code" || init_rc=$?
+    if [[ "$init_rc" -ne 0 ]]; then
+      echo "ERROR: init-index failed for $REGION/$code (exit $init_rc); sync skipped for this index" >&2
+      failed_indexes+=("$code:init-$init_rc")
+      continue
+    fi
   fi
 
   set +e

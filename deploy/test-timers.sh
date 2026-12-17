@@ -229,7 +229,7 @@ run_sync us
 us_ran="$(awk -F'index=' '/mode=sync/ {split($2, a, " "); print a[1]}' "$MOCK_LOG" | paste -sd ',')"
 [[ "$us_ran" == "SP500,NDX,US_ETF" ]] || fail "unexpected US wave indexes: $us_ran"
 
-# 3b) SYNC_ENSURE_INDEX=1 delegates to init-index presets and aborts before sync on unknown index (#373)
+# 3b) SYNC_ENSURE_INDEX=1 delegates to init-index presets and never syncs an unknown index (#373)
 SYNC_ENSURE_INDEX=1 SYNC_INDEX_CODES="NDX" run_sync us
 grep -q 'mode=init-index index=NDX .*python -m app.sync init-index --index NDX' "$MOCK_LOG" || fail "SYNC_ENSURE_INDEX=1 missing NDX init-index"
 grep -q 'mode=sync index=NDX .*python -m app.sync run --index NDX' "$MOCK_LOG" || fail "SYNC_ENSURE_INDEX=1 missing NDX run"
@@ -243,6 +243,17 @@ set -e
 [[ "$rc_bad_init" -eq 1 ]] || fail "expected exit 1 when init-index rejects unknown index, got $rc_bad_init"
 ! grep -q 'mode=sync' "$MOCK_LOG" || fail "sync ran even though init-index failed"
 rm -f "$WORK/rc/init-NOPE"
+
+# 3c) A row that differs from its preset (init-index exit 2) skips only that index and fails the unit
+echo 2 > "$WORK/rc/init-SP500"
+set +e
+SYNC_ENSURE_INDEX=1 SYNC_INDEX_CODES="SP500 NDX" run_sync us >/dev/null 2>&1
+rc_mismatch=$?
+set -e
+[[ "$rc_mismatch" -eq 1 ]] || fail "expected exit 1 when an index differs from its preset, got $rc_mismatch"
+! grep -q 'mode=sync index=SP500' "$MOCK_LOG" || fail "sync ran for an index that differs from its preset"
+grep -q 'mode=sync index=NDX' "$MOCK_LOG" || fail "wave stopped after one index failed init-index"
+rm -f "$WORK/rc/init-SP500"
 
 # 4) sync.d/us.env override vs caller environment precedence
 cat > "$WORK/opt/sync.d/us.env" <<'EOF'
