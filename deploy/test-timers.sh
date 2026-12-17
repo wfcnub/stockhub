@@ -171,26 +171,18 @@ sleep_s="${MOCK_SLEEP:-0}"
 start_ns="$(date +%s%N)"
 
 idx=""
-idx_name=""
-yf_suffix=""
-mode="ensure"
+mode="other"
 args_str="$*"
 for ((i=1; i<=$#; i++)); do
   arg="${!i}"
-  if [[ "$arg" == "-e" && $i -lt $# ]]; then
-    next=$((i + 1))
-    kv="${!next}"
-    case "$kv" in
-      INDEX_CODE=*) idx="${kv#*=}" ;;
-      INDEX_NAME=*) idx_name="${kv#*=}" ;;
-      YF_SUFFIX=*) yf_suffix="${kv#*=}" ;;
-    esac
-  elif [[ "$arg" == "--index" && $i -lt $# ]]; then
+  if [[ "$arg" == "--index" && $i -lt $# ]]; then
     next=$((i + 1))
     idx="${!next}"
   fi
 done
-if [[ "$args_str" == *"python -m app.sync run"* ]]; then
+if [[ "$args_str" == *"python -m app.sync init-index"* ]]; then
+  mode="init-index"
+elif [[ "$args_str" == *"python -m app.sync run"* ]]; then
   mode="sync"
 fi
 
@@ -198,9 +190,12 @@ if [[ "$sleep_s" != "0" ]]; then
   sleep "$sleep_s"
 fi
 end_ns="$(date +%s%N)"
-printf '%s mode=%s index=%s name=%s suffix=%s start=%s end=%s args=%s\n' \
-  "$region_tag" "$mode" "$idx" "$idx_name" "$yf_suffix" "$start_ns" "$end_ns" "$args_str" >> "$MOCK_LOG"
+printf '%s mode=%s index=%s start=%s end=%s args=%s\n' \
+  "$region_tag" "$mode" "$idx" "$start_ns" "$end_ns" "$args_str" >> "$MOCK_LOG"
 
+if [[ "$mode" == "init-index" && -n "$idx" && -f "$MOCK_RC_DIR/init-$idx" ]]; then
+  exit "$(cat "$MOCK_RC_DIR/init-$idx")"
+fi
 if [[ "$mode" == "sync" && -n "$idx" && -f "$MOCK_RC_DIR/$idx" ]]; then
   exit "$(cat "$MOCK_RC_DIR/$idx")"
 fi
@@ -219,9 +214,9 @@ run_sync() {
   bash "$DEPLOY_DIR/sync.sh" "$@"
 }
 
-# 1) Default invocation (no args) runs JCI with Index bootstrap
+# 1) Default invocation (no args) runs JCI with preset init-index bootstrap
 run_sync
-grep -q 'mode=ensure index=JCI name=Jakarta Composite Index suffix=\.JK' "$MOCK_LOG" || fail "default sync missing JCI ensure"
+grep -q 'mode=init-index index=JCI .*python -m app.sync init-index --index JCI' "$MOCK_LOG" || fail "default sync missing JCI init-index"
 grep -q 'mode=sync index=JCI .*python -m app.sync run --index JCI' "$MOCK_LOG" || fail "default sync missing JCI run"
 
 # 2) Explicit jci region with extra args
@@ -230,9 +225,24 @@ grep -q 'python -m app.sync run --index JCI --skip-ticker-list --workers 2' "$MO
 
 # 3) US wave runs SP500, NDX, US_ETF in order without ensure_index
 run_sync us
-! grep -q 'mode=ensure' "$MOCK_LOG" || fail "us wave should not auto-create Index rows by default"
+! grep -q 'mode=init-index' "$MOCK_LOG" || fail "us wave should not auto-create Index rows by default"
 us_ran="$(awk -F'index=' '/mode=sync/ {split($2, a, " "); print a[1]}' "$MOCK_LOG" | paste -sd ',')"
 [[ "$us_ran" == "SP500,NDX,US_ETF" ]] || fail "unexpected US wave indexes: $us_ran"
+
+# 3b) SYNC_ENSURE_INDEX=1 delegates to init-index presets and aborts before sync on unknown index (#373)
+SYNC_ENSURE_INDEX=1 SYNC_INDEX_CODES="NDX" run_sync us
+grep -q 'mode=init-index index=NDX .*python -m app.sync init-index --index NDX' "$MOCK_LOG" || fail "SYNC_ENSURE_INDEX=1 missing NDX init-index"
+grep -q 'mode=sync index=NDX .*python -m app.sync run --index NDX' "$MOCK_LOG" || fail "SYNC_ENSURE_INDEX=1 missing NDX run"
+! grep -q 'mode=other' "$MOCK_LOG" || fail "SYNC_ENSURE_INDEX=1 invoked unexpected command"
+
+echo 1 > "$WORK/rc/init-NOPE"
+set +e
+SYNC_ENSURE_INDEX=1 SYNC_INDEX_CODES="NOPE" run_sync us >/dev/null 2>&1
+rc_bad_init=$?
+set -e
+[[ "$rc_bad_init" -eq 1 ]] || fail "expected exit 1 when init-index rejects unknown index, got $rc_bad_init"
+! grep -q 'mode=sync' "$MOCK_LOG" || fail "sync ran even though init-index failed"
+rm -f "$WORK/rc/init-NOPE"
 
 # 4) sync.d/us.env override vs caller environment precedence
 cat > "$WORK/opt/sync.d/us.env" <<'EOF'
