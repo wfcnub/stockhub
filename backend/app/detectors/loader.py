@@ -62,6 +62,7 @@ def stream_ticker_bars(
     *,
     index_code: str | None = None,
     symbols: Sequence[str] | None = None,
+    ticker_ids: Sequence[int] | None = None,
     active_only: bool = True,
     required_inputs: AbstractSet[str] | None = None,
     limit_bars: int | None = None,
@@ -99,6 +100,10 @@ def stream_ticker_bars(
     if symbols:
         normalized = _normalize_requested_symbols(db, symbols, index_code=index_code)
         ticker_query = ticker_query.filter(Ticker.symbol.in_(normalized))
+    if ticker_ids is not None:
+        if not ticker_ids:
+            return
+        ticker_query = ticker_query.filter(Ticker.id.in_(ticker_ids))
 
     tickers = ticker_query.order_by(Ticker.symbol.asc()).all()
 
