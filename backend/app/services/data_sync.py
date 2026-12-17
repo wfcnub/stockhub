@@ -301,6 +301,7 @@ class DataSyncService:
         """
         ticker_id, symbol = ticker.id, ticker.symbol
         sync_status = self.get_or_create_sync_status(ticker_id)
+        previous_status, previous_error = sync_status.status, sync_status.error_message
         try:
             sync_status.status = "syncing"
             sync_status.error_message = None
@@ -390,6 +391,9 @@ class DataSyncService:
 
         except RewriteDeferredError:
             self.db.rollback()  # nothing was written; the run comes back to this ticker
+            sync_status.status = previous_status
+            sync_status.error_message = previous_error
+            self.db.commit()
             raise
         except Exception as exc:
             self.db.rollback()

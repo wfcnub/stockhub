@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
@@ -173,16 +173,27 @@ def record_report(db: Session, ticker_id: int, problem: Problem) -> None:
     )
 
 
-def clear_reports(db: Session, ticker_id: int) -> None:
-    db.execute(delete(PriceRescaleReport).where(PriceRescaleReport.ticker_id == ticker_id))
+def clear_reports(db: Session, ticker_id: int, ex_dates: Collection[date] | None = None) -> None:
+    query = delete(PriceRescaleReport).where(PriceRescaleReport.ticker_id == ticker_id)
+    if ex_dates is not None:
+        if not ex_dates:
+            return
+        query = query.where(PriceRescaleReport.ex_date.in_(ex_dates))
+    db.execute(query)
 
 
 def _scale_bars(
-    db: Session, ticker_id: int, item: Rescale, keep: set[date]
+    db: Session,
+    ticker_id: int,
+    item: Rescale,
+    keep: set[date],
+    kept_factor: dict[date, float],
 ) -> tuple[list[list[Any]], dict[date, float]]:
     """Multiply the bars before the step; return their prior values and closes.
 
-    Dates in ``keep`` are about to be overwritten by the sync upsert and are only snapshotted.
+    Dates in ``keep`` are about to be overwritten by the sync upsert and are only snapshotted,
+    scaled by ``kept_factor`` so earlier log rows in the same batch are reflected in their
+    snapshot and in ``closes``.
     """
     table = cast(Table, DailyPrice.__table__)
     rows = db.execute(
@@ -190,7 +201,7 @@ def _scale_bars(
         .where(table.c.ticker_id == ticker_id, table.c.date < item.ex_date)
         .order_by(table.c.date)
     ).all()
-    closes = {row.date: float(row.close) for row in rows}
+    closes = {row.date: float(row.close) * kept_factor.get(row.date, 1.0) for row in rows}
     changed = [row for row in rows if row.date < item.step_date]
     where = [table.c.ticker_id == ticker_id, table.c.date < item.step_date]
     if keep:
@@ -198,9 +209,20 @@ def _scale_bars(
     db.execute(
         update(table).where(*where).values({c: table.c[c] * item.factor for c in SCALED_COLUMNS})
     )
-    return [
-        [r.date.isoformat(), *(r[i + 1] for i in range(len(SCALED_COLUMNS)))] for r in changed
-    ], (closes)
+    snapshot: list[list[Any]] = []
+    for row in changed:
+        prior = kept_factor.get(row.date)
+        values = [
+            (None if row[i + 1] is None else row[i + 1] * prior)
+            if prior is not None
+            else row[i + 1]
+            for i in range(len(SCALED_COLUMNS))
+        ]
+        snapshot.append([row.date.isoformat(), *values])
+    for d in keep:
+        if d < item.step_date:
+            kept_factor[d] = kept_factor.get(d, 1.0) * item.factor
+    return snapshot, closes
 
 
 def _scale_signals(
@@ -255,9 +277,11 @@ def apply_rescales(
     The unique log row is in the same transaction, so a dividend is applied at most once.
     Follow with the price upsert (if any), the indicators and :func:`regrade`.
     """
+    keep_set = keep or set()
+    kept_factor: dict[date, float] = {}
     applied: list[Applied] = []
     for item in rescales:
-        bars, closes = _scale_bars(db, ticker_id, item, keep or set())
+        bars, closes = _scale_bars(db, ticker_id, item, keep_set, kept_factor)
         signals = _scale_signals(db, ticker_id, item, closes)
         log = PriceRescale(
             ticker_id=ticker_id,
@@ -277,7 +301,7 @@ def apply_rescales(
         db.flush()
         applied.append(Applied(log))
     if applied:
-        clear_reports(db, ticker_id)
+        clear_reports(db, ticker_id, [a.log.ex_date for a in applied])
     return applied
 
 

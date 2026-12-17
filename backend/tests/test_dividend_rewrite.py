@@ -19,12 +19,15 @@ from app.models import (
     PriceRescaleReport,
     SignalEvent,
     SignalOutcome,
+    SyncJob,
+    SyncStatus,
     TechnicalIndicator,
     Ticker,
 )
 from app.rescale.__main__ import format_results, main
-from app.rescale.core import dividend_factors, plan_daily, solve
+from app.rescale.core import MAX_STEP_BARS, Problem, dividend_factors, plan_daily, solve
 from app.rescale.repair import Options, RepairError, run_repair, run_undo
+from app.rescale.service import record_report
 from app.services.data_sync import DataSyncService
 from app.sync.runner import run_job
 from tests.test_price_corrections import _make_jci_ticker
@@ -243,6 +246,46 @@ def test_solve_leaves_bars_on_or_after_the_ex_date_out_of_the_check() -> None:
     assert item.factor == pytest.approx(FACTOR, rel=1e-12)
 
 
+def test_solve_rejects_far_dividend_for_old_step() -> None:
+    """An unrelated shift far before an ex-date must report disagree, not match by luck."""
+    new = adjusted([DIV], day(12, 18))
+    far_step = DAYS[DAYS.index(day(12, 15)) - MAX_STEP_BARS - 1]
+    stored = {d: (new[d] / FACTOR if d < far_step else new[d]) for d in new}
+    plan = solve(stored, new, [DIV], **TOL)
+    assert plan.problem is not None and plan.problem.reason == "disagree"
+    assert not plan.rescales
+
+    # At exactly MAX_STEP_BARS common bars before the ex-date, it still matches.
+    near_step = DAYS[DAYS.index(day(12, 15)) - MAX_STEP_BARS]
+    stored_near = {d: (new[d] / FACTOR if d < near_step else new[d]) for d in new}
+    ok = solve(stored_near, new, [DIV], **TOL)
+    assert ok.problem is None and len(ok.rescales) == 1
+
+
+def test_solve_combination_rejects_far_member() -> None:
+    """Every member of a combined match must lie within MAX_STEP_BARS of the step."""
+    far_div = (day(12, 15), 1.99)
+    near_div = (day(11, 5), 3.0)
+    new = adjusted([near_div, far_div], day(12, 18))
+    factors = dividend_factors(new, [near_div, far_div])
+    combined_factor = factors[near_div[0]][1] * factors[far_div[0]][1]
+    stored = {d: (new[d] / combined_factor if d < near_div[0] else new[d]) for d in new}
+    plan = solve(stored, new, [near_div, far_div], **TOL)
+    assert plan.problem is not None and plan.problem.reason == "disagree"
+    assert not plan.rescales
+
+    # Two dividends within MAX_STEP_BARS of the step still match together.
+    close_div = (day(11, 10), 1.99)
+    new_close = adjusted([near_div, close_div], day(12, 18))
+    close_factors = dividend_factors(new_close, [near_div, close_div])
+    close_combined = close_factors[near_div[0]][1] * close_factors[close_div[0]][1]
+    stored_close = {
+        d: (new_close[d] / close_combined if d < near_div[0] else new_close[d]) for d in new_close
+    }
+    ok = solve(stored_close, new_close, [near_div, close_div], **TOL)
+    assert ok.problem is None and {r.ex_date for r in ok.rescales} == {near_div[0], close_div[0]}
+
+
 def test_split_is_reported_not_rewritten() -> None:
     old = {d: RAW[d] for d in DAYS[:20]}
     halved = {d: v / 2 for d, v in old.items()}
@@ -372,9 +415,43 @@ def test_two_dividends_in_one_window(db: Session, factory: sessionmaker[Session]
     assert [row.ex_date for row in logs] == [day(12, 15), day(12, 10)]
     with pytest.raises(Exception, match="later log rows first"):
         run_undo(factory, logs[0].id)
+
+    # Undoing the newer row leaves all bars before 12-10 on one scale (the 12-15 factor).
     run_undo(factory, logs[1].id)
+    partial = closes_of(db, ticker)
+    ratios = {round(partial[d] / RAW[d], 8) for d in partial if d < day(12, 10)}
+    assert len(ratios) == 1
+    assert next(iter(ratios)) == pytest.approx(FACTOR, rel=1e-7)
+
+    # Undoing the remaining row restores every bar to the initial scale (1.0).
     run_undo(factory, logs[0].id)
     assert state(db, ticker)[0][: len(before[0])] == before[0]
+
+
+def test_sync_clears_only_applied_report_while_repair_clears_all(
+    db: Session, factory: sessionmaker[Session]
+) -> None:
+    ticker = load(db, "DPZ", adjusted([], day(12, 14)))
+    record_report(db, ticker.id, Problem("disagree", day(11, 3), "older step, not repaired"))
+    record_report(db, ticker.id, Problem("over_limit", DIV[0], "deferred earlier"))
+    db.commit()
+
+    feed = Feed(adjusted([DIV], day(12, 16)), [DIV])
+    sync(db, ticker, feed, day(12, 16))
+    remaining = db.scalars(select(PriceRescaleReport)).all()
+    assert [(r.ex_date, r.reason) for r in remaining] == [(day(11, 3), "disagree")]
+
+    # Full-history repair sees no remaining discrepancy and clears the older report.
+    [result] = run_repair(
+        factory,
+        workers=1,
+        options=Options(write=True),
+        fetch_bars=Feed(adjusted([DIV], day(12, 18)), [DIV]).bars,
+        actions=feed.actions,
+        now=lambda: at(day(12, 18)),
+    )
+    assert result.problem is None
+    assert not db.scalars(select(PriceRescaleReport)).all()
 
 
 def test_disagreement_changes_no_older_bar_and_reports(db: Session) -> None:
@@ -576,3 +653,73 @@ def test_cli_log_and_undo(
     assert main(["undo", str(log_id)]) == 1
     assert "already undone" in capsys.readouterr().err
     assert main(["log", "--index", "NOPE"]) == 1
+
+
+def test_repair_with_rescales_clears_older_reports(
+    db: Session, factory: sessionmaker[Session]
+) -> None:
+    new = adjusted([DIV], day(12, 18))
+    stored = {d: (new[d] if d >= day(12, 8) else RAW[d]) for d in new}
+    ticker = load(db, "DPZ", stored)
+    record_report(db, ticker.id, Problem("disagree", day(11, 3), "resolved elsewhere"))
+    db.commit()
+    feed = Feed(new, [DIV])
+    [result] = run_repair(
+        factory,
+        workers=1,
+        options=Options(write=True),
+        fetch_bars=feed.bars,
+        actions=feed.actions,
+        now=lambda: at(day(12, 18)),
+    )
+    assert result.rescales == 1 and result.problem is None
+    assert not db.scalars(select(PriceRescaleReport)).all()
+
+
+def test_cancelled_job_before_second_pass_resets_sync_status(
+    db: Session, factory: sessionmaker[Session]
+) -> None:
+    ticker = load(db, "AAA", adjusted([], day(12, 14)))
+    feed = Feed(adjusted([DIV], day(12, 16)), [DIV])
+    cancel_once = True
+
+    def fetch_and_cancel(symbol: str, start: str, end: str, suffix: str) -> pd.DataFrame:
+        nonlocal cancel_once
+        if cancel_once:
+            cancel_once = False
+            with factory() as other:
+                job = other.scalars(select(SyncJob)).one()
+                job.status = "cancelled"
+                other.commit()
+        return feed.bars(symbol, start, end, suffix)
+
+    def service(session: Session) -> DataSyncService:
+        return DataSyncService(
+            session,
+            fetch_bars=fetch_and_cancel,
+            fetch_actions_fn=feed.actions,
+            now=lambda: at(day(12, 16)),
+        )
+
+    outcome = run_job(
+        factory,
+        index_code="JCI",
+        skip_ticker_list=True,
+        service_factory=service,
+        batch_size=1,
+    )
+    assert outcome.status == "cancelled"
+    db.expire_all()
+    status = db.scalar(select(SyncStatus).where(SyncStatus.ticker_id == ticker.id))
+    assert status is not None and status.status == "completed"
+    assert not db.scalars(select(PriceRescale)).all()
+
+    recovered = run_job(
+        factory,
+        index_code="JCI",
+        skip_ticker_list=True,
+        service_factory=service,
+        batch_size=1,
+    )
+    assert (recovered.status, recovered.processed, recovered.failed) == ("completed", 1, 0)
+    assert len(db.scalars(select(PriceRescale)).all()) == 1

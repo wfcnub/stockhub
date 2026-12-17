@@ -183,6 +183,7 @@ def repair_ticker(
             record_report(db, ticker_id, plan.problem)
         elif plan.rescales:
             applied = apply_rescales(db, ticker_id, plan.rescales, source="repair")
+            clear_reports(db, ticker_id)
             DataSyncService(db)._calculate_and_upsert_indicators(ticker_id)
             regrade(db, ticker, applied)
             result.rescales = len(applied)

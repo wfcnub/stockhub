@@ -2,6 +2,7 @@
 
     uv run python -m app.rescale repair [--index JCI] [--symbols DPZ] [--compare-signals]
     uv run python -m app.rescale repair --write [--max-tickers 60]
+    uv run python -m app.signals rebuild-stats  # once after repair --write
     uv run python -m app.rescale log [--index JCI]
     uv run python -m app.rescale undo 12
 

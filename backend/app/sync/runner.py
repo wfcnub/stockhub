@@ -418,6 +418,9 @@ def run_job(
                     db.commit()
 
             run_pass([t.id for t in tickers], "defer" if limited else "apply", prefetcher)
+            db.refresh(job)
+            if job.status == "cancelled":
+                cancelled = True
             if deferred and not cancelled:
                 mode = "apply"
                 if len(deferred) > settings.DIVIDEND_REWRITE_MAX_TICKERS:

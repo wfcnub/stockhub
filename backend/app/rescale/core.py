@@ -14,6 +14,7 @@ from itertools import combinations
 from math import prod
 
 MAX_COMBINED = 4  # dividends that may share one step (no stored bar between their ex-dates)
+MAX_STEP_BARS = 10  # max common bars between the step and a matching dividend's ex-date
 
 
 @dataclass(frozen=True)
@@ -110,11 +111,15 @@ def solve(
     rescales: list[Rescale] = []
     level = 1.0
     newer_bar = common[0] + timedelta(days=1)
-    for day in common:
+    for idx, day in enumerate(common):
         ratio = fetched[day] / stored[day]
         if _bps(ratio, level) > overlap_tolerance_bps:
             change = ratio / level
-            candidates = sorted((d for d in unused if d > day), reverse=True)
+            too_far = common[idx - MAX_STEP_BARS - 1] if idx > MAX_STEP_BARS else None
+            candidates = sorted(
+                (d for d in unused if d > day and (too_far is None or d <= too_far)),
+                reverse=True,
+            )
             match: tuple[date, ...] | None = None
             for size in range(1, min(len(candidates), MAX_COMBINED) + 1):
                 match = next(
