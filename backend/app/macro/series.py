@@ -34,6 +34,7 @@ class MacroSeriesDef:
     tz: str = "America/New_York"
     final_after: Optional[time] = None
     frequency: Frequency = "daily"
+    trades_weekends: bool = False
 
 
 # US futures and index bars close at 17:00 New York (CME/ICE settlement window); 17:15 leaves
@@ -63,8 +64,8 @@ SERIES: tuple[MacroSeriesDef, ...] = (
         "USD/bbl",
         final_after=_NY_FUTURES,
     ),
-    MacroSeriesDef("BTC", "Bitcoin", "yahoo", "BTC-USD", "USD", tz="UTC"),
-    MacroSeriesDef("ETH", "Ether", "yahoo", "ETH-USD", "USD", tz="UTC"),
+    MacroSeriesDef("BTC", "Bitcoin", "yahoo", "BTC-USD", "USD", tz="UTC", trades_weekends=True),
+    MacroSeriesDef("ETH", "Ether", "yahoo", "ETH-USD", "USD", tz="UTC", trades_weekends=True),
     MacroSeriesDef(
         "VIX", "CBOE Volatility Index", "yahoo", "^VIX", "index", final_after=_NY_FUTURES
     ),

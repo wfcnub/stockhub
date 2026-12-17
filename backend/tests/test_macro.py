@@ -329,13 +329,223 @@ def test_quotes_after_the_cutoff_are_not_that_days_close(db_session: Session) ->
     assert r.latest_date == FRI and stored(db_session, "GOLD")[FRI] == 2650.0
 
 
-def test_round_the_clock_series_never_ask_for_intraday(db_session: Session) -> None:
+def test_moving_round_the_clock_bar_never_asks_for_intraday(db_session: Session) -> None:
+    # At 06:30 WIB (23:30 London), Friday's FX bar is still moving and Thursday is already present.
     src = FakeSources()
     frame = daily(FRI, 30, 16000.0, weekdays_only=False)
     frame.loc[frame["Date"] == FRI, "Close"] = float("nan")
     src.yahoo["IDR=X"] = frame
     r = service(db_session, src, SAT_0630).sync_series("USDIDR", start="2026-01-01")
     assert r.latest_date == THU and src.intraday_calls == []
+
+
+# --- #356: 07:15 WIB run sees a moving bar after a blank/missing final day ------------------
+
+JST = ZoneInfo("Asia/Tokyo")
+LON = ZoneInfo("Europe/London")
+UTC = ZoneInfo("UTC")
+TUE_15 = date(2026, 12, 15)
+WED_16 = date(2026, 12, 16)
+THU_17 = date(2026, 12, 17)
+THU_0715 = datetime(2026, 12, 17, 7, 15, tzinfo=WIB)  # 00:15 UTC, 09:15 JST, 00:15 London
+
+
+def _with_moving_day(
+    end: date,
+    n: int,
+    base: float,
+    *,
+    mode: str,
+    moving_day: date,
+    moving_close: float,
+    weekdays_only: bool = True,
+) -> pd.DataFrame:
+    frame = daily(end, n, base, weekdays_only=weekdays_only)
+    if mode == "blank":
+        frame.loc[frame["Date"] == end, "Close"] = float("nan")
+    elif mode == "missing":
+        frame = frame[frame["Date"] != end].copy()
+    else:
+        raise ValueError(mode)
+    moving = pd.DataFrame({"Date": [moving_day], "Close": [moving_close], "Volume": [0]})
+    return pd.concat([frame, moving], ignore_index=True)
+
+
+@pytest.mark.parametrize("mode", ["blank", "missing"])
+def test_n225_at_0715_wib_ignores_moving_bar_and_fills_final_day(
+    db_session: Session, mode: str
+) -> None:
+    src = FakeSources()
+    src.yahoo["^N225"] = _with_moving_day(
+        WED_16, 30, 57000.0, mode=mode, moving_day=THU_17, moving_close=58100.0
+    )
+    src.intraday["^N225"] = YahooIntraday(
+        market_price=58100.0,
+        market_time=datetime(2026, 12, 17, 9, 15, tzinfo=JST),  # Thursday moving quote
+        hourly=(
+            (datetime(2026, 12, 16, 14, 0, tzinfo=JST), 57900.0),
+            (datetime(2026, 12, 16, 15, 0, tzinfo=JST), 58033.11),
+            (datetime(2026, 12, 17, 9, 0, tzinfo=JST), 58100.0),
+        ),
+    )
+    r = service(db_session, src, THU_0715).sync_series("N225", start="2026-01-01")
+    assert r.error is None and r.latest_date == WED_16
+    obs = stored(db_session, "N225")
+    assert obs[WED_16] == 58033.11 and THU_17 not in obs
+    assert src.intraday_calls == [("^N225", "2026-12-12", "2026-12-17")]
+
+
+@pytest.mark.parametrize("mode", ["blank", "missing"])
+def test_btc_at_0715_wib_fills_from_final_hour_only(db_session: Session, mode: str) -> None:
+    src = FakeSources()
+    src.yahoo["BTC-USD"] = _with_moving_day(
+        WED_16,
+        30,
+        43000.0,
+        mode=mode,
+        moving_day=THU_17,
+        moving_close=44100.0,
+        weekdays_only=False,
+    )
+    src.intraday["BTC-USD"] = YahooIntraday(
+        market_price=44500.0,
+        market_time=datetime(2026, 12, 16, 23, 30, tzinfo=UTC),  # ignored for 24h series
+        hourly=(
+            (datetime(2026, 12, 16, 22, 0, tzinfo=UTC), 43900.0),
+            (datetime(2026, 12, 16, 23, 0, tzinfo=UTC), 43988.54),
+            (datetime(2026, 12, 17, 0, 0, tzinfo=UTC), 44100.0),
+        ),
+    )
+    r = service(db_session, src, THU_0715).sync_series("BTC", start="2026-01-01")
+    assert r.error is None and r.latest_date == WED_16
+    obs = stored(db_session, "BTC")
+    assert obs[WED_16] == 43988.54 and THU_17 not in obs
+
+
+@pytest.mark.parametrize("mode", ["blank", "missing"])
+def test_fx_at_0715_wib_fills_from_final_hour_only(db_session: Session, mode: str) -> None:
+    src = FakeSources()
+    src.yahoo["IDR=X"] = _with_moving_day(
+        WED_16, 30, 16000.0, mode=mode, moving_day=THU_17, moving_close=16100.0
+    )
+    src.intraday["IDR=X"] = YahooIntraday(
+        market_price=16150.0,
+        market_time=datetime(2026, 12, 16, 23, 30, tzinfo=LON),  # ignored for 24h series
+        hourly=(
+            (datetime(2026, 12, 16, 22, 0, tzinfo=LON), 16040.0),
+            (datetime(2026, 12, 16, 23, 0, tzinfo=LON), 16055.0),
+            (datetime(2026, 12, 17, 0, 0, tzinfo=LON), 16100.0),
+        ),
+    )
+    r = service(db_session, src, THU_0715).sync_series("USDIDR", start="2026-01-01")
+    assert r.error is None and r.latest_date == WED_16
+    obs = stored(db_session, "USDIDR")
+    assert obs[WED_16] == 16055.0 and THU_17 not in obs
+
+
+@pytest.mark.parametrize(
+    ("code", "symbol", "tz", "weekdays_only"),
+    [
+        ("BTC", "BTC-USD", UTC, False),
+        ("USDIDR", "IDR=X", LON, True),
+    ],
+)
+def test_round_the_clock_skips_when_final_hour_is_missing(
+    db_session: Session,
+    caplog: pytest.LogCaptureFixture,
+    code: str,
+    symbol: str,
+    tz: ZoneInfo,
+    weekdays_only: bool,
+) -> None:
+    src = FakeSources()
+    src.yahoo[symbol] = _with_moving_day(
+        WED_16,
+        30,
+        100.0,
+        mode="blank",
+        moving_day=THU_17,
+        moving_close=105.0,
+        weekdays_only=weekdays_only,
+    )
+    src.intraday[symbol] = YahooIntraday(
+        market_price=104.0,
+        market_time=datetime(2026, 12, 16, 22, 30, tzinfo=tz),
+        hourly=(
+            (datetime(2026, 12, 16, 21, 0, tzinfo=tz), 101.0),
+            (datetime(2026, 12, 16, 22, 0, tzinfo=tz), 102.0),  # 23:00 hour missing
+            (datetime(2026, 12, 17, 0, 0, tzinfo=tz), 105.0),
+        ),
+    )
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, THU_0715).sync_series(code, start="2026-01-01")
+    assert r.error is None and r.latest_date == TUE_15
+    assert WED_16 not in stored(db_session, code)
+    assert any("no final hour" in m for m in fill_warnings(caplog))
+
+
+def test_tokyo_holiday_at_0715_wib_is_not_filled(
+    db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Wednesday 16 Dec is a Tokyo holiday: Yahoo omits it and returns Thursday's moving bar.
+    src = FakeSources()
+    src.yahoo["^N225"] = _with_moving_day(
+        WED_16, 30, 57000.0, mode="missing", moving_day=THU_17, moving_close=58100.0
+    )
+    src.intraday["^N225"] = YahooIntraday(
+        market_price=58100.0,
+        market_time=datetime(2026, 12, 17, 9, 15, tzinfo=JST),
+        hourly=(
+            (datetime(2026, 12, 15, 15, 0, tzinfo=JST), 57028.0),
+            (datetime(2026, 12, 17, 9, 0, tzinfo=JST), 58100.0),
+        ),
+    )
+    with caplog.at_level("WARNING", logger="app.macro.service"):
+        r = service(db_session, src, THU_0715).sync_series("N225", start="2026-01-01")
+    assert r.error is None and r.latest_date == TUE_15
+    obs = stored(db_session, "N225")
+    assert WED_16 not in obs and THU_17 not in obs
+    assert len(src.intraday_calls) == 1 and fill_warnings(caplog) == []
+
+
+def test_weekend_at_0715_wib_fills_crypto_saturday_but_not_fx_or_n225(
+    db_session: Session,
+) -> None:
+    fri_18 = date(2026, 12, 18)
+    sat_19 = date(2026, 12, 19)
+    sun_20 = date(2026, 12, 20)
+    sun_0715 = datetime(2026, 12, 20, 7, 15, tzinfo=WIB)  # 00:15 UTC/London, 09:15 JST
+
+    src = FakeSources()
+    src.yahoo["BTC-USD"] = _with_moving_day(
+        sat_19,
+        30,
+        44000.0,
+        mode="missing",
+        moving_day=sun_20,
+        moving_close=44300.0,
+        weekdays_only=False,
+    )
+    src.intraday["BTC-USD"] = YahooIntraday(
+        hourly=(
+            (datetime(2026, 12, 19, 23, 0, tzinfo=UTC), 44210.5),
+            (datetime(2026, 12, 20, 0, 0, tzinfo=UTC), 44300.0),
+        ),
+    )
+    src.yahoo["IDR=X"] = daily(fri_18, 30, 16000.0)
+    src.yahoo["^N225"] = daily(fri_18, 30, 57000.0)
+
+    svc = service(db_session, src, sun_0715)
+    btc = svc.sync_series("BTC", start="2026-01-01")
+    assert btc.error is None and btc.latest_date == sat_19
+    assert stored(db_session, "BTC")[sat_19] == 44210.5 and sun_20 not in stored(db_session, "BTC")
+
+    src.intraday_calls.clear()
+    fx = svc.sync_series("USDIDR", start="2026-01-01")
+    n225 = svc.sync_series("N225", start="2026-01-01")
+    assert fx.error is None and fx.latest_date == fri_18
+    assert n225.error is None and n225.latest_date == fri_18
+    assert src.intraday_calls == []
 
 
 # --- API -------------------------------------------------------------------------------------
