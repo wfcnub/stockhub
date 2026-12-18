@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    BigInteger,
     ColumnElement,
     DateTime,
     ForeignKey,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy import Index as DbIndex
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Mapped, Mapper, mapped_column, relationship
@@ -97,6 +99,34 @@ class IndexTicker(Base):
 
     def __repr__(self) -> str:
         return f"<IndexTicker(index_id={self.index_id}, ticker_id={self.ticker_id})>"
+
+
+class IndexMembershipPeriod(Base):
+    """One stay of a ticker in an index (#355). A ticker that returns gets a second row.
+
+    Written by the ``index_tickers_membership_history`` database trigger (migration 0019),
+    never by the application.
+    """
+
+    __tablename__ = "index_membership_periods"
+    __table_args__ = (
+        DbIndex("ix_index_membership_periods_ticker", "ticker_id", "index_id"),
+        DbIndex(
+            "uq_index_membership_periods_open",
+            "index_id",
+            "ticker_id",
+            unique=True,
+            postgresql_where=text("removed_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    index_id: Mapped[int] = mapped_column(ForeignKey("indexes.id", ondelete="CASCADE"))
+    ticker_id: Mapped[int] = mapped_column(ForeignKey("tickers.id", ondelete="CASCADE"))
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # True only for departures older than the history table, whose real date was never stored.
+    removed_at_estimated: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
 
 @event.listens_for(Ticker, "after_insert")

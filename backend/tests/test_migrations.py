@@ -39,6 +39,8 @@ APP_TABLES = {
     "webhook_subscriptions",
     "webhook_deliveries",
     "index_tickers",
+    "index_membership_periods",
+    "signal_provisional_closes",
     "corporate_actions",
     "price_revisions",
     "price_correction_status",

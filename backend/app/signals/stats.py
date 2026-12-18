@@ -30,7 +30,13 @@ from app.evaluation.evaluator import _cluster_bootstrap
 from app.markets import market_code
 from app.models.index import Index
 from app.models.price import DailyPrice
-from app.models.signal import SignalBucketStats, SignalEvent, SignalMarketRating, SignalOutcome
+from app.models.signal import (
+    SignalBucketStats,
+    SignalEvent,
+    SignalMarketRating,
+    SignalOutcome,
+    SignalProvisionalClose,
+)
 from app.models.ticker import Ticker
 from app.signals.grader import ALL_BUCKET_HASH, compute_bucket_hash
 from app.signals.market_ratings import (
@@ -39,6 +45,7 @@ from app.signals.market_ratings import (
     block_unit_for_horizon,
     rating_rng,
 )
+from app.signals.provisional import refresh_provisional_closes
 
 LOW_SAMPLE_THRESHOLD: int = 30
 DEFAULT_BOOTSTRAP_SAMPLES: int = 1000
@@ -103,6 +110,7 @@ class _OutcomeRow:
     fee_bps: float
     mfe_pct: float | None
     mae_pct: float | None
+    is_active: bool = True
 
 
 def compute_past_baselines(
@@ -140,7 +148,7 @@ class _GroupAcc:
 
     __slots__ = (
         "hits", "misses", "invalidated", "pending", "exit_rets", "hit_flags",
-        "mfe_sum", "mfe_n", "mae_sum", "mae_n", "base_rets", "clusters",
+        "mfe_sum", "mfe_n", "mae_sum", "mae_n", "base_rets", "clusters", "inactive",
     )  # fmt: skip
 
     def __init__(self) -> None:
@@ -151,6 +159,7 @@ class _GroupAcc:
         self.mfe_n = self.mae_n = 0
         self.base_rets = array("d")
         self.clusters: list[Any] = []
+        self.inactive: set[int] = set()
 
     def add(
         self,
@@ -160,6 +169,7 @@ class _GroupAcc:
         mae_pct: float | None,
         cluster: Any,
         base_ret: float | None,
+        inactive_ticker_id: int | None = None,
     ) -> None:
         """``base_ret`` is the signed, fee-adjusted baseline return, or None when unknown."""
         if status == "pending":
@@ -176,6 +186,8 @@ class _GroupAcc:
             self.hit_flags.append(0.0)
         else:
             return
+        if inactive_ticker_id is not None:
+            self.inactive.add(inactive_ticker_id)
         self.exit_rets.append(float(exit_return_pct) if exit_return_pct is not None else 0.0)
         if mfe_pct is not None:
             self.mfe_sum += float(mfe_pct)
@@ -198,6 +210,7 @@ class _GroupAcc:
             row.mae_pct,
             (row.symbol, iso_year, iso_week),
             base_ret,
+            None if row.is_active else row.ticker_id,
         )
 
 
@@ -240,6 +253,7 @@ def _finalize_group(
             "baseline_excess_ci_low": None,
             "baseline_excess_ci_high": None,
             "low_sample": True,
+            "inactive_ticker_count": 0,
         }
 
     ret_arr = np.frombuffer(acc.exit_rets, dtype=np.float64)
@@ -289,6 +303,7 @@ def _finalize_group(
         "baseline_excess_ci_low": exc_ci[0] if exc_ci is not None else None,
         "baseline_excess_ci_high": exc_ci[1] if exc_ci is not None else None,
         "low_sample": n < LOW_SAMPLE_THRESHOLD,
+        "inactive_ticker_count": len(acc.inactive),
     }
 
 
@@ -315,7 +330,12 @@ def rebuild_bucket_stats(
     Bootstrap (#319): every group draws from its own generator (``group_rng``), seeded from
     ``seed`` plus its detector, version, bucket and horizon, so the same inputs give the same
     CIs on every run, in every scope, whatever else is in the table.
+
+    Stopped stocks (#355): the provisional closes are recomputed first and counted by
+    ``signal_market_ratings`` only; ``signal_bucket_stats`` still sees those outcomes as pending.
     """
+    refresh_provisional_closes(db, detector_ids=detector_ids)
+
     base = (
         select(
             SignalEvent.ticker_id,
@@ -337,10 +357,19 @@ def rebuild_bucket_stats(
             SignalOutcome.fee_bps,
             SignalOutcome.mfe_pct,
             SignalOutcome.mae_pct,
+            Ticker.is_active,
+            SignalProvisionalClose.status.label("close_status"),
+            SignalProvisionalClose.raw_return_pct.label("close_raw_return_pct"),
+            SignalProvisionalClose.exit_return_pct.label("close_exit_return_pct"),
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
         .outerjoin(Index, Index.id == Ticker.index_id)
+        .outerjoin(
+            SignalProvisionalClose,
+            (SignalProvisionalClose.event_id == SignalOutcome.event_id)
+            & (SignalProvisionalClose.horizon_bars == SignalOutcome.horizon_bars),
+        )
     )
 
     # Clear existing stats and market ratings for the rebuilt detector(s).
@@ -419,6 +448,7 @@ def rebuild_bucket_stats(
             base_ret = signed_baseline(
                 baseline, int(r.ticker_id), horizon, r.signal_date, direction, float(r.fee_bps)
             )
+            inactive_id = None if r.is_active else int(r.ticker_id)
             scopes = [SCOPE_ALL]
             if r.index_code:
                 scopes.append(str(r.index_code).upper())
@@ -431,12 +461,22 @@ def rebuild_bucket_stats(
                     keys.append((det, det_ver, b_hash, horizon, scope))
                 for key in keys:
                     acc_for(key).add(
-                        str(r.status), r.exit_return_pct, r.mfe_pct, r.mae_pct, cluster, base_ret
+                        str(r.status),
+                        r.exit_return_pct,
+                        r.mfe_pct,
+                        r.mae_pct,
+                        cluster,
+                        base_ret,
+                        inactive_id,
                     )
 
             # Same-pass accumulation for signal_market_ratings (#351, #352, #353):
             # keyed by (detector, version, strategy, direction, bucket_key, horizon, market).
             rating_mkt = market_code(r.exchange, r.asset_class)
+            provisional = r.status == "pending" and r.close_status is not None
+            rating_status = str(r.close_status if provisional else r.status)
+            exit_ret = r.close_exit_return_pct if provisional else r.exit_return_pct
+            raw_ret = r.close_raw_return_pct if provisional else r.raw_return_pct
             mr_strat_key: MarketRatingKey = (
                 det,
                 det_ver,
@@ -447,14 +487,16 @@ def rebuild_bucket_stats(
                 rating_mkt,
             )
             mr_acc_for(mr_strat_key, track_week=True).add(
-                status=str(r.status),
+                status=rating_status,
                 signal_date=r.signal_date,
                 direction=direction,
-                exit_return_pct=r.exit_return_pct,
-                raw_return_pct=r.raw_return_pct,
+                exit_return_pct=exit_ret,
+                raw_return_pct=raw_ret,
                 fee_bps=float(r.fee_bps),
                 base_ret=base_ret,
                 week_cluster=cluster,
+                inactive_ticker_id=inactive_id,
+                provisional=provisional,
             )
             if b_hash != ALL_BUCKET_HASH:
                 mr_bucket_key: MarketRatingKey = (
@@ -467,14 +509,16 @@ def rebuild_bucket_stats(
                     rating_mkt,
                 )
                 mr_acc_for(mr_bucket_key, track_week=False).add(
-                    status=str(r.status),
+                    status=rating_status,
                     signal_date=r.signal_date,
                     direction=direction,
-                    exit_return_pct=r.exit_return_pct,
-                    raw_return_pct=r.raw_return_pct,
+                    exit_return_pct=exit_ret,
+                    raw_return_pct=raw_ret,
                     fee_bps=float(r.fee_bps),
                     base_ret=base_ret,
                     week_cluster=cluster,
+                    inactive_ticker_id=inactive_id,
+                    provisional=provisional,
                 )
 
             if b_hash != ALL_BUCKET_HASH:

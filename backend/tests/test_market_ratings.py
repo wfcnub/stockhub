@@ -493,6 +493,9 @@ def test_shadow_logger_never_queries_signal_market_ratings(db):
     assert not any("signal_market_ratings" in sql for sql in executed_sql), (
         "score_v2_shadow must never query signal_market_ratings (#342)"
     )
+    assert not any("signal_provisional_closes" in sql for sql in executed_sql), (
+        "score_v2_shadow must never query signal_provisional_closes (#355)"
+    )
     assert any("signal_bucket_stats" in sql for sql in executed_sql)
 
 

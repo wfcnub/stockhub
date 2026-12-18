@@ -56,6 +56,8 @@ class SignalAlert(BaseModel):
     market_excess_ci_low: float | None = None
     market_excess_ci_high: float | None = None
     stock_avg_return_pct: float | None = None
+    market_inactive_ticker_count: int | None = None
+    market_provisional_close_count: int | None = None
 
 
 class SignalAlertsResponse(BaseModel):

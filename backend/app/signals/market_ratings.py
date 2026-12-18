@@ -303,6 +303,8 @@ class MarketRatingAcc:
         "exit_rets",
         "base_rets",
         "clusters",
+        "inactive",
+        "provisional_count",
     )
 
     def __init__(self, block_unit: BlockUnit, *, track_week_clusters: bool = False) -> None:
@@ -318,6 +320,8 @@ class MarketRatingAcc:
         self.exit_rets: array[float] | None = array("d") if track_week_clusters else None
         self.base_rets: array[float] | None = array("d") if track_week_clusters else None
         self.clusters: list[Any] | None = [] if track_week_clusters else None
+        self.inactive: set[int] = set()
+        self.provisional_count = 0
 
     def add(
         self,
@@ -330,9 +334,14 @@ class MarketRatingAcc:
         fee_bps: float,
         base_ret: float | None,
         week_cluster: Any,
+        inactive_ticker_id: int | None = None,
+        provisional: bool = False,
     ) -> None:
         if status not in ("hit", "miss", "invalidated"):
             return
+        if inactive_ticker_id is not None:
+            self.inactive.add(inactive_ticker_id)
+        self.provisional_count += provisional
         net_ret = float(exit_return_pct) if exit_return_pct is not None else 0.0
         b_idx = calendar_block_index(signal_date, self.block_unit)
         self.sample_count += 1
@@ -440,6 +449,8 @@ class MarketRatingAcc:
             "edge_status": edge_status,
             "profit_status": profit_status,
             "actionable": actionable,
+            "inactive_ticker_count": len(self.inactive),
+            "provisional_close_count": self.provisional_count,
         }
 
 
@@ -501,7 +512,7 @@ def rating_fields_dict(
     rating_market: str | None,
     horizon_bars: int,
 ) -> dict[str, Any]:
-    """Standard 16 market-rating fields shared across all API endpoints (#351–#353)."""
+    """Market-rating fields shared across all API endpoints (#351–#353, #355)."""
     mkt = row.rating_market if row is not None else rating_market
     if row is None:
         return {
@@ -521,6 +532,8 @@ def rating_fields_dict(
             "market_excess_ci_low": None,
             "market_excess_ci_high": None,
             "stock_avg_return_pct": None,
+            "market_inactive_ticker_count": None,
+            "market_provisional_close_count": None,
         }
     return {
         "rating_market": mkt,
@@ -539,6 +552,8 @@ def rating_fields_dict(
         "market_excess_ci_low": row.excess_ci_low,
         "market_excess_ci_high": row.excess_ci_high,
         "stock_avg_return_pct": row.stock_avg_return_pct,
+        "market_inactive_ticker_count": row.inactive_ticker_count,
+        "market_provisional_close_count": row.provisional_close_count,
     }
 
 
@@ -565,6 +580,8 @@ def rating_row_to_item_dict(row: SignalMarketRating) -> dict[str, Any]:
         "profit_status": row.profit_status,
         "actionable": bool(row.actionable),
         "info_only": is_info_only(int(row.horizon_bars)),
+        "inactive_ticker_count": row.inactive_ticker_count,
+        "provisional_close_count": row.provisional_close_count,
     }
 
 
