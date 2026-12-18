@@ -24,6 +24,7 @@ import {
   findEventForChartInteraction,
   formatSignedPct,
   formatWinRateDisplay,
+  describeTrackRecordCoverage,
 } from './signalAudit';
 
 function makeStats(overrides: Partial<AuditStats> = {}): AuditStats {
@@ -468,5 +469,28 @@ describe('per-market, per-direction ratings (#351, #353)', () => {
     );
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => r.rating.direction)).toEqual(['bearish', 'bullish']);
+  });
+});
+
+describe('describeTrackRecordCoverage (#355)', () => {
+  it('shows nothing while the counts are null (not rebuilt yet)', () => {
+    expect(describeTrackRecordCoverage({ inactive: null, provisional: null })).toEqual({ note: null, text: null });
+    expect(describeTrackRecordCoverage({})).toEqual({ note: null, text: null });
+  });
+
+  it('says current listings only when the inactive count is 0', () => {
+    expect(describeTrackRecordCoverage({ inactive: 0, provisional: 0 })).toEqual({
+      note: 'Current listings only',
+      text: null,
+    });
+  });
+
+  it('counts departed stocks and provisional closes without judging them', () => {
+    const r = describeTrackRecordCoverage({ inactive: 1, provisional: 1 });
+    expect(r.note).toBeNull();
+    expect(r.text).toBe(
+      'Includes 1 departed stock; 1 open signal closed provisionally because the stock stopped trading',
+    );
+    expect(r.text).not.toMatch(/proven|avoid/i);
   });
 });
