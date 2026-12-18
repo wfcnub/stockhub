@@ -137,6 +137,9 @@ describe('confluence copy', () => {
       profit_status: 'unproven' as const,
       actionable: false,
       info_only: false,
+      same_day_count: 1,
+      same_day_share: 0.001,
+      market_wide: false,
     };
     const withWindow = { ...noWindow, event_id: 2, edge_window_bars: 20, half_edge_bars: 10 };
     const oppositeWithWindow = {

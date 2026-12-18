@@ -31,6 +31,15 @@ class SignalAlert(BaseModel):
     target_level: float | None = None
     edge_status: Literal["edge", "no_edge", "unproven"]
     audit: AlertAudit | None = None
+    same_day_count: int = Field(
+        description="Active tickers of the market with this detector and direction that day (#354)."
+    )
+    same_day_share: float = Field(
+        description="same_day_count over all active tickers of the market, 0 to 1."
+    )
+    market_wide: bool = Field(
+        description="same_day_share of 0.05 or more and same_day_count of 10 or more."
+    )
     rating_market: str | None = None
     rating_market_label: str | None = None
     market_edge_status: Literal["edge", "no_edge", "unproven"] = "unproven"

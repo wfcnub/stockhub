@@ -776,6 +776,17 @@
             "title": "Low Sample",
             "type": "boolean"
           },
+          "market_wide_move": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketWideMoveResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row's market-wide signal in the requested direction with the highest same_day_count; null when it has none. Information only (#354)."
+          },
           "median_traded_value_20d": {
             "anyOf": [
               {
@@ -869,6 +880,7 @@
           "score",
           "agreement_count",
           "components",
+          "market_wide_move",
           "median_traded_value_20d",
           "signals",
           "missing",
@@ -1110,6 +1122,11 @@
             ],
             "title": "Market Sample Count"
           },
+          "market_wide": {
+            "description": "same_day_share of 0.05 or more and same_day_count of 10 or more.",
+            "title": "Market Wide",
+            "type": "boolean"
+          },
           "net_ci_high": {
             "anyOf": [
               {
@@ -1164,6 +1181,16 @@
             ],
             "title": "Rating Market Label"
           },
+          "same_day_count": {
+            "description": "Active tickers of the same market (rating_market) with a signal from this detector in this direction on signal_date (#354).",
+            "title": "Same Day Count",
+            "type": "integer"
+          },
+          "same_day_share": {
+            "description": "same_day_count over all active tickers of that market, 0 to 1.",
+            "title": "Same Day Share",
+            "type": "number"
+          },
           "signal_date": {
             "title": "Signal Date",
             "type": "string"
@@ -1199,7 +1226,10 @@
           "age_bars",
           "edge_status",
           "edge_window_bars",
-          "half_edge_bars"
+          "half_edge_bars",
+          "same_day_count",
+          "same_day_share",
+          "market_wide"
         ],
         "title": "ConfluenceSignalResponse",
         "type": "object"
@@ -5498,6 +5528,44 @@
         "title": "MarketRegimeResponse",
         "type": "object"
       },
+      "MarketWideMoveResponse": {
+        "description": "The largest market-wide move behind a confluence row (#354).",
+        "properties": {
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "bullish",
+              "bearish"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "same_day_count": {
+            "title": "Same Day Count",
+            "type": "integer"
+          },
+          "same_day_share": {
+            "title": "Same Day Share",
+            "type": "number"
+          },
+          "signal_date": {
+            "title": "Signal Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detector_id",
+          "direction",
+          "signal_date",
+          "same_day_count",
+          "same_day_share"
+        ],
+        "title": "MarketWideMoveResponse",
+        "type": "object"
+      },
       "MigrateMacdResponse": {
         "description": "Counters come from `DataSyncService.migrate_macd_modes`; the no-match answer has fewer.",
         "properties": {
@@ -6334,6 +6402,11 @@
             ],
             "title": "Market Sample Count"
           },
+          "market_wide": {
+            "description": "same_day_share of 0.05 or more and same_day_count of 10 or more.",
+            "title": "Market Wide",
+            "type": "boolean"
+          },
           "net_ci_high": {
             "anyOf": [
               {
@@ -6388,6 +6461,16 @@
             ],
             "title": "Rating Market Label"
           },
+          "same_day_count": {
+            "description": "Active tickers of the market with this detector and direction that day (#354).",
+            "title": "Same Day Count",
+            "type": "integer"
+          },
+          "same_day_share": {
+            "description": "same_day_count over all active tickers of the market, 0 to 1.",
+            "title": "Same Day Share",
+            "type": "number"
+          },
           "signal_date": {
             "format": "date",
             "title": "Signal Date",
@@ -6434,7 +6517,10 @@
           "direction",
           "sub_type",
           "entry_price",
-          "edge_status"
+          "edge_status",
+          "same_day_count",
+          "same_day_share",
+          "market_wide"
         ],
         "title": "SignalAlert",
         "type": "object"

@@ -1333,6 +1333,8 @@ export interface components {
             index_code: string;
             /** Low Sample */
             low_sample: boolean;
+            /** @description The row's market-wide signal in the requested direction with the highest same_day_count; null when it has none. Information only (#354). */
+            market_wide_move: components["schemas"]["MarketWideMoveResponse"] | null;
             /** Median Traded Value 20D */
             median_traded_value_20d: number | null;
             /** Missing */
@@ -1441,6 +1443,11 @@ export interface components {
             market_excess_ci_low?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
+            /**
+             * Market Wide
+             * @description same_day_share of 0.05 or more and same_day_count of 10 or more.
+             */
+            market_wide: boolean;
             /** Net Ci High */
             net_ci_high?: number | null;
             /** Net Ci Low */
@@ -1455,6 +1462,16 @@ export interface components {
             rating_market?: string | null;
             /** Rating Market Label */
             rating_market_label?: string | null;
+            /**
+             * Same Day Count
+             * @description Active tickers of the same market (rating_market) with a signal from this detector in this direction on signal_date (#354).
+             */
+            same_day_count: number;
+            /**
+             * Same Day Share
+             * @description same_day_count over all active tickers of that market, 0 to 1.
+             */
+            same_day_share: number;
             /** Signal Date */
             signal_date: string;
             /** Stock Avg Return Pct */
@@ -2915,6 +2932,25 @@ export interface components {
             validated: boolean;
         };
         /**
+         * MarketWideMoveResponse
+         * @description The largest market-wide move behind a confluence row (#354).
+         */
+        MarketWideMoveResponse: {
+            /** Detector Id */
+            detector_id: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "bullish" | "bearish";
+            /** Same Day Count */
+            same_day_count: number;
+            /** Same Day Share */
+            same_day_share: number;
+            /** Signal Date */
+            signal_date: string;
+        };
+        /**
          * MigrateMacdResponse
          * @description Counters come from `DataSyncService.migrate_macd_modes`; the no-match answer has fewer.
          */
@@ -3158,6 +3194,11 @@ export interface components {
             market_excess_ci_low?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
+            /**
+             * Market Wide
+             * @description same_day_share of 0.05 or more and same_day_count of 10 or more.
+             */
+            market_wide: boolean;
             /** Net Ci High */
             net_ci_high?: number | null;
             /** Net Ci Low */
@@ -3172,6 +3213,16 @@ export interface components {
             rating_market?: string | null;
             /** Rating Market Label */
             rating_market_label?: string | null;
+            /**
+             * Same Day Count
+             * @description Active tickers of the market with this detector and direction that day (#354).
+             */
+            same_day_count: number;
+            /**
+             * Same Day Share
+             * @description same_day_count over all active tickers of the market, 0 to 1.
+             */
+            same_day_share: number;
             /**
              * Signal Date
              * Format: date

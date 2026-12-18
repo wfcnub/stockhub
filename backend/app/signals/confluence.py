@@ -68,6 +68,7 @@ from app.signals.edge import (
 )
 from app.signals.grader import ALL_BUCKET_HASH
 from app.signals.market_ratings import load_market_ratings, rating_fields_dict
+from app.signals.market_wide import SameDayKey, load_same_day
 from app.signals.stats import SCOPE_ALL, compute_strategy_bucket_hash, extract_strategy_id
 
 COMPONENTS: tuple[str, ...] = ("edge", "agreement", "freshness", "liquidity", "fundamentals")
@@ -581,6 +582,44 @@ def _fundamentals_percentiles(
     return {tid: (roe_pct.get(tid), pbv_pct.get(tid)) for tid in group_of}
 
 
+def _attach_same_day(db: Session, items: Sequence[dict[str, Any]], direction: str) -> None:
+    """Market-wide move fields per signal and per row (#354); changes no order or rating."""
+
+    def key(item: Mapping[str, Any], s: Mapping[str, Any]) -> SameDayKey:
+        return SameDayKey(
+            item["rating_market"],
+            s["detector_id"],
+            s["detector_version"],
+            s["direction"],
+            date.fromisoformat(s["signal_date"]),
+        )
+
+    same_day = load_same_day(db, (key(i, s) for i in items for s in i["signals"]))
+    for item in items:
+        for s in item["signals"]:
+            s.update(same_day[key(item, s)])
+        wide = [s for s in item["signals"] if s["direction"] == direction and s["market_wide"]]
+        top = max(
+            wide,
+            key=lambda s: (s["same_day_count"], s["signal_date"], s["detector_id"]),
+            default=None,
+        )
+        item["market_wide_move"] = (
+            None
+            if top is None
+            else {
+                k: top[k]
+                for k in (
+                    "detector_id",
+                    "direction",
+                    "signal_date",
+                    "same_day_count",
+                    "same_day_share",
+                )
+            }
+        )
+
+
 def compute_confluence(
     db: Session,
     *,
@@ -656,6 +695,7 @@ def compute_confluence(
             i["symbol"],
         )
     )
+    _attach_same_day(db, items, direction)
     return {
         "as_of": as_of.isoformat() if as_of else None,
         "direction": direction,
