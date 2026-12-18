@@ -26,6 +26,7 @@ from app.models import DailyPrice, Index, SignalEvent, Ticker
 from app.signals.edge import edge_status_of_row, label_row, load_scoped_stats
 from app.signals.grader import ALL_BUCKET_HASH
 from app.signals.market_ratings import load_market_ratings, rating_fields_dict
+from app.signals.market_wide import SameDayKey, load_same_day
 from app.signals.stats import compute_strategy_bucket_hash, extract_strategy_id
 
 EdgeStatus = Literal["edge", "no_edge", "unproven"]
@@ -201,7 +202,32 @@ def _market_ratings_by_event(
     return out
 
 
+def _attach_same_day(db: Session, alerts: Sequence[dict[str, Any]]) -> None:
+    """Market-wide move fields (#354), one query for the whole list. Never filters."""
+
+    def key(alert: Mapping[str, Any]) -> SameDayKey:
+        return SameDayKey(
+            alert["rating_market"],
+            alert["detector_id"],
+            alert["detector_version"],
+            alert["direction"],
+            alert["signal_date"],
+        )
+
+    same_day = load_same_day(db, (key(a) for a in alerts))
+    for alert in alerts:
+        alert.update(same_day[key(alert)])
+
+
 def build_alerts(
+    db: Session, rows: Sequence[tuple[SignalEvent, Ticker, Index]]
+) -> list[dict[str, Any]]:
+    alerts = _rated_alerts(db, rows)
+    _attach_same_day(db, alerts)
+    return alerts
+
+
+def _rated_alerts(
     db: Session, rows: Sequence[tuple[SignalEvent, Ticker, Index]]
 ) -> list[dict[str, Any]]:
     audits = _audit_by_event(db, rows)
@@ -280,7 +306,7 @@ def select_alerts(
             ]
         else:
             fresh = batch
-        built = build_alerts(db, fresh)
+        built = _rated_alerts(db, fresh)
         by_id = {a["event_id"]: a for a in built}
         for event, _t, _i in batch:
             if len(alerts) >= limit:
@@ -291,4 +317,6 @@ def select_alerts(
                 alerts.append(alert)
         if len(batch) < batch_size:
             break
+    # Once for the returned alerts, not once per scanned batch.
+    _attach_same_day(db, alerts)
     return alerts, (cursor if cursor > after_id else None)

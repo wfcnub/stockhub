@@ -20,6 +20,11 @@ signed webhook. Both use the same rules, so they always agree.
 - **Audit.** Each alert carries the strategy's `audit` stats (`n`, `win_rate`, `expectancy_pct`,
   `baseline_excess_pct`, `low_sample`). `low_sample` means fewer than 30 resolved outcomes: read it
   as anecdotal.
+- **Market-wide move (#354).** Each alert has `same_day_count`, `same_day_share` (0 to 1) and
+  `market_wide` (5% or more of the market and at least 10 tickers with the same detector and
+  direction that day). Alerts with `market_wide=true` are one event more than separate ones; group
+  them by `rating_market`, `detector_id`, `direction` and `signal_date`. Information only: it never
+  filters an alert. Definition: [API_CONTRACT.md](../API_CONTRACT.md), `GET /signals/confluence`.
 
 ## Pull: `GET /api/v1/alerts/signals`
 

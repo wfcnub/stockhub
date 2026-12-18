@@ -268,6 +268,16 @@ class ConfluenceComponentsResponse(BaseModel):
     fundamentals: float
 
 
+class MarketWideMoveResponse(BaseModel):
+    """The largest market-wide move behind a confluence row (#354)."""
+
+    detector_id: str
+    direction: DirectionLiteral
+    signal_date: str
+    same_day_count: int
+    same_day_share: float
+
+
 class ConfluenceSignalResponse(BaseModel):
     """One live pending signal behind a confluence row."""
 
@@ -289,6 +299,18 @@ class ConfluenceSignalResponse(BaseModel):
     )
     edge_window_bars: int | None
     half_edge_bars: float | None
+    same_day_count: int = Field(
+        description=(
+            "Active tickers of the same market (rating_market) with a signal from this detector "
+            "in this direction on signal_date (#354)."
+        )
+    )
+    same_day_share: float = Field(
+        description="same_day_count over all active tickers of that market, 0 to 1."
+    )
+    market_wide: bool = Field(
+        description="same_day_share of 0.05 or more and same_day_count of 10 or more."
+    )
     rating_market: str | None = None
     rating_market_label: str | None = None
     market_edge_status: EdgeStatusLiteral = "unproven"
@@ -325,6 +347,12 @@ class ConfluenceItemResponse(BaseModel):
         )
     )
     components: ConfluenceComponentsResponse
+    market_wide_move: MarketWideMoveResponse | None = Field(
+        description=(
+            "The row's market-wide signal in the requested direction with the highest "
+            "same_day_count; null when it has none. Information only (#354)."
+        )
+    )
     median_traded_value_20d: float | None
     signals: list[ConfluenceSignalResponse]
     missing: list[str]

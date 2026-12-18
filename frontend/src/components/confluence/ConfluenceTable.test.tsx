@@ -11,6 +11,7 @@ const item: ConfluenceItem = {
   score: null,
   score_reason: 'ranking not validated',
   agreement_count: 1,
+  market_wide_move: null,
   components: { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
   median_traded_value_20d: 1.25e12,
   signals: [
@@ -30,6 +31,9 @@ const item: ConfluenceItem = {
       profit_status: 'unproven',
       actionable: false,
       info_only: false,
+      same_day_count: 1,
+      same_day_share: 0.001,
+      market_wide: false,
     },
     {
       event_id: 2,
@@ -47,6 +51,9 @@ const item: ConfluenceItem = {
       profit_status: 'unproven',
       actionable: false,
       info_only: false,
+      same_day_count: 1,
+      same_day_share: 0.001,
+      market_wide: false,
     },
   ],
   missing: ['pbv'],

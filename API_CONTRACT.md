@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.33.0)
+# StockHub API Contract (v1.34.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1319,6 +1319,18 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
 
 **Live signals only.** A pending signal is dropped when `age_bars` (sessions after `signal_date`) exceeds 20, or when the latest close is already through its `invalidation_level` (below for bullish, above for bearish). Repeats of the same detector + strategy + direction on one ticker keep only the newest. Experimental detectors and strategies are excluded unless `include_experimental=true` or `actionable_only=true`.
 
+**Market-wide moves (#354).** Many signals on one date are often one event, not many separate ones. Every `signals[]` entry here and every item of `GET /alerts/signals` (and webhooks) carries:
+
+| Field | Type | Meaning |
+|------|------|---------|
+| `same_day_count` | int | Active tickers of the same market with a signal from the same detector and version, in the same direction, on the same `signal_date`. A ticker counts once. |
+| `same_day_share` | float | `same_day_count` over all active tickers of that market, `0` to `1`, 4 decimals. |
+| `market_wide` | bool | `same_day_share >= 0.05` **and** `same_day_count >= 10`. Small markets therefore rarely qualify. |
+
+The market is `rating_market`: all US stocks together (whatever index lists them), US ETFs separate, every other exchange on its own. It is information only and changes no rating, filter or order. It is counted at request time from all stored signals of that date, including ones no longer live, so it need not equal the number of rows on screen, and `index_code` does not narrow it. The universe is today's active tickers, also for an older `signal_date`. While a market is still being scanned after a sync, the newest date can count low, and a webhook carries the count at delivery time.
+
+Each confluence item also has `market_wide_move`: `null`, or `{detector_id, direction, signal_date, same_day_count, same_day_share}` of its market-wide signal in the requested `direction` with the highest `same_day_count` (ties: newest date). Rows with the same `rating_market`, `detector_id`, `direction` and `signal_date` belong to one move.
+
 **Query Parameters:**
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
@@ -1348,6 +1360,7 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
       "score": null,
       "score_reason": "ranking not validated",
       "agreement_count": 1,
+      "market_wide_move": {"detector_id": "divergence", "direction": "bullish", "signal_date": "2026-12-08", "same_day_count": 57, "same_day_share": 0.0611},
       "components": {"edge": 1.0, "agreement": 0.5, "freshness": 0.9, "liquidity": 1.0, "fundamentals": 0.62},
       "median_traded_value_20d": 1250000000000.0,
       "signals": [
@@ -1363,7 +1376,10 @@ Weights come from `CONFLUENCE_WEIGHT_EDGE`, `_AGREEMENT`, `_FRESHNESS`, `_LIQUID
           "edge_status": "edge",
           "expectancy_pct": 1.84,
           "edge_window_bars": 20,
-          "half_edge_bars": 7.5
+          "half_edge_bars": 7.5,
+          "same_day_count": 57,
+          "same_day_share": 0.0611,
+          "market_wide": true
         }
       ],
       "missing": [],
@@ -1610,12 +1626,14 @@ Query: `since` (cursor, default `0`), `index_code`, `detector_id`, `edge_status`
     "signal_date": "2026-12-10", "direction": "bullish", "sub_type": "BULLISH_REGULAR",
     "entry_price": 9800.0, "invalidation_level": 9500.0, "target_level": 10400.0,
     "edge_status": "unproven",
-    "audit": {"horizon_bars": 20, "n": 12, "win_rate": 0.5, "expectancy_pct": 0.4, "baseline_excess_pct": 0.1, "low_sample": true}
+    "audit": {"horizon_bars": 20, "n": 12, "win_rate": 0.5, "expectancy_pct": 0.4, "baseline_excess_pct": 0.1, "low_sample": true},
+    "same_day_count": 3, "same_day_share": 0.0032, "market_wide": false
   }],
   "next_cursor": 91
 }
 ```
 
+- `same_day_count`, `same_day_share`, `market_wide`: see "Market-wide moves" under `GET /signals/confluence` (#354).
 - Only fresh signals (`signal_date` at most one session behind the index's latest session) unless `include_backfill=true`.
 - `no_edge` signals are excluded unless `include_experimental=true`, `edge_status=no_edge`, or `actionable_only=true` (when `actionable_only=true`, the default hiding of pooled `no_edge` does not apply, though an explicit `edge_status` / `edge_statuses` filter still applies; with `actionable_only=false`, behavior is unchanged). `edge_status` comes from the strategy's 20-bar stats in the ticker's home index scope only (v1.27.3) and is `unproven` until they have baseline-excess CIs.
 - `next_cursor` is the highest id examined (also when everything was filtered out), `null` when nothing newer exists.
@@ -1920,6 +1938,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.34.0 | 2026-12-18 | Additive (#354): `same_day_count`, `same_day_share` and `market_wide` on `signals[]` of `GET /signals/confluence`, on `GET /alerts/signals` items and in webhook payloads; `market_wide_move` on confluence items. Information only: no rating or order changes. |
 | 1.33.0 | 2026-12-17 | `GET /health/data`, additive (#372): new `dividend_rewrites` check, listed last. Clients already show unknown check ids as they are. |
 | 1.32.0 | 2026-12-16 | Additive (#351, #352, #353): new per-market, per-direction calendar-block ratings from `signal_market_ratings` exposed alongside legacy `edge_status` on `GET /detectors` (`strategies[].market_ratings`), `GET /signals/confluence`, `GET /screener/divergences`, `GET /screener/triangles`, `GET /tickers/{symbol}/signals/history`, `GET /signals/{event_id}/similar`, and `GET /alerts/signals` (`rating_market`, `rating_market_label`, `market_edge_status`, `profit_status`, `actionable`, `info_only`, `market_sample_count`, `block_count`, `block_unit`, `market_avg_net_return_pct`, `net_ci_low`, `net_ci_high`, `market_avg_excess_return_pct`, `market_excess_ci_low`, `market_excess_ci_high`, `stock_avg_return_pct`). Detail rows (`bucket_key != "all"`) always store `actionable=false`; `similar_summary` and `GET /signals/{event_id}/similar` read rating fields from the whole-strategy row only. New `actionable_only` filter on `GET /signals/confluence`, `GET /alerts/signals`, and webhook subscriptions (`--actionable-only`); existing subscriptions unchanged. |
 | 1.31.0 | 2026-12-14 | `GET /signals/confluence` (#340), **breaking**: the score failed its holdout (#221), so `items[].score` is `null` on every row and `items[].score_reason` is `"ranking not validated"` (still `"no proven signal"` where it was). New `items[].agreement_count`. Rows sort by `agreement_count` desc, `components.freshness` desc, `symbol`, with `"no proven signal"` rows last. The `min_score` query parameter is removed (ignored if sent). |
