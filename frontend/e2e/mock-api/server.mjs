@@ -1563,7 +1563,15 @@ function confluenceSignal(eventId, detectorId, strategyId, direction, signalDate
     stock_avg_return_pct: direction === 'bearish' ? 2.2 : null,
     edge_window_bars: edgeWindow,
     half_edge_bars: edgeWindow === null ? null : edgeWindow / 2,
+    same_day_count: 1,
+    same_day_share: 0.001,
+    market_wide: false,
   };
+}
+
+/** A signal that is part of a market-wide move (#354). */
+function marketWide(signal) {
+  return { ...signal, same_day_count: 57, same_day_share: 0.0611, market_wide: true };
 }
 
 function confluenceItem(
@@ -1596,11 +1604,19 @@ function confluenceItem(
     agreement_count: agreementCount,
     components,
     median_traded_value_20d: medianTradedValue,
+    market_wide_move: marketWideMove(signals, direction),
     signals,
     missing,
     low_sample: lowSample,
     experimental,
   };
+}
+
+function marketWideMove(signals, direction) {
+  const s = signals.find((x) => x.market_wide && x.direction === direction);
+  if (!s) return null;
+  const { detector_id, signal_date, same_day_count, same_day_share } = s;
+  return { detector_id, direction, signal_date, same_day_count, same_day_share };
 }
 
 const CONFLUENCE_ITEMS = {
@@ -1612,7 +1628,9 @@ const CONFLUENCE_ITEMS = {
       { edge: 0, agreement: 1, freshness: 0, liquidity: 1, fundamentals: 0.62 },
       1.25e12,
       [
-        confluenceSignal(9001, 'divergence', 'BULLISH_CONFIRMED', 'bullish', '2026-12-08', 2, 'unproven', null),
+        marketWide(
+          confluenceSignal(9001, 'divergence', 'BULLISH_CONFIRMED', 'bullish', '2026-12-08', 2, 'unproven', null),
+        ),
         confluenceSignal(9002, 'triangle', 'BREAKOUT_UP', 'bullish', '2026-12-04', 4, 'unproven', null),
       ],
       [],
@@ -1625,7 +1643,11 @@ const CONFLUENCE_ITEMS = {
       'Energy',
       { edge: 0, agreement: 0.5, freshness: 0, liquidity: 0.8, fundamentals: 0.5 },
       3.1e11,
-      [confluenceSignal(9003, 'divergence', 'BULLISH_AGGRESSIVE', 'bullish', '2026-12-09', 1, 'unproven', null)],
+      [
+        marketWide(
+          confluenceSignal(9003, 'divergence', 'BULLISH_AGGRESSIVE', 'bullish', '2026-12-08', 1, 'unproven', null),
+        ),
+      ],
       ['roe', 'pbv'],
       true,
       false,

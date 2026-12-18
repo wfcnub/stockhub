@@ -1,3 +1,4 @@
+import type { ConfluenceItem } from '@/types';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CONFLUENCE_STATE,
@@ -12,6 +13,8 @@ import {
   noRankedSignalsHeading,
   nothingActionableHeading,
   parseConfluenceUrlState,
+  groupByMarketWideMove,
+  marketWideNote,
   strategyLabel,
   toConfluenceParams,
 } from './confluence';
@@ -29,7 +32,7 @@ describe('confluence URL state', () => {
 
   it('round-trips every filter under the API parameter names', () => {
     const query =
-      'direction=bearish&index_code=LQ45&min_traded_value=10000000000&include_experimental=true&actionable_only=true&page=2';
+      'direction=bearish&index_code=LQ45&min_traded_value=10000000000&include_experimental=true&actionable_only=true&group=market_wide&page=2';
     const state = parse(query);
     expect(state).toEqual({
       direction: 'bearish',
@@ -37,6 +40,7 @@ describe('confluence URL state', () => {
       minTradedValue: 1e10,
       includeExperimental: true,
       actionableOnly: true,
+      groupMarketWide: true,
       page: 1,
     });
     expect(buildConfluenceSearchParams(state)).toBe(query);
@@ -151,7 +155,7 @@ describe('confluence copy', () => {
       half_edge_bars: 10,
     };
 
-    expect(ZERO_FRESHNESS_NOTE).toBe('Freshness 0: no signal has a proven decay window.');
+    expect(ZERO_FRESHNESS_NOTE).toBe('Freshness 0: no signal has an edge window.');
     expect(
       hasZeroFreshnessOnly(
         { score_reason: 'ranking not validated', components: baseComponents, signals: [noWindow] },
@@ -194,5 +198,51 @@ describe('confluence copy', () => {
         'bullish',
       ),
     ).toBe(false);
+  });
+});
+
+describe('market-wide moves (#354)', () => {
+  const move = {
+    detector_id: 'triangle',
+    direction: 'bearish' as const,
+    signal_date: '2026-12-10',
+    same_day_count: 57,
+    same_day_share: 0.11,
+  };
+  const row = (symbol: string, market_wide_move: typeof move | null, rating_market = 'US') =>
+    ({ symbol, rating_market, market_wide_move }) as ConfluenceItem;
+
+  it('groups by market, detector, direction and date, keeping server ranks', () => {
+    const { groups, others } = groupByMarketWideMove(
+      [
+        row('A', move),
+        row('B', null),
+        row('C', { ...move, signal_date: '2026-12-15' }),
+        row('D', move),
+        row('E', move, 'IDX'),
+      ],
+      50,
+    );
+    expect(groups.map((g) => g.rows.map((r) => [r.item.symbol, r.rank]))).toEqual([
+      [
+        ['A', 51],
+        ['D', 54],
+      ],
+      [['C', 53]],
+      [['E', 55]],
+    ]);
+    expect(others.map((r) => r.rank)).toEqual([52]);
+  });
+
+  it('words the note by market', () => {
+    expect(marketWideNote(57, 'US')).toBe('Part of a market-wide move (57 stocks)');
+    expect(marketWideNote(12, 'US_ETF')).toBe('Part of a market-wide move (12 ETFs)');
+  });
+
+  it('keeps grouping in the URL and out of the API request', () => {
+    const state = parse('group=market_wide');
+    expect(state.groupMarketWide).toBe(true);
+    expect(buildConfluenceSearchParams(state)).toBe('group=market_wide');
+    expect(toConfluenceParams(state)).toEqual(toConfluenceParams(DEFAULT_CONFLUENCE_STATE));
   });
 });

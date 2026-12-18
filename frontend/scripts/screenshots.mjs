@@ -26,6 +26,8 @@ const PAGES = {
   screener: '/screener',
   'screener-triangle': '/screener?mode=triangle',
   'screener-fundamentals': '/screener?mode=fundamentals',
+  confluence: '/confluence',
+  'confluence-market-wide': '/confluence?group=market_wide',
 };
 const DEFAULT_PAGES = ['home', 'tickers', 'ticker', 'screener'];
 const HEIGHTS = { 390: 844 };

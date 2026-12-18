@@ -79,6 +79,14 @@ export const PAGES: AppPage[] = [
     },
   },
   {
+    name: 'confluence-market-wide',
+    path: '/confluence?group=market_wide',
+    ready: async (page) => {
+      await expect(page.getByTestId('confluence-move-group')).toBeVisible();
+      await noSkeletons(page);
+    },
+  },
+  {
     name: 'live-leaderboard',
     path: '/detectors/live',
     ready: async (page) => {

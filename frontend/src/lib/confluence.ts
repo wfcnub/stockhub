@@ -4,6 +4,7 @@
  */
 
 import type { ConfluenceItem, ConfluenceParams, ConfluenceSignal } from '@/types';
+import { formatInteger } from '@/lib/format';
 import { parseBooleanParam } from '@/lib/urlParams';
 
 export const CONFLUENCE_PATH = '/confluence';
@@ -20,6 +21,8 @@ export interface ConfluenceUrlState {
   includeExperimental: boolean;
   /** Show only rows with an actionable 20-bar signal (#351). */
   actionableOnly: boolean;
+  /** Group the page's rows by market-wide move (#354). Display only: never sent to the API. */
+  groupMarketWide: boolean;
   /** Zero-based page. */
   page: number;
 }
@@ -30,6 +33,7 @@ export const DEFAULT_CONFLUENCE_STATE: ConfluenceUrlState = {
   minTradedValue: null,
   includeExperimental: false,
   actionableOnly: false,
+  groupMarketWide: false,
   page: 0,
 };
 
@@ -57,6 +61,7 @@ export function parseConfluenceUrlState(get: ParamGetter): ConfluenceUrlState {
     minTradedValue,
     includeExperimental: parseBooleanParam(get('include_experimental')),
     actionableOnly: parseBooleanParam(get('actionable_only')),
+    groupMarketWide: get('group') === 'market_wide',
     page,
   };
 }
@@ -69,6 +74,7 @@ export function buildConfluenceSearchParams(state: ConfluenceUrlState): string {
   if (state.minTradedValue !== null) params.set('min_traded_value', String(state.minTradedValue));
   if (state.includeExperimental) params.set('include_experimental', 'true');
   if (state.actionableOnly) params.set('actionable_only', 'true');
+  if (state.groupMarketWide) params.set('group', 'market_wide');
   if (state.page > 0) params.set('page', String(state.page + 1));
   return params.toString();
 }
@@ -138,8 +144,8 @@ export function noRankedSignalsHeading(indexCode: string): string {
   return indexCode ? `No ranked signals on ${indexCode} right now` : 'No ranked signals right now';
 }
 
-/** One-line note under freshness when every signal in the requested direction lacks a decay window (#331, #341). */
-export const ZERO_FRESHNESS_NOTE = 'Freshness 0: no signal has a proven decay window.';
+/** One-line note under freshness when every signal in the requested direction lacks an edge window (#331, #341). */
+export const ZERO_FRESHNESS_NOTE = 'Freshness 0: no signal has an edge window.';
 
 /**
  * True when a ranked row has freshness 0 and no signal in the requested direction carries a proven decay window (#331, #336, #341).
@@ -157,4 +163,63 @@ export function hasZeroFreshnessOnly(
     directionSignals.length > 0 &&
     directionSignals.every((signal) => signal.edge_window_bars === null)
   );
+}
+
+export const GROUP_MARKET_WIDE_LABEL = 'Group market-wide moves';
+
+/** "57 stocks", or "12 ETFs" for the ETF market. */
+export function marketWideCount(count: number, ratingMarket: string | null | undefined): string {
+  const noun = ratingMarket?.includes('ETF') ? 'ETF' : 'stock';
+  return `${formatInteger(count)} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** Row note of a signal that shares its date with much of the market (#354). Information only. */
+export function marketWideNote(count: number, ratingMarket: string | null | undefined): string {
+  return `Part of a market-wide move (${marketWideCount(count, ratingMarket)})`;
+}
+
+export interface RankedConfluenceItem {
+  item: ConfluenceItem;
+  /** One-based rank in the server's order; grouping never changes it. */
+  rank: number;
+}
+
+export interface MarketWideGroup {
+  key: string;
+  move: NonNullable<ConfluenceItem['market_wide_move']>;
+  ratingMarket: string | null;
+  marketLabel: string | null;
+  rows: RankedConfluenceItem[];
+}
+
+/**
+ * Splits one page into market-wide moves and the other rows (#354). Rows with the same market, detector,
+ * direction and signal date are one move. Moves keep the order of their first row, rows keep server order.
+ */
+export function groupByMarketWideMove(
+  items: readonly ConfluenceItem[],
+  rankOffset: number,
+): { groups: MarketWideGroup[]; others: RankedConfluenceItem[] } {
+  const groups = new Map<string, MarketWideGroup>();
+  const others: RankedConfluenceItem[] = [];
+  items.forEach((item, i) => {
+    const row = { item, rank: rankOffset + i + 1 };
+    const move = item.market_wide_move;
+    if (!move) {
+      others.push(row);
+      return;
+    }
+    const key = [item.rating_market, move.detector_id, move.direction, move.signal_date].join('|');
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else
+      groups.set(key, {
+        key,
+        move,
+        ratingMarket: item.rating_market ?? null,
+        marketLabel: item.rating_market_label ?? null,
+        rows: [row],
+      });
+  });
+  return { groups: [...groups.values()], others };
 }

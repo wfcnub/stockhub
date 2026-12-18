@@ -16,6 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   CONFLUENCE_PAGE_SIZE,
   CONFLUENCE_PATH,
+  GROUP_MARKET_WIDE_LABEL,
   MIN_TRADED_VALUE_OPTIONS,
   buildConfluenceSearchParams,
   hasNoRankedRows,
@@ -168,6 +169,15 @@ function ConfluenceContent() {
           />
           <Label htmlFor="confluence-experimental">Include experimental signals (unvalidated)</Label>
         </div>
+
+        <div className="flex h-9 items-center gap-2">
+          <Switch
+            id="confluence-group-market-wide"
+            checked={state.groupMarketWide}
+            onCheckedChange={(checked) => navigate({ ...state, groupMarketWide: checked })}
+          />
+          <Label htmlFor="confluence-group-market-wide">{GROUP_MARKET_WIDE_LABEL}</Label>
+        </div>
       </section>
 
       {result.error ? (
@@ -224,7 +234,16 @@ function ConfluenceContent() {
             </p>
           ) : null}
 
+          {state.groupMarketWide && items.length > 0 ? (
+            <p data-testid="confluence-group-note" className="text-xs text-muted-foreground">
+              {items.some((item) => item.market_wide_move)
+                ? 'Grouped within this page only; rank numbers are unchanged. Signals in one move are closer to one event than to separate ones.'
+                : 'No row on this page is part of a market-wide move.'}
+            </p>
+          ) : null}
+
           <ConfluenceTable
+            groupMarketWide={state.groupMarketWide}
             items={items}
             direction={state.direction}
             rankOffset={state.page * CONFLUENCE_PAGE_SIZE}
