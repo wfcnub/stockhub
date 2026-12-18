@@ -147,3 +147,38 @@ describe('ConfluenceTable', () => {
     expect(within(row).getByTestId('confluence-freshness-note')).toHaveTextContent(ZERO_FRESHNESS_NOTE);
   });
 });
+
+describe('ConfluenceTable market-wide moves (#354)', () => {
+  const wide: ConfluenceItem = {
+    ...item,
+    symbol: 'ADRO',
+    rating_market_label: 'IDX',
+    market_wide_move: {
+      detector_id: 'divergence',
+      direction: 'bullish',
+      signal_date: '2026-12-08',
+      same_day_count: 57,
+      same_day_share: 0.06,
+    },
+    signals: [{ ...item.signals[0]!, same_day_count: 57, same_day_share: 0.06, market_wide: true }],
+  };
+  const symbols = () => screen.getAllByTestId('confluence-row').map((r) => within(r).getByRole('link').textContent);
+
+  it('flags only market-wide signals and keeps the server order by default', () => {
+    render(<ConfluenceTable items={[item, wide]} direction="bullish" rankOffset={0} isLoading={false} />);
+    expect(screen.getAllByTestId('confluence-market-wide')).toHaveLength(1);
+    expect(screen.getByTestId('confluence-market-wide')).toHaveTextContent('Part of a market-wide move (57 stocks)');
+    expect(screen.queryByTestId('confluence-move-group')).not.toBeInTheDocument();
+    expect(symbols()).toEqual(['BBCA', 'ADRO']);
+  });
+
+  it('groups on request and keeps each rank', () => {
+    render(
+      <ConfluenceTable items={[item, wide]} direction="bullish" rankOffset={0} isLoading={false} groupMarketWide />,
+    );
+    expect(screen.getByTestId('confluence-move-group')).toHaveTextContent('57 stocks in the market, 1 listed here');
+    expect(screen.getByTestId('confluence-other-rows')).toBeInTheDocument();
+    expect(symbols()).toEqual(['ADRO', 'BBCA']);
+    expect(screen.getAllByTestId('confluence-row')[0]!.querySelector('td')).toHaveTextContent('2');
+  });
+});

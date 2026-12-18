@@ -168,6 +168,26 @@ test.describe('confluence (#220, #341)', () => {
   });
 });
 
+test.describe('market-wide moves (#354)', () => {
+  test('flags the rows, and groups them only on request without changing their rank', async ({ page, problems }) => {
+    await page.goto('/confluence');
+    const rows = page.getByTestId('confluence-row');
+    await expect(rows).toHaveCount(3);
+    await expect(page.getByTestId('confluence-market-wide')).toHaveText([
+      'Part of a market-wide move (57 stocks)',
+      'Part of a market-wide move (57 stocks)',
+    ]);
+    await expect(page.getByTestId('confluence-move-group')).toHaveCount(0);
+
+    await page.getByRole('switch', { name: 'Group market-wide moves' }).click();
+    await expect(page).toHaveURL(/group=market_wide/);
+    await expect(page.getByTestId('confluence-move-group')).toContainText('57 stocks in the market, 2 listed here');
+    await expect(page.getByTestId('confluence-other-rows')).toHaveText('Not part of a market-wide move');
+    await expect(rows.locator('td:first-child')).toHaveText(['1', '2', '3']);
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('live detector leaderboard (#154)', () => {
   test('ranks detectors by live expectancy, notes the ones below zero and keeps the window in the URL', async ({
     page,
