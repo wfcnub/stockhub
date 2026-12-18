@@ -24,6 +24,8 @@ import {
   EDGE_ALL_MARKETS_LABEL,
   THIS_TICKER_SCOPE,
   collectDetectorMarketRatings,
+  CURRENT_LISTINGS_ONLY_HINT,
+  describeTrackRecordCoverage,
   describeTrackRecordEdge,
   formatRatePct,
   formatSignedPct,
@@ -214,6 +216,7 @@ function AuditStatsCard({
           {edge.label}
         </div>
         {edge.detail ? <div className="text-[10px] text-muted-foreground tabular-nums">{edge.detail}</div> : null}
+        <TrackRecordCoverage inactive={stats.inactive_ticker_count} testId="track-record-coverage" />
         {matchedKeys && hasMarketRating(stats) ? (
           <div className="flex flex-wrap items-center gap-1.5 pt-1" data-testid="similar-strategy-rating">
             <span className="text-[10px] text-muted-foreground">
@@ -223,6 +226,30 @@ function AuditStatsCard({
           </div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+function TrackRecordCoverage({
+  inactive,
+  provisional,
+  testId,
+}: {
+  inactive?: number | null;
+  provisional?: number | null;
+  testId: string;
+}) {
+  const { note, text } = describeTrackRecordCoverage({ inactive, provisional });
+  if (!note && !text) return null;
+  return (
+    <div
+      className="text-[10px] text-muted-foreground"
+      data-testid={testId}
+      title={note ? CURRENT_LISTINGS_ONLY_HINT : undefined}
+    >
+      {note ? <span className="font-medium">{note}</span> : null}
+      {note && text ? ' · ' : null}
+      {text}
     </div>
   );
 }
@@ -536,6 +563,11 @@ export function SignalAuditPanel({
                             rating={signalRating}
                             direction={row.rating.direction}
                             expectancyPct={row.rating.avg_net_return_pct}
+                          />
+                          <TrackRecordCoverage
+                            inactive={row.rating.inactive_ticker_count}
+                            provisional={row.rating.provisional_close_count}
+                            testId="market-rating-coverage"
                           />
                         </li>
                       );
