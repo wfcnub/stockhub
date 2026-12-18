@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.34.0)
+# StockHub API Contract (v1.35.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1138,6 +1138,12 @@ The backend never filters on `edge_status`; clients decide what to show.
 - On `GET /tickers/{symbol}/signals/history` (`similar_summary`) and `GET /signals/{event_id}/similar`, all rating fields come from the whole-strategy row (`bucket_key == "all"`, same market, direction, and version), while the bucket's own legacy `signal_bucket_stats` numbers stay unchanged.
 - On `GET /detectors`, each strategy also returns `market_ratings` (list of per-market, per-direction, per-horizon ratings so two-way detectors show bullish and bearish separately). On `GET /signals/confluence`, each ticker item also returns `rating_market`, `rating_market_label`, and `actionable`.
 
+**Stocks that left the market (#355, v1.35.0).** A ticker that leaves its index keeps its prices, signals and outcomes, and its graded signals stay in every track record. Open signals on a stock that stopped trading (rule in `SIGNAL_HISTORY.md`) are closed provisionally at the last traded close. Only the `signal_market_ratings` fields count those closes; the legacy `signal_bucket_stats` numbers and event outcomes still show them as `pending`.
+- `inactive_ticker_count` (`int | null`): distinct inactive tickers with a resolved signal in this track record. Present on every `AuditStats` (legacy numbers) and on each `market_ratings` item (its own numbers, provisional closes included).
+- `provisional_close_count` (`int | null`, `market_ratings` items): provisionally closed signals included in `sample_count`.
+- `market_inactive_ticker_count`, `market_provisional_close_count` (`int | null`): the same two, wherever the other `market_*` fields appear.
+- `null` means unknown: no stats row, or stats not rebuilt since v1.35.0. `0` means no inactive ticker is in the record (current listings only).
+
 ### GET /detectors
 
 Returns all registered signal detector plugins with per-detector and per-strategy `maturity` (`stable` | `experimental`) and their latest measured `track_record` sourced from `signal_bucket_stats` (`scope="ALL"`). No numbers are hardcoded; `track_record` is `null` before backfill.
@@ -1938,6 +1944,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.35.0 | 2026-12-18 | Additive (#355): `inactive_ticker_count` on audit stats and market rating items, `provisional_close_count` on market rating items, and `market_inactive_ticker_count` / `market_provisional_close_count` beside the other `market_*` fields. Open signals on stocks that stopped trading now count in the market ratings. |
 | 1.34.0 | 2026-12-18 | Additive (#354): `same_day_count`, `same_day_share` and `market_wide` on `signals[]` of `GET /signals/confluence`, on `GET /alerts/signals` items and in webhook payloads; `market_wide_move` on confluence items. Information only: no rating or order changes. |
 | 1.33.0 | 2026-12-17 | `GET /health/data`, additive (#372): new `dividend_rewrites` check, listed last. Clients already show unknown check ids as they are. |
 | 1.32.0 | 2026-12-16 | Additive (#351, #352, #353): new per-market, per-direction calendar-block ratings from `signal_market_ratings` exposed alongside legacy `edge_status` on `GET /detectors` (`strategies[].market_ratings`), `GET /signals/confluence`, `GET /screener/divergences`, `GET /screener/triangles`, `GET /tickers/{symbol}/signals/history`, `GET /signals/{event_id}/similar`, and `GET /alerts/signals` (`rating_market`, `rating_market_label`, `market_edge_status`, `profit_status`, `actionable`, `info_only`, `market_sample_count`, `block_count`, `block_unit`, `market_avg_net_return_pct`, `net_ci_low`, `net_ci_high`, `market_avg_excess_return_pct`, `market_excess_ci_low`, `market_excess_ci_high`, `stock_avg_return_pct`). Detail rows (`bucket_key != "all"`) always store `actionable=false`; `similar_summary` and `GET /signals/{event_id}/similar` read rating fields from the whole-strategy row only. New `actionable_only` filter on `GET /signals/confluence`, `GET /alerts/signals`, and webhook subscriptions (`--actionable-only`); existing subscriptions unchanged. |

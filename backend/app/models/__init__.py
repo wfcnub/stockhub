@@ -13,9 +13,15 @@ from app.models.price_rescale import PriceRescale, PriceRescaleReport
 from app.models.price_revision import PriceRevision
 from app.models.regime import MarketRegime
 from app.models.score_shadow import ScoreShadowDay, ScoreShadowRow
-from app.models.signal import SignalBucketStats, SignalEvent, SignalMarketRating, SignalOutcome
+from app.models.signal import (
+    SignalBucketStats,
+    SignalEvent,
+    SignalMarketRating,
+    SignalOutcome,
+    SignalProvisionalClose,
+)
 from app.models.sync_job import SyncJob
-from app.models.ticker import IndexTicker, Ticker, in_index
+from app.models.ticker import IndexMembershipPeriod, IndexTicker, Ticker, in_index
 from app.models.watchlist import Watchlist, WatchlistItem
 
 __all__ = [
@@ -25,6 +31,7 @@ __all__ = [
     "get_db",
     "Index",
     "Ticker",
+    "IndexMembershipPeriod",
     "IndexTicker",
     "in_index",
     "DailyPrice",
@@ -44,6 +51,7 @@ __all__ = [
     "SignalOutcome",
     "SignalBucketStats",
     "SignalMarketRating",
+    "SignalProvisionalClose",
     "Watchlist",
     "WatchlistItem",
     "JournalTrade",

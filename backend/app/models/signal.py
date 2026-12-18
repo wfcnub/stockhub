@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -140,6 +141,35 @@ class SignalOutcome(Base):
     )
 
 
+class SignalProvisionalClose(Base):
+    """Provisional close of a pending outcome on a stock that stopped trading (#355).
+
+    Read only by ``signal_market_ratings``; recomputed on every stats rebuild.
+    """
+
+    __tablename__ = "signal_provisional_closes"
+
+    event_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    horizon_bars: Mapped[int] = mapped_column(Integer, primary_key=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    close_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    close_price: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_return_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    exit_return_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    computed_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "horizon_bars"],
+            ["signal_outcomes.event_id", "signal_outcomes.horizon_bars"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("status IN ('hit', 'miss')", name="status_valid"),
+    )
+
+
 class SignalBucketStats(Base):
     """Pre-aggregated market/index-wide audit stats per detector bucket and horizon."""
 
@@ -182,6 +212,8 @@ class SignalBucketStats(Base):
     computed_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Inactive tickers among the resolved signals (#355); NULL = not computed yet.
+    inactive_ticker_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class SignalMarketRating(Base):
@@ -228,6 +260,9 @@ class SignalMarketRating(Base):
     actionable: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Inactive tickers and provisional closes in the sample (#355); NULL = not computed yet.
+    inactive_ticker_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    provisional_close_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     computed_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.19.0)
+# StockHub Database Design (v1.20.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -322,6 +322,7 @@ Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_ve
 | baseline_excess_ci_high | DOUBLE PRECISION | NULL |
 | low_sample | BOOLEAN | NOT NULL, DEFAULT true |
 | computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| inactive_ticker_count | INTEGER | NULL until rebuilt (#355, migration 0019): inactive tickers with a resolved signal in the row |
 
 ### 11. watchlists
 Named watchlists (#190). Single-user for now: no owner column.
@@ -564,6 +565,36 @@ Dividend price rewrites (#372, migration 0018): one row per dividend factor appl
 ### 28. price_rescale_reports
 Rewrites that were needed but not done (#372): `disagree` (price ratio and dividend formula differ), `no_dividend`, `split`, `over_limit`. Primary key `(ticker_id, ex_date)`; `reason`, `detail`, `detected_at`. Rows go away when the ticker is rewritten or the repair command finds it clean. Shown by the `dividend_rewrites` data-health check.
 
+### 29. index_membership_periods
+When each ticker was in each index (#355, migration 0019). One row per period, so a stock that leaves and returns keeps both. Written only by the `index_tickers_membership_history` trigger on `index_tickers` (opens a period when a membership becomes active, closes it when it becomes inactive). The migration opened one period per existing membership from `added_at`; memberships that were already inactive got an estimated removal date (the migration time).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK |
+| index_id | INTEGER | NOT NULL, FK -> indexes.id ON DELETE CASCADE |
+| ticker_id | INTEGER | NOT NULL, FK -> tickers.id ON DELETE CASCADE |
+| joined_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| removed_at | TIMESTAMPTZ | NULL while the ticker is a member |
+| removed_at_estimated | BOOLEAN | NOT NULL, DEFAULT false |
+
+Indexes: `ix_index_membership_periods_ticker (ticker_id, index_id)`; unique `uq_index_membership_periods_open (index_id, ticker_id)` where `removed_at` is null.
+
+### 30. signal_provisional_closes
+Open signals on stocks that stopped trading, closed at the last traded close (#355, migration 0019). Recomputed by every stats rebuild, so a row goes away when trading resumes. Read only by the `signal_market_ratings` pass; `signal_outcomes` is never changed by it. Primary key `(event_id, horizon_bars)`, foreign key to `signal_outcomes` ON DELETE CASCADE.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| event_id | BIGINT | PK |
+| horizon_bars | INTEGER | PK |
+| status | VARCHAR(16) | NOT NULL, `hit` or `miss` |
+| close_date | DATE | NOT NULL, last bar with volume |
+| close_price | DOUBLE PRECISION | NOT NULL |
+| raw_return_pct | DOUBLE PRECISION | NOT NULL, signed by direction |
+| exit_return_pct | DOUBLE PRECISION | NOT NULL, raw minus fee |
+| computed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+
+`signal_market_ratings` also gets `inactive_ticker_count` and `provisional_close_count` (INTEGER, NULL until rebuilt).
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -800,6 +831,7 @@ CREATE TABLE signal_bucket_stats (
     baseline_excess_ci_high DOUBLE PRECISION,
     low_sample BOOLEAN DEFAULT true NOT NULL,
     computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    inactive_ticker_count INTEGER,  -- 0019
     CONSTRAINT pk_signal_bucket_stats PRIMARY KEY (detector_id, detector_version, bucket_hash, horizon_bars, scope)
 );
 
@@ -1085,6 +1117,8 @@ CREATE TABLE signal_market_ratings (
     profit_status VARCHAR(16) DEFAULT 'unproven' NOT NULL,
     actionable BOOLEAN DEFAULT false NOT NULL,
     computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    inactive_ticker_count INTEGER,  -- 0019
+    provisional_close_count INTEGER,  -- 0019
     CONSTRAINT pk_signal_market_ratings PRIMARY KEY (detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market),
     CONSTRAINT ck_signal_market_ratings_direction_valid CHECK (direction IN ('bullish', 'bearish')),
     CONSTRAINT ck_signal_market_ratings_block_unit_valid CHECK (block_unit IN ('month', 'quarter')),
@@ -1113,6 +1147,37 @@ CREATE TABLE score_shadow_rows (
 CREATE FUNCTION score_shadow_write_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'score_v2 shadow log is write-once (#342)'; END $$;
 CREATE TRIGGER score_shadow_days_write_once BEFORE UPDATE OR DELETE ON score_shadow_days FOR EACH ROW EXECUTE FUNCTION score_shadow_write_once();
 CREATE TRIGGER score_shadow_rows_write_once BEFORE UPDATE OR DELETE ON score_shadow_rows FOR EACH ROW EXECUTE FUNCTION score_shadow_write_once();
+
+-- Membership history and provisional closes (#355, migration 0019).
+CREATE TABLE index_membership_periods (
+    id BIGSERIAL NOT NULL,
+    index_id INTEGER NOT NULL,
+    ticker_id INTEGER NOT NULL,
+    joined_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    removed_at TIMESTAMP WITH TIME ZONE,
+    removed_at_estimated BOOLEAN DEFAULT false NOT NULL,
+    CONSTRAINT pk_index_membership_periods PRIMARY KEY (id),
+    CONSTRAINT fk_index_membership_periods_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE,
+    CONSTRAINT fk_index_membership_periods_ticker_id_tickers FOREIGN KEY(ticker_id) REFERENCES tickers (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_index_membership_periods_ticker ON index_membership_periods (ticker_id, index_id);
+CREATE UNIQUE INDEX uq_index_membership_periods_open ON index_membership_periods (index_id, ticker_id) WHERE removed_at IS NULL;
+-- Trigger index_tickers_membership_history (function record_index_membership) keeps it current.
+
+CREATE TABLE signal_provisional_closes (
+    event_id BIGINT NOT NULL,
+    horizon_bars INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    close_date DATE NOT NULL,
+    close_price DOUBLE PRECISION NOT NULL,
+    raw_return_pct DOUBLE PRECISION NOT NULL,
+    exit_return_pct DOUBLE PRECISION NOT NULL,
+    computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    CONSTRAINT pk_signal_provisional_closes PRIMARY KEY (event_id, horizon_bars),
+    CONSTRAINT ck_signal_provisional_closes_status_valid CHECK (status IN ('hit', 'miss')),
+    CONSTRAINT fk_signal_provisional_closes_event_id_signal_outcomes FOREIGN KEY(event_id, horizon_bars) REFERENCES signal_outcomes (event_id, horizon_bars) ON DELETE CASCADE
+);
+
 ```
 
 ---
@@ -1121,6 +1186,7 @@ CREATE TRIGGER score_shadow_rows_write_once BEFORE UPDATE OR DELETE ON score_sha
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.20.0 | 2026-12-18 | Revision `0019` (#355), expand-only: new `index_membership_periods` (filled by a trigger on `index_tickers`, backfilled from current memberships) and `signal_provisional_closes`; nullable `inactive_ticker_count` on `signal_bucket_stats` and `signal_market_ratings`, `provisional_close_count` on `signal_market_ratings`. No stored row is changed or deleted. |
 | 1.19.0 | 2026-12-17 | Revision `0018` (#372), expand-only: new `price_rescales` (dividend rewrite log with undo snapshot) and `price_rescale_reports`. No stored price changes until `DIVIDEND_REWRITE_ENABLED` is set or `python -m app.rescale repair --write` is run. Chained onto `0017`. |
 | 1.18.0 | 2026-12-16 | Revision `0017` (#351, #352, #353), expand-only: new `signal_market_ratings` table keyed by `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. Filled in the same pass as `signal_bucket_stats`; `signal_bucket_stats` stays untouched for `#342`. Chained onto `0016`. |
 | 1.17.0 | 2026-12-14 | Revision `0015` (hidden `score_v2` forward shadow, #342), expand-only: new write-once tables `score_shadow_days` and `score_shadow_rows`, filled after the daily JCI sync. Nothing is backfilled; no API route reads them. Chained onto `0014`. |

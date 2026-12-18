@@ -197,6 +197,17 @@
             "title": "Horizon",
             "type": "integer"
           },
+          "inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactive Ticker Count"
+          },
           "info_only": {
             "default": false,
             "title": "Info Only",
@@ -274,6 +285,28 @@
               }
             ],
             "title": "Market Excess Ci Low"
+          },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
           },
           "market_sample_count": {
             "anyOf": [
@@ -1110,6 +1143,28 @@
               }
             ],
             "title": "Market Excess Ci Low"
+          },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
           },
           "market_sample_count": {
             "anyOf": [
@@ -2004,6 +2059,28 @@
               }
             ],
             "title": "Market Excess Ci Low"
+          },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
           },
           "market_sample_count": {
             "anyOf": [
@@ -5381,6 +5458,17 @@
             "title": "Horizon Bars",
             "type": "integer"
           },
+          "inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactive Ticker Count"
+          },
           "info_only": {
             "default": false,
             "title": "Info Only",
@@ -5427,6 +5515,17 @@
             ],
             "title": "Profit Status",
             "type": "string"
+          },
+          "provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provisional Close Count"
           },
           "rating_market": {
             "title": "Rating Market",
@@ -6391,6 +6490,28 @@
             ],
             "title": "Market Excess Ci Low"
           },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
+          },
           "market_sample_count": {
             "anyOf": [
               {
@@ -6697,6 +6818,28 @@
               }
             ],
             "title": "Market Excess Ci Low"
+          },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
           },
           "market_sample_count": {
             "anyOf": [
@@ -7156,6 +7299,17 @@
             "title": "Horizon",
             "type": "integer"
           },
+          "inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactive Ticker Count"
+          },
           "info_only": {
             "default": false,
             "title": "Info Only",
@@ -7233,6 +7387,28 @@
               }
             ],
             "title": "Market Excess Ci Low"
+          },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
           },
           "market_sample_count": {
             "anyOf": [
@@ -8519,6 +8695,28 @@
               }
             ],
             "title": "Market Excess Ci Low"
+          },
+          "market_inactive_ticker_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Inactive Ticker Count"
+          },
+          "market_provisional_close_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Provisional Close Count"
           },
           "market_sample_count": {
             "anyOf": [

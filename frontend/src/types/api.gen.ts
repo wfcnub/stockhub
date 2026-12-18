@@ -1131,6 +1131,8 @@ export interface components {
             hits: number;
             /** Horizon */
             horizon: number;
+            /** Inactive Ticker Count */
+            inactive_ticker_count?: number | null;
             /**
              * Info Only
              * @default false
@@ -1156,6 +1158,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /** Misses */
@@ -1441,6 +1447,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /**
@@ -1808,6 +1818,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /** Name */
@@ -2885,6 +2899,8 @@ export interface components {
             excess_ci_low?: number | null;
             /** Horizon Bars */
             horizon_bars: number;
+            /** Inactive Ticker Count */
+            inactive_ticker_count?: number | null;
             /**
              * Info Only
              * @default false
@@ -2906,6 +2922,8 @@ export interface components {
              * @enum {string}
              */
             profit_status: "profitable" | "losing" | "unproven";
+            /** Provisional Close Count */
+            provisional_close_count?: number | null;
             /** Rating Market */
             rating_market: string;
             /** Rating Market Label */
@@ -3192,6 +3210,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /**
@@ -3307,6 +3329,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /**
@@ -3435,6 +3461,8 @@ export interface components {
             hits: number;
             /** Horizon */
             horizon: number;
+            /** Inactive Ticker Count */
+            inactive_ticker_count?: number | null;
             /**
              * Info Only
              * @default false
@@ -3460,6 +3488,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /** Matched Keys */
@@ -3915,6 +3947,10 @@ export interface components {
             market_excess_ci_high?: number | null;
             /** Market Excess Ci Low */
             market_excess_ci_low?: number | null;
+            /** Market Inactive Ticker Count */
+            market_inactive_ticker_count?: number | null;
+            /** Market Provisional Close Count */
+            market_provisional_close_count?: number | null;
             /** Market Sample Count */
             market_sample_count?: number | null;
             /** Name */

@@ -115,6 +115,7 @@ def _stats_row_to_dict(row: SignalBucketStats) -> dict[str, Any]:
         "low_sample": bool(row.low_sample),
         "horizon": int(row.horizon_bars),
         "edge_status": edge_status_of_row(row),
+        "inactive_ticker_count": row.inactive_ticker_count,
     }
 
 
@@ -427,6 +428,7 @@ def get_ticker_signal_history(
             fee_bps=out.fee_bps,
             mfe_pct=out.mfe_pct,
             mae_pct=out.mae_pct,
+            is_active=ticker.is_active,
         )
 
     full_rows_by_det: dict[str, list[_OutcomeRow]] = defaultdict(list)
@@ -739,6 +741,7 @@ def get_signals_summary(
             SignalOutcome.fee_bps,
             SignalOutcome.mfe_pct,
             SignalOutcome.mae_pct,
+            Ticker.is_active,
         )
         .join(SignalOutcome, SignalOutcome.event_id == SignalEvent.id)
         .join(Ticker, Ticker.id == SignalEvent.ticker_id)
@@ -787,6 +790,7 @@ def get_signals_summary(
             fee_bps=float(r.fee_bps),
             mfe_pct=float(r.mfe_pct) if r.mfe_pct is not None else None,
             mae_pct=float(r.mae_pct) if r.mae_pct is not None else None,
+            is_active=bool(r.is_active),
         )
         for r in raw_rows
     ]

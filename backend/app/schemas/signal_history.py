@@ -36,6 +36,7 @@ class AuditStatsResponse(BaseModel):
     baseline_excess_ci_high: float | None = None
     low_sample: bool
     horizon: int
+    inactive_ticker_count: int | None = None
     edge_status: EdgeStatusLiteral = "unproven"
     rating_market: str | None = None
     rating_market_label: str | None = None
@@ -53,6 +54,8 @@ class AuditStatsResponse(BaseModel):
     market_excess_ci_low: float | None = None
     market_excess_ci_high: float | None = None
     stock_avg_return_pct: float | None = None
+    market_inactive_ticker_count: int | None = None
+    market_provisional_close_count: int | None = None
 
 
 class SimilarAuditStatsResponse(AuditStatsResponse):
@@ -93,6 +96,8 @@ class MarketRatingItemResponse(BaseModel):
     profit_status: ProfitStatusLiteral = "unproven"
     actionable: bool = False
     info_only: bool = False
+    inactive_ticker_count: int | None = None
+    provisional_close_count: int | None = None
 
 
 class DetectorStrategyResponse(BaseModel):
@@ -182,6 +187,8 @@ class SignalHistoryEventResponse(BaseModel):
     market_excess_ci_low: float | None = None
     market_excess_ci_high: float | None = None
     stock_avg_return_pct: float | None = None
+    market_inactive_ticker_count: int | None = None
+    market_provisional_close_count: int | None = None
 
 
 class TickerSignalHistoryResponse(BaseModel):
@@ -327,6 +334,8 @@ class ConfluenceSignalResponse(BaseModel):
     market_excess_ci_low: float | None = None
     market_excess_ci_high: float | None = None
     stock_avg_return_pct: float | None = None
+    market_inactive_ticker_count: int | None = None
+    market_provisional_close_count: int | None = None
 
 
 class ConfluenceItemResponse(BaseModel):

@@ -74,6 +74,14 @@ Approved by Aditya on 2026-12-09 (Revised Joint Plan v2). Quant rules signed off
 | Triangle | `direction` (`bullish`, `bearish`), `confidence_tier` (`high` >= 75, `mid` 50-74, `low` < 50), `volume_tier` (`high` >= 1.2x, `normal` 0.7-1.2x, `low` < 0.7x) |
 | Future detectors | Up to 3 registered keys (`bucket_key_1..3`) |
 
+### Stocks that leave the market (#355)
+
+- **Nothing is deleted.** A ticker that leaves an index keeps its prices, signals and outcomes, and stays in every track record. `index_membership_periods` records each stay.
+- **Stopped trading** is judged by traded volume: 20 stored bars with volume 0 after the last traded bar (a suspension), or, for IDX only (its list is the whole exchange), off the list while the exchange has traded 20 sessions since the stock's last trade. Missing bars alone never stop a listed stock. 20 sessions is our assumption, not an exchange rule. Equities and ETFs only.
+- **Provisional close.** Each open outcome on such a stock, with a signal dated before the last trade, is closed at the last traded close (`hit` if the net return is positive, else `miss`; same fee as the outcome). It is recomputed on every stats rebuild, so it disappears when trading resumes.
+- **Where it counts.** Only `signal_market_ratings` (#351-#353). `signal_outcomes` and the legacy `signal_bucket_stats` numbers are unchanged, because the #342 shadow reads them.
+- **Limits.** The last traded price can flatter a real delisting, where holders may recover less or nothing. A stock dropped from a selective index that keeps trading is no longer fetched, so its open signals stay `pending`.
+
 ## 3. Storage (#132 — shipped in `DB_DESIGN.md` v1.4.0, migration `0003`)
 
 Signals are persisted, not computed per request. A full-history scan costs about 3-6 s per ticker for two detectors on 2 vCPU (Shinobu's measurement, 2026-12-09). That is too slow for chart switching, and market-wide buckets need every ticker.
