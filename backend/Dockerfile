@@ -33,7 +33,11 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 # Debian security updates (the base tag lags behind them), and no pip: the app runs from /opt/venv
 # (built by uv), and the base image's pip vendors packages that the release Trivy gate flags.
-RUN apt-get update \
+# release.yml passes a new OS_UPDATES value per run: without it the build cache can reuse a layer
+# from before the latest security updates.
+ARG OS_UPDATES=cached
+RUN echo "OS updates: ${OS_UPDATES}" \
+ && apt-get update \
  && apt-get -y upgrade \
  && rm -rf /var/lib/apt/lists/* \
  && python -m pip uninstall -y pip \

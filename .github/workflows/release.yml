@@ -75,6 +75,7 @@ jobs:
             type=raw,value=edge,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+      # OS_UPDATES is the same in this build and in Push, so Push reuses the layers that were scanned.
       - name: Build locally for the scan
         if: steps.detect.outputs.build == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -83,7 +84,9 @@ jobs:
           load: true
           push: false
           tags: scan/${{ matrix.name }}:ci
-          build-args: ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.version.outputs.app_version) || '' }}
+          build-args: |
+            OS_UPDATES=${{ github.run_id }}-${{ github.run_attempt }}
+            ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.version.outputs.app_version) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
       - name: Verify backend version matches release ref
@@ -140,7 +143,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.version.outputs.app_version) || '' }}
+          build-args: |
+            OS_UPDATES=${{ github.run_id }}-${{ github.run_attempt }}
+            ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.version.outputs.app_version) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           provenance: mode=max
           sbom: true

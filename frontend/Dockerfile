@@ -38,8 +38,11 @@ ENV NODE_ENV=production \
     PORT=3000 \
     BACKEND_INTERNAL_URL=http://backend:8000
 # The runner only needs node: drop the bundled npm, npx, yarn and corepack (npm's own tar is flagged by
-# the release Trivy gate), and apply Alpine security updates.
-RUN apk upgrade --no-cache \
+# the release Trivy gate), and apply Alpine security updates. release.yml passes a new OS_UPDATES value
+# per run: without it the build cache can reuse a layer from before the latest security updates.
+ARG OS_UPDATES=cached
+RUN echo "OS updates: ${OS_UPDATES}" \
+ && apk upgrade --no-cache \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
