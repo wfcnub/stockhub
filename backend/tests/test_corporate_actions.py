@@ -125,6 +125,7 @@ def test_classify_split(prev, close, ratio, expected):
         ([1000.0, 500.0, 495.0], 5.0, None),  # a halved price is not a 1:5 step
         ([1000.0, 750.0, 740.0], 1.25, None),  # ratio too small to search for
         ([0.0, 500.0, 100.0, 21.0], 5.0, 2),  # the jump nearest to the ratio wins
+        ([826.6, 826.6, 562.1, 784.5], 1.5, None),  # BPFI 2022-01-31: one odd bar that recovers
         ([], 5.0, None),
     ],
 )
@@ -241,6 +242,25 @@ def test_split_checks_find_a_step_before_the_ex_date(db_session: Session):
         select(DailyPrice.close).where(DailyPrice.ticker_id == stored.id).order_by(DailyPrice.date)
     ).all()
     assert prices == list(PRDA_CLOSES.values())  # detection only
+
+
+def test_split_checks_ignore_one_odd_bar_before_the_ex_date(db_session: Session):
+    """BPFI (#372): Yahoo itself has one low close on the last bar before the 3:2 ex-date."""
+    ex = date(2022, 2, 2)
+    t = _ticker(
+        db_session,
+        "BPFI",
+        {
+            date(2022, 1, 27): 826.6,
+            date(2022, 1, 28): 826.6,
+            date(2022, 1, 31): 562.1,
+            ex: 784.5,
+            date(2022, 2, 3): 748.5,
+        },
+    )
+    store_actions(db_session, t.id, [(ex, "split", 1.5)])
+    (check,) = split_checks(db_session, [t])
+    assert (check.status, check.step_date) == (CONSISTENT, None)
 
 
 def test_split_checks_ignore_a_normal_drop_before_the_ex_date(db_session: Session):

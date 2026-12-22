@@ -89,7 +89,9 @@ def classify_split(prev_close: float | None, close: float | None, ratio: float) 
 def find_split_step(closes: Sequence[float], ratio: float) -> int | None:
     """Index of the first bar after a one-bar jump by about ``ratio``, or None.
 
-    ``closes`` are consecutive traded closes, oldest first. The jump nearest to the ratio wins.
+    ``closes`` are consecutive traded closes, oldest first. A jump counts only when the last close
+    is still on the new scale: one odd bar that recovers (BPFI 2022-01-31) is no split step. The
+    jump nearest to the ratio wins.
     """
     if ratio <= 0 or max(ratio, 1 / ratio) < MIN_STEP_RATIO:
         return None
@@ -99,7 +101,9 @@ def find_split_step(closes: Sequence[float], ratio: float) -> int | None:
         if prev <= 0 or close <= 0:
             continue
         miss = abs(math.log(prev / close) - math.log(ratio))
-        if miss <= STEP_TOLERANCE and (best is None or miss < best[0]):
+        if miss > STEP_TOLERANCE or classify_split(prev, closes[-1], ratio) != UNADJUSTED:
+            continue
+        if best is None or miss < best[0]:
             best = (miss, i)
     return best[1] if best else None
 
@@ -169,7 +173,8 @@ def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
         status = classify_split(prev_close, close, ratio)
         step_date = after.date if status == UNADJUSTED else None
         if status == CONSISTENT:
-            closes = [float(bar.close) for bar in before]
+            # The bar after the ex-date only shows whether a jump lasted; it is no jump itself here.
+            closes = [*(float(bar.close) for bar in before), close]
             step = find_split_step(closes, ratio)
             if step is not None:
                 status, step_date = UNADJUSTED, before[step].date
