@@ -44,7 +44,7 @@ class PriceRescale(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     undone_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
-    # Prior values of the bars, signals and outcomes this row changed.
+    # Prior values of the bars, signals and outcomes this row changed; {} once cleared (#380).
     snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
     __table_args__ = (

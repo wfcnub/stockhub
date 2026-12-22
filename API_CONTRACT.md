@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.35.2)
+# StockHub API Contract (v1.35.3)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1732,7 +1732,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 - `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
 - `last_run_at` is the latest finished (`completed`, `failed` or `cancelled`) sync job in scope; `null` before the first.
 - The lookback window is `DATA_HEALTH_LOOKBACK_DAYS` (default 30). A market's sessions are the days on which at least half of its listings in scope have a bar, so exchange holidays are never gaps. `sync_missed` skips weekends (except for `crypto`/`fx`, which trade every day) and the dates in `MARKET_HOLIDAYS`.
-- CLI: `python -m app.health check|latest [--index JCI] [--format json|kv] [--strict]`. `check` first prunes `price_revisions` older than `DATA_HEALTH_RETENTION_DAYS`; `latest` is read-only. `--format kv` prints one log line. With `--strict` the exit code is 1 on `fail` and 2 on `warn`; 3 means the index is unknown.
+- CLI: `python -m app.health check|latest [--index JCI] [--format json|kv] [--strict]`. `check` first prunes `price_revisions` older than `DATA_HEALTH_RETENTION_DAYS` (`pruned_revisions`) and clears the undo data of dividend rewrites older than `DIVIDEND_SNAPSHOT_RETENTION_DAYS` (`cleared_rewrite_snapshots`, #380); `latest` is read-only. `--format kv` prints one log line. With `--strict` the exit code is 1 on `fail` and 2 on `warn`; 3 means the index is unknown.
 
 ---
 
@@ -1944,6 +1944,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.35.3 | 2026-12-22 | CLI only (#380): `python -m app.health check` also prints `cleared_rewrite_snapshots`. No endpoint changes. |
 | 1.35.2 | 2026-12-22 | No shape change (#381): the `dividend_rewrites` data-health check now reports tickers held by a limit per market, not per run over all markets. |
 | 1.35.1 | 2026-12-22 | Corporate actions `history` and `python -m app.actions check` (#372): a jump by the split ratio in the last 20 traded bars before the ex-date now also reads as `unadjusted` (PRDA, split 2026-12-18, jump at 2026-12-10). Same fields. |
 | 1.35.0 | 2026-12-18 | Additive (#355): `inactive_ticker_count` on audit stats and market rating items, `provisional_close_count` on market rating items, and `market_inactive_ticker_count` / `market_provisional_close_count` beside the other `market_*` fields. Open signals on stocks that stopped trading now count in the market ratings. |

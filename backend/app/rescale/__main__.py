@@ -9,6 +9,8 @@
 
 ``early-signals`` counts, by market and detector, the signals a scan created after an ex-date bar
 was stored but before the older bars were rescaled (#381). It is read-only.
+``undo`` works for ``DIVIDEND_SNAPSHOT_RETENTION_DAYS`` (default 90) after the rewrite; then
+``python -m app.health check`` clears the saved values and ``log`` shows ``can_undo`` no (#380).
 ``repair`` is a dry run unless ``--write`` is given. Output is counts only. Exit codes: 0 ok;
 1 refused or unknown; 2 some tickers have a problem and were not changed.
 """
@@ -55,6 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     from sqlalchemy import select
+    from sqlalchemy.orm import defer
 
     from app.db.database import SessionLocal
     from app.models import Index, Ticker, in_index
@@ -78,7 +81,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "log":
             with SessionLocal() as db:
                 query = (
-                    select(PriceRescale, Ticker.symbol)
+                    select(PriceRescale, Ticker.symbol, PriceRescale.snapshot.has_key("prices"))
+                    .options(defer(PriceRescale.snapshot))
                     .join(Ticker, Ticker.id == PriceRescale.ticker_id)
                     .order_by(PriceRescale.id)
                 )
@@ -87,8 +91,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if index is None:
                         raise repair.RepairError(f"index {args.index_code} not found")
                     query = query.where(in_index(index.id, active_only=False))
-                print("id ticker ex_date first_date last_date bars signals outcomes source undone")
-                for row, symbol in db.execute(query).all():
+                print(
+                    "id ticker ex_date first_date last_date bars signals outcomes source undone "
+                    "can_undo"
+                )
+                for row, symbol, has_snapshot in db.execute(query).all():
                     print(
                         row.id,
                         symbol,
@@ -100,6 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         row.outcome_count,
                         row.source,
                         "yes" if row.undone_at else "no",
+                        "yes" if has_snapshot and not row.undone_at else "no",
                     )
             return 0
         results = repair.run_repair(

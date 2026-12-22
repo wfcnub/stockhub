@@ -6,7 +6,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import ColumnElement, Table, delete, func, or_, select, update
@@ -509,6 +509,23 @@ def regrade(db: Session, ticker: Ticker, applied: Sequence[Applied]) -> None:
     db.flush()
 
 
+def clear_old_snapshots(db: Session, now: datetime | None = None) -> int:
+    """Empty the undo data of rewrites past the retention (#380); returns the count.
+
+    The log row stays, so its dividend is still applied at most once.
+    """
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=settings.DIVIDEND_SNAPSHOT_RETENTION_DAYS)
+    result: Any = db.execute(
+        update(PriceRescale)
+        .where(PriceRescale.applied_at < cutoff, PriceRescale.snapshot.has_key("prices"))
+        .values(snapshot={})
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return int(result.rowcount or 0)
+
+
 def undo(db: Session, log_id: int) -> PriceRescale:
     """Restore the bars, signal levels and outcomes of one log row.
 
@@ -519,6 +536,11 @@ def undo(db: Session, log_id: int) -> PriceRescale:
         raise UndoError(f"no log row {log_id}")
     if log.undone_at is not None:
         raise UndoError(f"log row {log_id} is already undone")
+    if "prices" not in log.snapshot:
+        raise UndoError(
+            f"log row {log_id} can no longer be undone: its saved values were cleared after "
+            f"{settings.DIVIDEND_SNAPSHOT_RETENTION_DAYS} days"
+        )
     later = db.scalars(
         select(PriceRescale.id).where(
             PriceRescale.ticker_id == log.ticker_id,
