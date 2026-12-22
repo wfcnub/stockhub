@@ -21,6 +21,7 @@ import {
   toEdgeStatus,
   buildSignalMarkers,
   describeTrackRecordEdge,
+  formatCompactEdgeCell,
   findEventForChartInteraction,
   formatSignedPct,
   formatWinRateDisplay,
@@ -40,6 +41,8 @@ function makeStats(overrides: Partial<AuditStats> = {}): AuditStats {
     win_rate_ci_high: 0.74,
     expectancy_pct: 1.2,
     baseline_excess_pct: 0.5,
+    baseline_excess_ci_low: -0.3,
+    baseline_excess_ci_high: 1.3,
     ci_low: -0.4,
     ci_high: 1.4,
     invalidation_rate: 0.1,
@@ -79,22 +82,49 @@ describe('formatWinRateDisplay', () => {
 
 describe('describeTrackRecordEdge', () => {
   it('phrases CI crossing 0 honestly as no measurable edge', () => {
-    const desc = describeTrackRecordEdge(makeStats({ baseline_excess_pct: 0.25, ci_low: -0.8, ci_high: 1.3 }));
+    const desc = describeTrackRecordEdge(
+      makeStats({ baseline_excess_pct: 0.25, baseline_excess_ci_low: -0.8, baseline_excess_ci_high: 1.3 }),
+    );
     expect(desc.verdict).toBe('neutral');
     expect(desc.label).toBe('No measurable edge');
     expect(desc.detail).toContain('+0.25% vs random');
   });
 
   it('phrases CI below 0 honestly as worse than random days', () => {
-    const desc = describeTrackRecordEdge(makeStats({ baseline_excess_pct: -1.35, ci_low: -2.1, ci_high: -0.6 }));
+    const desc = describeTrackRecordEdge(
+      makeStats({ baseline_excess_pct: -1.35, baseline_excess_ci_low: -2.1, baseline_excess_ci_high: -0.6 }),
+    );
     expect(desc.verdict).toBe('negative');
     expect(desc.label).toBe('Worse than random days');
   });
 
-  it('phrases CI above 0 as outperforms random days', () => {
-    const desc = describeTrackRecordEdge(makeStats({ baseline_excess_pct: 2.1, ci_low: 0.9, ci_high: 3.3 }));
-    expect(desc.verdict).toBe('positive');
-    expect(desc.label).toBe('Outperforms random days');
+  // Each case: excess range, net range, expected verdict and label (#351).
+  it.each([
+    ['both ranges above 0', [0.9, 3.3], [0.4, 2.8], 'positive', 'Outperforms random days'],
+    ['excess above 0, net crosses 0', [0.9, 3.3], [-0.4, 1.4], 'neutral', 'Beats random entries, profit not proven'],
+    ['excess above 0, net below 0', [0.71, 1.15], [-1.53, -1.28], 'neutral', 'Loses less than random'],
+    ['excess below 0, net above 0', [-0.55, -0.25], [0.51, 0.75], 'negative', 'Worse than random days'],
+    ['excess crosses 0, net above 0', [-0.2, 0.3], [0.51, 0.75], 'neutral', 'No measurable edge'],
+    ['excess crosses 0, net below 0', [-0.2, 0.3], [-1.5, -1.2], 'neutral', 'No measurable edge'],
+  ] as const)('takes the verdict from the excess range: %s', (_name, excess, net, verdict, label) => {
+    const stats = makeStats({
+      baseline_excess_pct: (excess[0] + excess[1]) / 2,
+      baseline_excess_ci_low: excess[0],
+      baseline_excess_ci_high: excess[1],
+      ci_low: net[0],
+      ci_high: net[1],
+    });
+    const desc = describeTrackRecordEdge(stats);
+    expect(desc).toMatchObject({ verdict, label });
+    expect(desc.detail).toContain(`95% CI ${formatSignedPct(excess[0])} to ${formatSignedPct(excess[1])}`);
+    expect(formatCompactEdgeCell(stats)).toMatchObject({ verdict, secondary: label });
+  });
+
+  it('shows no range and no verdict when the API sends no excess range', () => {
+    const desc = describeTrackRecordEdge(
+      makeStats({ baseline_excess_ci_low: null, baseline_excess_ci_high: null, ci_low: 0.9, ci_high: 3.3 }),
+    );
+    expect(desc).toEqual({ verdict: 'neutral', label: 'No measurable edge', detail: '+0.50% vs random (n=40)' });
   });
 
   it('handles null or empty stats', () => {

@@ -103,7 +103,10 @@ export type TrackRecordVerdict = 'positive' | 'neutral' | 'negative' | 'empty';
 
 export interface TrackRecordDescription {
   verdict: TrackRecordVerdict;
-  /** Honest plain-English label: "No measurable edge", "Worse than random days", "Outperforms random days", or "No resolved sample yet". */
+  /**
+   * Honest plain-English label: "No measurable edge", "Worse than random days", "Outperforms random days",
+   * "Loses less than random", "Beats random entries, profit not proven" or "No resolved sample yet".
+   */
   label: string;
   /** Formatted excess + 95% CI + n string when stats exist. */
   detail: string | null;
@@ -118,23 +121,28 @@ export function describeTrackRecordEdge(stats: AuditStats | null | undefined): T
     };
   }
 
+  // `baseline_excess_ci_*` is the range of this excess; `ci_low`/`ci_high` belong to the net return (#351).
+  const low = stats.baseline_excess_ci_low ?? null;
+  const high = stats.baseline_excess_ci_high ?? null;
   const excess = formatSignedPct(stats.baseline_excess_pct, 2);
-  const ciPart =
-    stats.ci_low !== null && stats.ci_high !== null
-      ? `95% CI ${formatSignedPct(stats.ci_low, 2)} to ${formatSignedPct(stats.ci_high, 2)}`
-      : null;
-  const detail = ciPart ? `${excess} vs random (${ciPart}, n=${stats.n})` : `${excess} vs random (n=${stats.n})`;
+  const hasRange = low !== null && high !== null;
+  const detail = hasRange
+    ? `${excess} vs random (95% CI ${formatSignedPct(low, 2)} to ${formatSignedPct(high, 2)}, n=${stats.n})`
+    : `${excess} vs random (n=${stats.n})`;
 
-  if (stats.ci_low !== null && stats.ci_high !== null) {
-    if (stats.ci_high < 0) {
-      return { verdict: 'negative', label: 'Worse than random days', detail };
+  if (hasRange && high < 0) {
+    return { verdict: 'negative', label: 'Worse than random days', detail };
+  }
+  if (hasRange && low > 0) {
+    // Beating random is not making money: only a net range above zero reads as positive (#351).
+    if (stats.ci_high !== null && stats.ci_high < 0) {
+      return { verdict: 'neutral', label: LOSES_LESS_THAN_RANDOM_LABEL, detail };
     }
-    if (stats.ci_low > 0) {
+    if (stats.ci_low !== null && stats.ci_low > 0) {
       return { verdict: 'positive', label: 'Outperforms random days', detail };
     }
-    return { verdict: 'neutral', label: 'No measurable edge', detail };
+    return { verdict: 'neutral', label: EDGE_UNPROVEN_PROFIT_LABEL, detail };
   }
-
   return { verdict: 'neutral', label: 'No measurable edge', detail };
 }
 
