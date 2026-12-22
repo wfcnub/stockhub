@@ -21,6 +21,8 @@ every active index):
 - ``sync_missed``: active indexes whose latest successful sync is older than a trading day's
   bar cutoff, once ``DATA_HEALTH_SYNC_GRACE_MINUTES`` have passed after it. ``count`` is the
   most trading days missed by one index; the samples are index codes.
+- ``jobs`` (#360): results of the scheduled server jobs, from their status files (see
+  ``app.health.jobs``). Left out while ``JOB_STATUS_DIR`` is empty.
 
 There is no holiday table. The trading calendar for the first two checks is derived from the
 bars themselves: a day is a session of a market when at least half of its listings in scope
@@ -41,6 +43,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.health.jobs import needs_attention, read_jobs
 from app.macro.series import (
     EXCHANGE_BROAD_INDEX,
     INDEX_LEVEL_SERIES,
@@ -75,6 +78,7 @@ CHECK_IDS = (
     "late_macro_series",
     "obsolete_corrections",
     "dividend_rewrites",
+    "jobs",
 )
 THRESHOLDS: dict[str, dict[str, int]] = {
     "stale_bars": {"warn": 1, "fail": 20},
@@ -90,6 +94,8 @@ THRESHOLDS: dict[str, dict[str, int]] = {
     "obsolete_corrections": {"warn": 1, "fail": 999},
     # Dividend rewrites that were needed but not done (#372).
     "dividend_rewrites": {"warn": 1, "fail": 999},
+    # Scheduled jobs that need attention (#360): one row can never fail the whole report.
+    "jobs": {"warn": 1, "fail": 999},
 }
 MAX_SAMPLES = 10
 # stale_bars skips a ticker whose last this-many stored bars all traded zero volume (suspended).
@@ -123,7 +129,13 @@ def _status(check_id: str, count: int) -> str:
     return "ok"
 
 
-def _check(check_id: str, count: int, samples: Sequence[str], detail: str | None) -> dict:
+def _check(
+    check_id: str,
+    count: int,
+    samples: Sequence[str],
+    detail: str | None,
+    jobs: list[dict] | None = None,
+) -> dict:
     return {
         "id": check_id,
         "status": _status(check_id, count),
@@ -131,6 +143,7 @@ def _check(check_id: str, count: int, samples: Sequence[str], detail: str | None
         "threshold": dict(THRESHOLDS[check_id]),
         "sample_tickers": list(samples[:MAX_SAMPLES]),
         "detail": detail,
+        "jobs": jobs,
     }
 
 
@@ -629,12 +642,16 @@ def run_data_checks(db: Session, index: Index | None = None, now: datetime | Non
                 "late_macro_series",
                 "obsolete_corrections",
                 "dividend_rewrites",
+                "jobs",
             )
         ]
     checks.append(_sync_missed(db, indexes, now))
     checks.append(_late_macro_series(db, now))
     checks.append(_obsolete_corrections(db, index))
     checks.append(_dividend_rewrites(db, listings))
+    if settings.JOB_STATUS_DIR:
+        rows = read_jobs(settings.JOB_STATUS_DIR, now)
+        checks.append(_check("jobs", sum(map(needs_attention, rows)), [], None, rows))
     return {
         "generated_at": now,
         "last_run_at": last_run_at(db, index),

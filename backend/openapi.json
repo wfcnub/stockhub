@@ -1368,7 +1368,7 @@
       "DataHealthCheck": {
         "properties": {
           "count": {
-            "description": "Affected tickers; for sync_missed the most trading days missed by one index",
+            "description": "Affected tickers; for sync_missed the most trading days missed by one index; for jobs the rows that need attention",
             "title": "Count",
             "type": "integer"
           },
@@ -1384,9 +1384,24 @@
             "title": "Detail"
           },
           "id": {
-            "description": "stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed | late_macro_series | obsolete_corrections | dividend_rewrites; clients should show unknown ids as they are",
+            "description": "stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed | late_macro_series | obsolete_corrections | dividend_rewrites | jobs; clients should show unknown ids as they are",
             "title": "Id",
             "type": "string"
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ScheduledJob"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for the jobs check",
+            "title": "Jobs"
           },
           "sample_tickers": {
             "description": "At most 10 symbols (index codes for sync_missed, series codes for late_macro_series)",
@@ -5991,6 +6006,85 @@
         "title": "RootResponse",
         "type": "object"
       },
+      "ScheduledJob": {
+        "description": "The last known result of one scheduled server job (#360).",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For disk-check the time of the check",
+            "title": "Ended At"
+          },
+          "job": {
+            "description": "Job name, e.g. sync-jci, backup or disk-check",
+            "title": "Job",
+            "type": "string"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "End of the last run that went well",
+            "title": "Last Ok At"
+          },
+          "missed": {
+            "description": "A run that went well is overdue",
+            "title": "Missed",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "description": "warn and critical only for disk-check (free disk space). unknown: no readable status file",
+            "enum": [
+              "running",
+              "ok",
+              "failed",
+              "killed",
+              "timeout",
+              "skipped_low_disk",
+              "unknown",
+              "warn",
+              "critical"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job",
+          "state",
+          "started_at",
+          "ended_at",
+          "last_ok_at",
+          "missed"
+        ],
+        "title": "ScheduledJob",
+        "type": "object"
+      },
       "ScreenerPresetResponse": {
         "description": "Returned for `preset=bullish_divergence` (not implemented yet: always empty).",
         "properties": {
@@ -10330,7 +10424,7 @@
     },
     "/api/v1/health/data": {
       "get": {
-        "description": "Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites\nand missed syncs. The overall status is the worst check status.",
+        "description": "Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites,\nmissed syncs and results of the scheduled jobs. The overall status is the worst check status.",
         "operationId": "data_health_api_v1_health_data_get",
         "parameters": [
           {

@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     # in MARKET_BAR_FINAL_AFTER, e.g. "IDX", "US_EQ"). Only sync_missed needs them: the other
     # checks derive the trading calendar from the bars themselves.
     MARKET_HOLIDAYS: Annotated[dict[str, list[date]], NoDecode] = {}
+    # Folder with the status files of the scheduled server jobs (#360), only read. Empty: the
+    # `jobs` data-health check is left out.
+    JOB_STATUS_DIR: str = ""
     # A job still `pending` this long after creation, with no worker holding its lock,
     # is treated as abandoned.
     SYNC_PENDING_GRACE_SECONDS: int = 300

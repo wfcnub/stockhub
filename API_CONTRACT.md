@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.35.3)
+# StockHub API Contract (v1.36.0)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1711,7 +1711,15 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
     {"id": "price_spikes", "status": "ok", "count": 0, "threshold": {"warn": 1, "fail": 5},
      "sample_tickers": [], "detail": null},
     {"id": "sync_missed", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 2},
-     "sample_tickers": ["JCI"], "detail": "Trading days missed: JCI 1 (last 2026-12-09T10:37:00+00:00)."}
+     "sample_tickers": ["JCI"], "detail": "Trading days missed: JCI 1 (last 2026-12-09T10:37:00+00:00)."},
+    {"id": "jobs", "status": "warn", "count": 1, "threshold": {"warn": 1, "fail": 999},
+     "sample_tickers": [], "detail": null,
+     "jobs": [
+       {"job": "backup", "state": "failed", "started_at": "2026-12-09T17:30:00Z", "ended_at": "2026-12-09T17:31:12Z",
+        "last_ok_at": "2026-12-08T17:34:40Z", "missed": false},
+       {"job": "disk-check", "state": "ok", "started_at": null, "ended_at": "2026-12-10T10:30:01Z",
+        "last_ok_at": null, "missed": false}
+     ]}
   ]
 }
 ```
@@ -1727,9 +1735,12 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 | `late_macro_series` | daily series | Seeded daily macro series (`frequency='daily'`) more than 1 expected session behind (`warn` at 1; #356). Index levels and US-clocked series count the days on which that market traded (from stored prices), so exchange holidays are not late; the others count weekdays, crypto every day. Samples are series codes |
 | `obsolete_corrections` | corrections | Versioned price corrections (#350) whose upstream defect was absent on the latest spanning sync, so the entry can be retired (`warn` at 1) |
 | `dividend_rewrites` | tickers | A dividend price step that was reported instead of rewritten (#372): the price ratio and the dividend formula disagree, a shift without a dividend, a split, or more tickers of one market than `DIVIDEND_REWRITE_MAX_TICKERS_<MARKET>` in one run (#381). `warn` at 1. `detail` names the reason and date per ticker. Empty while `DIVIDEND_REWRITE_ENABLED` is off and no repair was run |
+| `jobs` | jobs | Scheduled server jobs that need attention (#360): the last run ended `failed`, `killed`, `timeout` or `skipped_low_disk`, the status is `unknown`, a good run is overdue (`missed`), or the free disk space is `warn` or `critical`. `warn` at 1, never `fail`. The rows are in `jobs`; the result is the same for every `index` |
 
 - `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
 - `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
+- `jobs` is `null` on every check except `jobs` (the example leaves the `null`s out). There it holds `{job, state, started_at, ended_at, last_ok_at, missed}` per job, rows that need attention first, then by name. All times can be `null`. `state` is `running`, `ok`, `failed`, `killed`, `timeout`, `skipped_low_disk` or `unknown`; for `disk-check` it is `ok`, `warn`, `critical` or `unknown`, `ended_at` is the time of the check, and `missed` means that check is more than 48 hours old.
+- The job results come from status files that `deploy/bin/job-record` writes into `JOB_STATUS_DIR`. While that setting is empty the check is left out. Once it is set, `sync-jci`, `sync-us`, `backup`, `data-jobs` and `disk-check` always have a row, `unknown` without a readable file; `sync-hk`, `sync-jp`, `sync-my`, `sync-sg`, `restore-test` and `deploy` appear once they have a file. A file with any bad value is `unknown`. Exit codes, disk sizes and paths are never returned.
 - `last_run_at` is the latest finished (`completed`, `failed` or `cancelled`) sync job in scope; `null` before the first.
 - The lookback window is `DATA_HEALTH_LOOKBACK_DAYS` (default 30). A market's sessions are the days on which at least half of its listings in scope have a bar, so exchange holidays are never gaps. `sync_missed` skips weekends (except for `crypto`/`fx`, which trade every day) and the dates in `MARKET_HOLIDAYS`.
 - CLI: `python -m app.health check|latest [--index JCI] [--format json|kv] [--strict]`. `check` first prunes `price_revisions` older than `DATA_HEALTH_RETENTION_DAYS` (`pruned_revisions`) and clears the undo data of dividend rewrites older than `DIVIDEND_SNAPSHOT_RETENTION_DAYS` (`cleared_rewrite_snapshots`, #380); `latest` is read-only. `--format kv` prints one log line. With `--strict` the exit code is 1 on `fail` and 2 on `warn`; 3 means the index is unknown.
@@ -1944,6 +1955,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.36.0 | 2026-12-22 | Additive (#360): `GET /health/data` gets the check `jobs` (results of the scheduled server jobs) and every check gets the field `jobs`, `null` on the other checks. The check is left out while `JOB_STATUS_DIR` is not set. |
 | 1.35.3 | 2026-12-22 | CLI only (#380): `python -m app.health check` also prints `cleared_rewrite_snapshots`. No endpoint changes. |
 | 1.35.2 | 2026-12-22 | No shape change (#381): the `dividend_rewrites` data-health check now reports tickers held by a limit per market, not per run over all markets. |
 | 1.35.1 | 2026-12-22 | Corporate actions `history` and `python -m app.actions check` (#372): a jump by the split ratio in the last 20 traded bars before the ex-date now also reads as `unadjusted` (PRDA, split 2026-12-18, jump at 2026-12-10). Same fields. |
