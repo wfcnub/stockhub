@@ -333,8 +333,9 @@ def rebuild_bucket_stats(
 
     Stopped stocks (#355): the provisional closes are recomputed first and counted by
     ``signal_market_ratings`` only; ``signal_bucket_stats`` still sees those outcomes as pending.
+    Stops, restarts and counts by market are logged after the commit (#385).
     """
-    refresh_provisional_closes(db, detector_ids=detector_ids)
+    provisional_report = refresh_provisional_closes(db, detector_ids=detector_ids)
 
     base = (
         select(
@@ -588,4 +589,5 @@ def rebuild_bucket_stats(
             db.expunge(mr_row)
 
     db.commit()
+    provisional_report.log()  # only a committed rebuild is reported (#385)
     return inserted
