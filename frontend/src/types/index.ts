@@ -432,6 +432,6 @@ export interface DataHealthJob {
   missed?: boolean;
 }
 /** One check. `id` is a plain string: a newer backend may add checks, which the UI shows by id. */
-export type DataHealthCheck = Schemas['DataHealthCheck'] & { jobs?: DataHealthJob[] | null };
+export type DataHealthCheck = Omit<Schemas['DataHealthCheck'], 'jobs'> & { jobs?: DataHealthJob[] | null };
 export type DataHealthResponse = Omit<Schemas['DataHealthResponse'], 'checks'> & { checks: DataHealthCheck[] };
 export type DataHealthStatus = DataHealthResponse['status'];
