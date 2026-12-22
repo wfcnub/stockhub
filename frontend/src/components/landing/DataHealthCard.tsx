@@ -4,17 +4,19 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Activity } from 'lucide-react';
-import type { DataHealthStatus } from '@/types';
+import type { DataHealthJob, DataHealthStatus } from '@/types';
 import { ApiError } from '@/lib/api';
 import { dataHealthQuery, indexesQuery } from '@/lib/queries';
 import {
   DATA_HEALTH_STATUS_CLASSES,
   DATA_HEALTH_STATUS_LABEL,
   dataHealthCheckCopy,
+  dataHealthJobRows,
   dataHealthSampleKind,
-  describeThreshold,
+  describeCount,
   hiddenSampleCount,
   sortDataHealthChecks,
+  visibleDataHealthChecks,
 } from '@/lib/dataHealth';
 import { formatDateTimeWib, formatInteger } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
@@ -39,9 +41,30 @@ function StatusBadge({ status, className }: { status: DataHealthStatus; classNam
   );
 }
 
+/** One line per scheduled job (#360), such as "Backup: ok, 22 Dec 2026, 00:41 WIB". */
+function JobList({ jobs }: { jobs: readonly DataHealthJob[] }) {
+  return (
+    <ul className="grid gap-x-8 gap-y-2 text-xs sm:grid-cols-2" aria-label="Scheduled jobs">
+      {dataHealthJobRows(jobs).map((row) => (
+        <li key={row.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="data-health-job">
+          <span className="font-medium">{row.label}:</span>
+          <Badge
+            variant="outline"
+            className={row.tone === 'neutral' ? undefined : DATA_HEALTH_STATUS_CLASSES[row.tone]}
+            data-job-tone={row.tone}
+          >
+            {row.state}
+          </Badge>
+          {row.time ? <span className="text-muted-foreground tabular-nums">{row.time}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Dashboard admin card for the post-sync data checks (#193): stale prices, missing sessions, zero or
- * empty OHLC and provider history rewrites. Read-only; the checks run on the backend after each sync.
+ * empty OHLC and provider history rewrites, and the result of the scheduled jobs (#360). Read-only; the checks run on the backend after each sync.
  */
 export function DataHealthCard() {
   const indexesResult = useQuery(indexesQuery(true));
@@ -100,7 +123,7 @@ export function DataHealthCard() {
             Checked {formatDateTimeWib(data.generated_at)} · last sync {formatDateTimeWib(data.last_run_at, 'not yet')}
           </p>
           <ul className="divide-y rounded-lg border" aria-label="Data checks">
-            {sortDataHealthChecks(data.checks).map((check) => {
+            {sortDataHealthChecks(visibleDataHealthChecks(data.checks)).map((check) => {
               const copy = dataHealthCheckCopy(check.id);
               const hidden = hiddenSampleCount(check);
               return (
@@ -113,14 +136,15 @@ export function DataHealthCard() {
                     <div className="flex items-center gap-3">
                       <span className="text-right tabular-nums">
                         <span className="text-lg font-bold">{formatInteger(check.count)}</span>
-                        <span className="block text-[11px] text-subtle-foreground">
-                          {describeThreshold(check.threshold)}
-                        </span>
+                        <span className="block text-[11px] text-subtle-foreground">{describeCount(check)}</span>
                       </span>
                       <StatusBadge status={check.status} />
                     </div>
                   </div>
-                  {check.detail ? <p className="text-xs text-muted-foreground">{check.detail}</p> : null}
+                  {check.jobs?.length ? <JobList jobs={check.jobs} /> : null}
+                  {check.detail && check.id !== 'jobs' ? (
+                    <p className="text-xs text-muted-foreground">{check.detail}</p>
+                  ) : null}
                   {check.sample_tickers.length ? (
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                       <span className="text-muted-foreground">Examples:</span>
