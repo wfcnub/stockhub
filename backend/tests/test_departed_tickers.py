@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
@@ -277,6 +278,78 @@ def test_provisional_close_leaves_legacy_ratings_unchanged_and_is_undone(db):
     assert _count(db, SignalProvisionalClose) == 0
     assert _rating(db).sample_count == 1
     assert _legacy(db) == legacy_before
+
+
+def _rebuild_log(db: Session, caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The provisional-close lines of one stats rebuild."""
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.signals.provisional"):
+        rebuild_bucket_stats(db, n_bootstrap=50)
+    return [r.getMessage() for r in caplog.records if r.name == "app.signals.provisional"]
+
+
+def _report_line(market: str, **counts: int) -> str:
+    keys = ("stopped", "zero_volume", "off_list", "closes", "new_stops", "restarts")
+    values = " ".join(f"{key}={counts.get(key, 0)}" for key in keys)
+    return f"provisional report market={market} {values}"
+
+
+def test_stop_and_restart_are_logged_once_each(db, caplog):
+    _, gone, _ = _market(db)
+    assert _rebuild_log(db, caplog) == [_report_line("ALL")]
+
+    _bars(db, gone, DAYS[40 : 40 + STOPPED_SESSIONS], 90.0, volume=0)
+    db.commit()
+    counts = {"stopped": 1, "zero_volume": 1, "closes": 1}
+    assert _rebuild_log(db, caplog) == [
+        f"provisional stop ticker=GONE market=IDX last_trade={DAYS[39]} rule=zero_volume",
+        _report_line("ALL", **counts, new_stops=1),
+        _report_line("IDX", **counts, new_stops=1),
+    ]
+    # Still stopped: counted, not logged as a new stop.
+    assert _rebuild_log(db, caplog) == [
+        _report_line("ALL", **counts),
+        _report_line("IDX", **counts),
+    ]
+
+    traded_again = DAYS[40 + STOPPED_SESSIONS]
+    _bars(db, gone, [traded_again], 95.0)
+    db.commit()
+    assert _rebuild_log(db, caplog) == [
+        f"provisional restart ticker=GONE market=IDX last_trade={DAYS[39]} "
+        f"traded_again={traded_again}",
+        _report_line("ALL", restarts=1),
+        _report_line("IDX", restarts=1),
+    ]
+    assert _count(db, SignalProvisionalClose) == 0
+    assert _rebuild_log(db, caplog) == [_report_line("ALL")]
+
+
+def test_off_list_stop_and_relisting_without_a_trade_are_logged(db, caplog):
+    index, _, _ = _market(db)
+    _sync(db, index, ["STAY"])
+    assert _rebuild_log(db, caplog)[0] == (
+        f"provisional stop ticker=GONE market=IDX last_trade={DAYS[39]} rule=off_list"
+    )
+
+    _sync(db, index, ["STAY", "GONE"])
+    assert _rebuild_log(db, caplog)[0] == (
+        f"provisional restart ticker=GONE market=IDX last_trade={DAYS[39]} traded_again=none"
+    )
+
+
+def test_graded_signals_on_a_stopped_stock_are_not_a_restart(db, caplog):
+    _, gone, _ = _market(db)
+    _bars(db, gone, DAYS[40 : 40 + STOPPED_SESSIONS], 90.0, volume=0)
+    db.commit()
+    _rebuild_log(db, caplog)
+
+    for outcome in db.scalars(select(SignalOutcome).where(SignalOutcome.status == "pending")):
+        outcome.status = "miss"
+        outcome.raw_return_pct = outcome.exit_return_pct = -10.0
+    db.commit()
+
+    assert _rebuild_log(db, caplog) == [_report_line("ALL")]
 
 
 def test_missing_bars_do_not_stop_a_listed_stock(db):
