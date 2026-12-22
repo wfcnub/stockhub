@@ -141,8 +141,8 @@ export interface paths {
         };
         /**
          * Data Health
-         * @description Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites
-         *     and missed syncs. The overall status is the worst check status.
+         * @description Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites,
+         *     missed syncs and results of the scheduled jobs. The overall status is the worst check status.
          */
         get: operations["data_health_api_v1_health_data_get"];
         put?: never;
@@ -1526,16 +1526,21 @@ export interface components {
         DataHealthCheck: {
             /**
              * Count
-             * @description Affected tickers; for sync_missed the most trading days missed by one index
+             * @description Affected tickers; for sync_missed the most trading days missed by one index; for jobs the rows that need attention
              */
             count: number;
             /** Detail */
             detail?: string | null;
             /**
              * Id
-             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed | late_macro_series | obsolete_corrections | dividend_rewrites; clients should show unknown ids as they are
+             * @description stale_bars | missing_sessions | zero_null_ohlc | history_rewrites | price_spikes | sync_missed | late_macro_series | obsolete_corrections | dividend_rewrites | jobs; clients should show unknown ids as they are
              */
             id: string;
+            /**
+             * Jobs
+             * @description Only for the jobs check
+             */
+            jobs?: components["schemas"]["ScheduledJob"][] | null;
             /**
              * Sample Tickers
              * @description At most 10 symbols (index codes for sync_missed, series codes for late_macro_series)
@@ -3055,6 +3060,40 @@ export interface components {
             message: string;
             /** Version */
             version: string;
+        };
+        /**
+         * ScheduledJob
+         * @description The last known result of one scheduled server job (#360).
+         */
+        ScheduledJob: {
+            /**
+             * Ended At
+             * @description For disk-check the time of the check
+             */
+            ended_at: string | null;
+            /**
+             * Job
+             * @description Job name, e.g. sync-jci, backup or disk-check
+             */
+            job: string;
+            /**
+             * Last Ok At
+             * @description End of the last run that went well
+             */
+            last_ok_at: string | null;
+            /**
+             * Missed
+             * @description A run that went well is overdue
+             */
+            missed: boolean;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * State
+             * @description warn and critical only for disk-check (free disk space). unknown: no readable status file
+             * @enum {string}
+             */
+            state: "running" | "ok" | "failed" | "killed" | "timeout" | "skipped_low_disk" | "unknown" | "warn" | "critical";
         };
         /**
          * ScreenerPresetResponse

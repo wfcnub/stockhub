@@ -25,8 +25,8 @@ def data_health(
     ),
     db: Session = Depends(get_db),
 ):
-    """Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites
-    and missed syncs. The overall status is the worst check status."""
+    """Post-sync data checks: stale bars, missing sessions, zero/null OHLC, history rewrites,
+    missed syncs and results of the scheduled jobs. The overall status is the worst check status."""
     scoped = None
     if index is not None and index.strip():
         scoped = db.scalar(select(Index).where(Index.code == index.strip().upper()))

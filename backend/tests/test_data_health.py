@@ -283,7 +283,7 @@ def test_endpoint(client: TestClient, seeded: dict[str, Ticker]) -> None:
     assert body["index"] == "JCI"
     assert body["status"] in {"warn", "fail"}
     first = body["checks"][0]
-    assert set(first) == {"id", "status", "count", "threshold", "sample_tickers", "detail"}
+    assert set(first) == {"id", "status", "count", "threshold", "sample_tickers", "detail", "jobs"}
     assert first["threshold"] == {"warn": 1, "fail": 20}
     assert client.get(URL, params={"index": "NOPE"}).status_code == 404
     assert client.get(URL).json()["index"] is None
