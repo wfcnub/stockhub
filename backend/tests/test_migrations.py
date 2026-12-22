@@ -48,6 +48,7 @@ APP_TABLES = {
     "calendar_events",
     "price_rescales",
     "price_rescale_reports",
+    "signal_late_date_fixes",
 }
 
 

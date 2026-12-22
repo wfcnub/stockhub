@@ -74,3 +74,34 @@ def test_database_url_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(ValidationError, match="DATABASE_URL"):
         Settings(_env_file=None)
+
+
+def test_dividend_rewrite_is_off_by_default(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/db")
+    cfg = Settings(_env_file=None)
+    assert cfg.DIVIDEND_REWRITE_ENABLED is False
+    assert cfg.DIVIDEND_REWRITE_MARKETS == []
+    assert cfg.dividend_rewrite_limit("IDX") is None
+
+
+def test_dividend_rewrite_markets_and_limits(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/db")
+    monkeypatch.setenv("DIVIDEND_REWRITE_MARKETS", "idx, US")
+    assert Settings(_env_file=None).dividend_rewrite_limit("IDX") is None  # main switch is off
+    monkeypatch.setenv("DIVIDEND_REWRITE_ENABLED", "true")
+    monkeypatch.setenv("DIVIDEND_REWRITE_MAX_TICKERS_US", "40")
+    cfg = Settings(_env_file=None)
+    assert [cfg.dividend_rewrite_limit(m) for m in ("IDX", "US", "SGX")] == [50, 40, None]
+
+
+def test_dividend_rewrite_market_needs_its_own_limit(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/db")
+    monkeypatch.setenv("DIVIDEND_REWRITE_ENABLED", "true")
+    monkeypatch.setenv("DIVIDEND_REWRITE_MARKETS", "SGX")
+    with pytest.raises(ValidationError, match="set DIVIDEND_REWRITE_MAX_TICKERS_SGX first"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("DIVIDEND_REWRITE_MAX_TICKERS_SGX", "10")
+    assert Settings(_env_file=None).dividend_rewrite_limit("SGX") == 10
+    monkeypatch.setenv("DIVIDEND_REWRITE_MARKETS", "NYSE")
+    with pytest.raises(ValidationError, match="unknown market 'NYSE'"):
+        Settings(_env_file=None)

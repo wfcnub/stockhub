@@ -6,7 +6,8 @@ uv run python -m app.signals rebuild-stats
 uv run python -m app.signals walkforward --index JCI --out-json wf.json --out-md wf.md
 uv run python -m app.signals assign-tiers
 uv run python -m app.signals tier-breakdown --detectors triangle,divergence --horizon 20 --index JCI
-uv run python -m app.signals fix-late-dates [--index SP500] [--write]
+uv run python -m app.signals fix-late-dates [--index SP500] [--approved ids.csv [--write]]
+uv run python -m app.signals restore-late-dates [--run 1] [--write]
 """
 
 from __future__ import annotations
@@ -85,9 +86,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fld.add_argument("--index", dest="index_code", default=None, help="index code, e.g. SP500")
     fld.add_argument("--symbols", default=None, help="comma-separated symbols")
-    fld.add_argument("--write", action="store_true", help="persist updates (dry run if omitted)")
+    fld.add_argument(
+        "--write",
+        action="store_true",
+        help="persist updates (dry run if omitted); needs --approved",
+    )
+    fld.add_argument(
+        "--approved",
+        default=None,
+        help="CSV with an 'id' column: only these ids may be written (#381)",
+    )
     fld.add_argument("--workers", type=int, default=2, help="worker processes (default 2)")
     fld.add_argument("--out-csv", default=None, help="optional CSV path for the late-date list")
+
+    rld = sub.add_parser(
+        "restore-late-dates",
+        help="put back the rows one fix-late-dates --write changed (#381, dry run by default)",
+    )
+    rld.add_argument("--run", type=int, default=None, help="run number (default: the newest)")
+    rld.add_argument("--write", action="store_true", help="persist the restore")
 
     return parser
 
@@ -142,16 +159,36 @@ def _run_walkforward(args: argparse.Namespace) -> int:
 
 
 def _run_fix_late_dates(args: argparse.Namespace) -> int:
+    """Exit codes: 0 ok; 1 refused, nothing written."""
     from pathlib import Path
 
     from app.db.database import SessionLocal
-    from app.signals.late_dates import fix_late_dates, write_candidates_csv
+    from app.signals.late_dates import (
+        ApprovedListError,
+        fix_late_dates,
+        read_approved_ids,
+        write_candidates_csv,
+    )
+
+    if args.write and not args.approved:
+        print(
+            "refused: --write needs --approved FILE, the approved list as a CSV with an 'id' "
+            "column; nothing written",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        approved = read_approved_ids(Path(args.approved)) if args.approved else None
+    except ApprovedListError as exc:
+        print(f"refused: {exc}; nothing written", file=sys.stderr)
+        return 1
 
     summary = fix_late_dates(
         SessionLocal,
         index_code=args.index_code,
         symbols=_csv_list(args.symbols),
         write=args.write,
+        approved_ids=approved,
         workers=args.workers,
     )
     if args.out_csv:
@@ -164,13 +201,52 @@ def _run_fix_late_dates(args: argparse.Namespace) -> int:
         f"idx_late={summary.idx_late_count} idx_blocked={summary.idx_blocked} "
         f"idx_min_bars={summary.idx_min_bars_after} "
         f"eligible={summary.eligible_count} "
+        f"not_approved={len(summary.not_approved)} "
+        f"approved_not_late={len(summary.approved_not_late)} "
         f"events_updated={summary.events_updated} "
         f"outcomes_updated={summary.outcomes_updated} "
         f"outcomes_inserted={summary.outcomes_inserted} "
+        f"run={summary.run_id} "
         f"bucket_rows={summary.bucket_rows_rebuilt} "
         f"elapsed={summary.elapsed_seconds:.2f}s"
     )
+    for c in summary.not_approved:
+        print(
+            f"not approved, not written: {c.event_id} {c.symbol} {c.market} {c.detector_id} "
+            f"{c.old_date} -> {c.new_date}"
+        )
+    if summary.approved_not_late:
+        ids = ",".join(str(i) for i in summary.approved_not_late)
+        print(f"approved, but not late in this scan: {ids}")
     return 0
+
+
+def _run_restore_late_dates(args: argparse.Namespace) -> int:
+    """Exit codes: 0 ok; 1 refused; 2 some rows changed since and were skipped."""
+    from app.db.database import SessionLocal
+    from app.rescale.repair import RepairError
+    from app.signals.late_date_restore import RestoreError, restore_late_dates
+
+    try:
+        summary = restore_late_dates(SessionLocal, run_id=args.run, write=args.write)
+    except (RestoreError, RepairError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 1
+    mode = "DRY RUN" if summary.dry_run else "APPLIED"
+    markets = ",".join(f"{m}:{n}" for m, n in sorted(summary.by_market.items()))
+    print(
+        f"restore-late-dates ({mode}) run={summary.run_id} "
+        f"fixed_at={summary.fixed_at.isoformat()} logged={summary.logged} "
+        f"events_restored={summary.events_restored} by_market={markets or 'none'} "
+        f"outcomes_restored={summary.outcomes_restored} "
+        f"outcomes_regraded={summary.outcomes_regraded} "
+        f"outcomes_removed={summary.outcomes_removed} "
+        f"skipped={len(summary.skipped)} "
+        f"bucket_rows={summary.bucket_rows_rebuilt}"
+    )
+    for line in summary.skipped:
+        print(f"skipped: {line}")
+    return 2 if summary.skipped else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -184,6 +260,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "fix-late-dates":
         return _run_fix_late_dates(args)
+
+    if args.command == "restore-late-dates":
+        return _run_restore_late_dates(args)
 
     if args.command in ("assign-tiers", "tier-breakdown"):
         from app.db.database import SessionLocal as _Session

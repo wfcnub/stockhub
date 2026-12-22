@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.35.1)
+# StockHub API Contract (v1.35.2)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -1726,7 +1726,7 @@ Query: `index` (optional, case-insensitive index code; `404` `Index not found` i
 | `sync_missed` | trading days | The most trading days one active index missed: days whose bar cutoff plus `DATA_HEALTH_SYNC_GRACE_MINUTES` (default 60) passed with no `completed` sync job finishing after that cutoff. Samples are index codes; an index that never synced is listed with a `warn`. Capped at 10 days |
 | `late_macro_series` | daily series | Seeded daily macro series (`frequency='daily'`) more than 1 expected session behind (`warn` at 1; #356). Index levels and US-clocked series count the days on which that market traded (from stored prices), so exchange holidays are not late; the others count weekdays, crypto every day. Samples are series codes |
 | `obsolete_corrections` | corrections | Versioned price corrections (#350) whose upstream defect was absent on the latest spanning sync, so the entry can be retired (`warn` at 1) |
-| `dividend_rewrites` | tickers | A dividend price step that was reported instead of rewritten (#372): the price ratio and the dividend formula disagree, a shift without a dividend, a split, or more tickers than `DIVIDEND_REWRITE_MAX_TICKERS` in one run. `warn` at 1. `detail` names the reason and date per ticker. Empty while `DIVIDEND_REWRITE_ENABLED` is off and no repair was run |
+| `dividend_rewrites` | tickers | A dividend price step that was reported instead of rewritten (#372): the price ratio and the dividend formula disagree, a shift without a dividend, a split, or more tickers of one market than `DIVIDEND_REWRITE_MAX_TICKERS_<MARKET>` in one run (#381). `warn` at 1. `detail` names the reason and date per ticker. Empty while `DIVIDEND_REWRITE_ENABLED` is off and no repair was run |
 
 - `status` is `fail` when `count >= threshold.fail`, `warn` when `count >= threshold.warn`, else `ok`. The top-level `status` is the worst one. Clients should show an unknown check `id` as it is.
 - `sample_tickers` holds at most 10 entries, the worst first. `detail` is a human-readable summary or `null`.
@@ -1944,6 +1944,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.35.2 | 2026-12-22 | No shape change (#381): the `dividend_rewrites` data-health check now reports tickers held by a limit per market, not per run over all markets. |
 | 1.35.1 | 2026-12-22 | Corporate actions `history` and `python -m app.actions check` (#372): a jump by the split ratio in the last 20 traded bars before the ex-date now also reads as `unadjusted` (PRDA, split 2026-12-18, jump at 2026-12-10). Same fields. |
 | 1.35.0 | 2026-12-18 | Additive (#355): `inactive_ticker_count` on audit stats and market rating items, `provisional_close_count` on market rating items, and `market_inactive_ticker_count` / `market_provisional_close_count` beside the other `market_*` fields. Open signals on stocks that stopped trading now count in the market ratings. |
 | 1.34.0 | 2026-12-18 | Additive (#354): `same_day_count`, `same_day_share` and `market_wide` on `signals[]` of `GET /signals/confluence`, on `GET /alerts/signals` items and in webhook payloads; `market_wide_move` on confluence items. Information only: no rating or order changes. |

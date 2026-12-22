@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.20.0)
+# StockHub Database Design (v1.21.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -595,6 +595,25 @@ Open signals on stocks that stopped trading, closed at the last traded close (#3
 
 `signal_market_ratings` also gets `inactive_ticker_count` and `provisional_close_count` (INTEGER, NULL until rebuilt).
 
+### 31. signal_late_date_fixes
+Log of late signal dates corrected by `python -m app.signals fix-late-dates --write` (#381, migration 0020). One row per changed event, written in the same transaction as the change. `restore-late-dates` puts the old values back from it and sets `restored_at`. `run_id` numbers one write.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK |
+| run_id | INTEGER | NOT NULL, the same for every row of one write |
+| event_id | BIGINT | NOT NULL, FK -> signal_events.id ON DELETE CASCADE |
+| symbol | VARCHAR(32) | NOT NULL |
+| market | VARCHAR(32) | NOT NULL |
+| detector_id | VARCHAR(64) | NOT NULL |
+| old_date | DATE | NOT NULL, the late date before the write |
+| new_date | DATE | NOT NULL |
+| fixed_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() |
+| restored_at | TIMESTAMPTZ | NULL until restored |
+| snapshot | JSONB | NOT NULL, the event's dependent fields and its outcome rows before the write; floats are stored as text, because JSONB has no negative zero |
+
+Indexes: `ix_signal_late_date_fixes_run (run_id)`, `ix_signal_late_date_fixes_event (event_id)`.
+
 ## Migrations
 
 - Tool: Alembic, configured in `backend/alembic.ini` and `backend/migrations/env.py`. The URL comes from `DATABASE_URL`, which must be PostgreSQL.
@@ -1178,6 +1197,25 @@ CREATE TABLE signal_provisional_closes (
     CONSTRAINT fk_signal_provisional_closes_event_id_signal_outcomes FOREIGN KEY(event_id, horizon_bars) REFERENCES signal_outcomes (event_id, horizon_bars) ON DELETE CASCADE
 );
 
+-- Log of corrected late signal dates (#381, migration 0020).
+CREATE TABLE signal_late_date_fixes (
+    id BIGSERIAL NOT NULL,
+    run_id INTEGER NOT NULL,
+    event_id BIGINT NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    market VARCHAR(32) NOT NULL,
+    detector_id VARCHAR(64) NOT NULL,
+    old_date DATE NOT NULL,
+    new_date DATE NOT NULL,
+    fixed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    restored_at TIMESTAMP WITH TIME ZONE,
+    snapshot JSONB NOT NULL,
+    CONSTRAINT pk_signal_late_date_fixes PRIMARY KEY (id),
+    CONSTRAINT fk_signal_late_date_fixes_event_id_signal_events FOREIGN KEY(event_id) REFERENCES signal_events (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_signal_late_date_fixes_run ON signal_late_date_fixes (run_id);
+CREATE INDEX ix_signal_late_date_fixes_event ON signal_late_date_fixes (event_id);
+
 ```
 
 ---
@@ -1186,6 +1224,7 @@ CREATE TABLE signal_provisional_closes (
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.21.0 | 2026-12-22 | Revision `0020` (#381), expand-only: new `signal_late_date_fixes`, the log that `restore-late-dates` reads. No stored row is changed or deleted. Chained onto `0019`. |
 | 1.20.0 | 2026-12-18 | Revision `0019` (#355), expand-only: new `index_membership_periods` (filled by a trigger on `index_tickers`, backfilled from current memberships) and `signal_provisional_closes`; nullable `inactive_ticker_count` on `signal_bucket_stats` and `signal_market_ratings`, `provisional_close_count` on `signal_market_ratings`. No stored row is changed or deleted. |
 | 1.19.0 | 2026-12-17 | Revision `0018` (#372), expand-only: new `price_rescales` (dividend rewrite log with undo snapshot) and `price_rescale_reports`. No stored price changes until `DIVIDEND_REWRITE_ENABLED` is set or `python -m app.rescale repair --write` is run. Chained onto `0017`. |
 | 1.18.0 | 2026-12-16 | Revision `0017` (#351, #352, #353), expand-only: new `signal_market_ratings` table keyed by `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. Filled in the same pass as `signal_bucket_stats`; `signal_bucket_stats` stays untouched for `#342`. Chained onto `0016`. |
