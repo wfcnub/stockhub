@@ -14,9 +14,11 @@ from sqlalchemy.orm import Session
 from app.actions.__main__ import main as cli_main
 from app.actions.service import (
     CONSISTENT,
+    STEP_LOOKBACK_BARS,
     UNADJUSTED,
     UNKNOWN,
     classify_split,
+    find_split_step,
     select_tickers,
     split_checks,
     store_actions,
@@ -113,6 +115,23 @@ def test_classify_split(prev, close, ratio, expected):
     assert classify_split(prev, close, ratio) == expected
 
 
+@pytest.mark.parametrize(
+    ("closes", "ratio", "step"),
+    [
+        ([3330.0, 3120.0, 640.0, 632.0], 5.0, 2),  # PRDA 2026-12-10: 4.9x
+        ([100.0, 102.0, 1010.0], 0.1, 2),  # 10:1 reverse split
+        ([1000.0, 850.0, 840.0], 5.0, None),  # limit down before a 1:5 split
+        ([1000.0, 850.0, 722.0], 1.5, None),  # two limit-down days before a 3:2 split
+        ([1000.0, 500.0, 495.0], 5.0, None),  # a halved price is not a 1:5 step
+        ([1000.0, 750.0, 740.0], 1.25, None),  # ratio too small to search for
+        ([0.0, 500.0, 100.0, 21.0], 5.0, 2),  # the jump nearest to the ratio wins
+        ([], 5.0, None),
+    ],
+)
+def test_find_split_step(closes, ratio, step):
+    assert find_split_step(closes, ratio) == step
+
+
 # ----------------------------------------------------------------------------- DB
 
 
@@ -173,6 +192,7 @@ def test_split_checks_skip_zero_volume_placeholder_bars(db_session: Session):
     store_actions(db_session, t.id, [(SPLIT_DAY, "split", 10.0)])
     (check,) = split_checks(db_session, [t])
     assert (check.prev_close, check.close, check.status) == (265.54, 254.85, CONSISTENT)
+    assert check.step_date is None
 
     db_session.execute(
         DailyPrice.__table__.update()
@@ -181,6 +201,76 @@ def test_split_checks_skip_zero_volume_placeholder_bars(db_session: Session):
     )
     (check,) = split_checks(db_session, [t])
     assert check.prev_close == 265.54
+
+
+PRDA_EX = date(2026, 12, 18)
+PRDA_CLOSES = {
+    date(2026, 12, 7): 3320.0,
+    date(2026, 12, 8): 3330.0,
+    date(2026, 12, 9): 3120.0,
+    date(2026, 12, 10): 640.0,
+    date(2026, 12, 11): 632.0,
+    date(2026, 12, 14): 632.0,
+    date(2026, 12, 15): 624.0,
+    date(2026, 12, 16): 622.0,
+    date(2026, 12, 17): 612.0,
+    date(2026, 12, 18): 590.0,
+    date(2026, 12, 21): 565.0,
+}
+
+
+def test_split_checks_find_a_step_before_the_ex_date(db_session: Session):
+    """PRDA (#372): the sync after the ex-date rewrote only its last 7 days, so the bars around
+    the ex-date agree and the step sits at 9/10 Dec."""
+    stored = _ticker(db_session, "PRDA", PRDA_CLOSES)
+    # After a full reload the old bars are on the new scale (Yahoo: 624 on 9 Dec).
+    repaired = _ticker(
+        db_session,
+        "PRDB",
+        {d: c / 5 if d < date(2026, 12, 10) else c for d, c in PRDA_CLOSES.items()},
+    )
+    for t in (stored, repaired):
+        store_actions(db_session, t.id, [(PRDA_EX, "split", 5.0)])
+    checks = {c.symbol: c for c in split_checks(db_session, [stored, repaired])}
+    bad, good = checks["PRDA"], checks["PRDB"]
+    assert (bad.status, bad.step_date) == (UNADJUSTED, date(2026, 12, 10))
+    assert (bad.prev_close, bad.close) == (3120.0, 640.0)
+    assert (good.status, good.step_date) == (CONSISTENT, None)
+    assert (good.prev_close, good.close) == (612.0, 590.0)
+    prices = db_session.scalars(
+        select(DailyPrice.close).where(DailyPrice.ticker_id == stored.id).order_by(DailyPrice.date)
+    ).all()
+    assert prices == list(PRDA_CLOSES.values())  # detection only
+
+
+def test_split_checks_ignore_a_normal_drop_before_the_ex_date(db_session: Session):
+    closes = [1000.0, 1010.0, 858.5, 730.0, 735.0]  # two limit-down days in a row
+    dates = [SPLIT_DAY - timedelta(days=5 - i) for i in range(5)]
+    tickers = []
+    for symbol, ratio in (("DROP", 5.0), ("DROQ", 2.0), ("DROR", 1.5)):
+        t = _ticker(db_session, symbol, {**dict(zip(dates, closes)), SPLIT_DAY: 740.0})
+        store_actions(db_session, t.id, [(SPLIT_DAY, "split", ratio)])
+        tickers.append(t)
+    checks = split_checks(db_session, tickers)
+    assert [(c.status, c.step_date) for c in checks] == [(CONSISTENT, None)] * 3
+
+
+def test_split_checks_search_only_the_bars_before_the_ex_date(db_session: Session):
+    """The edge of the search window: a jump ``STEP_LOOKBACK_BARS`` back is found, older is not."""
+
+    def closes(step_back: int) -> dict[date, float]:
+        return {
+            SPLIT_DAY - timedelta(days=n): 500.0 if n > step_back else 100.0
+            for n in range(STEP_LOOKBACK_BARS + 5, -1, -1)
+        }
+
+    near = _ticker(db_session, "NEAR", closes(STEP_LOOKBACK_BARS))
+    far = _ticker(db_session, "FARR", closes(STEP_LOOKBACK_BARS + 1))
+    for t in (near, far):
+        store_actions(db_session, t.id, [(SPLIT_DAY, "split", 5.0)])
+    checks = {c.symbol: c for c in split_checks(db_session, [near, far])}
+    assert checks["NEAR"].step_date == SPLIT_DAY - timedelta(days=STEP_LOOKBACK_BARS)
+    assert checks["FARR"].status == CONSISTENT
 
 
 def test_sync_actions_uses_the_yahoo_symbol_and_survives_a_failure(db_session: Session):
