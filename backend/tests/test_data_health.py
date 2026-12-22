@@ -310,7 +310,7 @@ def test_cli(
     assert "index=JCI" in line and "stale_bars=warn:1" in line
     assert "pruned_revisions" not in line
     assert cli.main(["check", "--format", "kv", "--strict"]) in (1, 2)
-    assert "pruned_revisions=0" in capsys.readouterr().out
+    assert "pruned_revisions=0 cleared_rewrite_snapshots=0" in capsys.readouterr().out
     assert cli.main(["latest", "--index", "NOPE"]) == cli.EXIT_UNKNOWN_INDEX
 
 

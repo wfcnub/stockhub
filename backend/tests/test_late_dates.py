@@ -148,6 +148,36 @@ def test_one_young_idx_row_blocks_every_idx_row(factory: sessionmaker[Session]) 
     assert _snapshot(factory) == late
 
 
+def test_blocked_idx_does_not_hold_a_us_row(factory: sessionmaker[Session]) -> None:
+    idx_id = _make_late(factory, recent=True)
+    with factory() as db:
+        us = db.scalars(
+            select(SignalEvent)
+            .where(
+                SignalEvent.detector_id.in_(("divergence", "triangle")),
+                SignalEvent.ticker_id != db.get(SignalEvent, idx_id).ticker_id,
+            )
+            .order_by(SignalEvent.signal_date, SignalEvent.id)
+        ).first()
+        us_id, right_date = us.id, us.signal_date
+        db.get(Ticker, us.ticker_id).exchange = "NASDAQ"
+        us.signal_date += timedelta(days=3)
+        db.commit()
+    late = _snapshot(factory)
+
+    summary = fix_late_dates(factory, write=True, approved_ids={idx_id, us_id}, workers=1)
+
+    assert (summary.idx_blocked, summary.idx_late_count) == (True, 1)
+    assert (summary.late_found, summary.eligible_count, summary.events_updated) == (2, 1, 1)
+    events, outcomes = _snapshot(factory)
+    assert {k for k in events if events[k] != late[0][k]} == {(us_id,)}
+    assert {k[0] for k in outcomes if outcomes[k] != late[1][k]} <= {us_id}
+    with factory() as db:
+        assert db.get(SignalEvent, us_id).signal_date == right_date
+        [fix] = db.scalars(select(SignalLateDateFix)).all()
+        assert (fix.event_id, fix.market) == (us_id, "US_EQ")
+
+
 def test_narrowed_run_never_writes_idx(factory: sessionmaker[Session]) -> None:
     event_id = _make_late(factory)
     with factory() as db:

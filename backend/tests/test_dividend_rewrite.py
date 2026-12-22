@@ -27,7 +27,7 @@ from app.models import (
 from app.rescale.__main__ import format_results, main
 from app.rescale.core import MAX_STEP_BARS, Problem, dividend_factors, plan_daily, solve
 from app.rescale.repair import Options, RepairError, run_repair, run_undo
-from app.rescale.service import early_signal_counts, record_report
+from app.rescale.service import UndoError, clear_old_snapshots, early_signal_counts, record_report
 from app.services.data_sync import DataSyncService
 from app.sync.runner import run_job
 from tests.test_price_corrections import _make_jci_ticker
@@ -840,6 +840,47 @@ def test_cli_log_and_undo(
     assert main(["undo", str(log_id)]) == 1
     assert "already undone" in capsys.readouterr().err
     assert main(["log", "--index", "NOPE"]) == 1
+
+
+def test_old_snapshot_is_cleared_and_the_row_stays(
+    db: Session,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ticker = load(db, "DPZ", adjusted([], day(12, 14)))
+    feed = Feed(adjusted([DIV], day(12, 16)), [DIV])
+    sync(db, ticker, feed, day(12, 16))
+    log = db.scalars(select(PriceRescale)).one()
+    after = state(db, ticker)
+    monkeypatch.setattr("app.db.database.SessionLocal", factory)
+    keep = timedelta(days=settings.DIVIDEND_SNAPSHOT_RETENTION_DAYS)
+
+    assert clear_old_snapshots(db, now=log.applied_at + keep) == 0
+    assert main(["log", "--index", "JCI"]) == 0
+    head, row = capsys.readouterr().out.strip().splitlines()
+    assert (head.split()[-1], row.split()[-2:]) == ("can_undo", ["no", "yes"])
+
+    assert clear_old_snapshots(db, now=log.applied_at + keep + timedelta(seconds=1)) == 1
+    assert clear_old_snapshots(db, now=log.applied_at + 2 * keep) == 0
+    db.expire_all()
+    log = db.scalars(select(PriceRescale)).one()
+    assert (log.snapshot, log.undone_at) == ({}, None)
+    assert main(["log", "--index", "JCI"]) == 0
+    assert capsys.readouterr().out.split()[-2:] == ["no", "no"]
+
+    with pytest.raises(UndoError, match="cleared after 90 days"):
+        run_undo(factory, log.id)
+    assert main(["undo", str(log.id)]) == 1
+    assert "can no longer be undone" in capsys.readouterr().err
+    db.expire_all()
+    assert state(db, ticker) == after
+    assert db.scalars(select(PriceRescale.undone_at)).one() is None
+
+    # The log row still stops the same dividend from being applied again.
+    sync(db, ticker, feed, day(12, 16))
+    assert state(db, ticker) == after
+    assert db.scalars(select(PriceRescale.id)).all() == [log.id]
 
 
 def test_repair_with_rescales_clears_older_reports(

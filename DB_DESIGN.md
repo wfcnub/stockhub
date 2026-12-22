@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.21.0)
+# StockHub Database Design (v1.22.1)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -545,7 +545,7 @@ Persisted evaluation status for versioned price corrections (#350, migration 001
 Separate per-market, per-direction calendar-block signal ratings (#351, #352, #353, migration 0017). Filled in the same streaming pass as `signal_bucket_stats` (no second scan); `signal_bucket_stats` and legacy `edge_status` stay untouched so the `#342` shadow logger keeps reading the frozen legacy table. Natural PK: `(detector_id, detector_version, strategy_id, direction, bucket_key, horizon_bars, rating_market)`. `rating_market` pools US stocks into `US_EQ` (each listing counted once), keeps `US_ETF` separate, and keeps every other exchange (`IDX`, `SGX`, `HKEX`, `TSE`, `KLSE`, ...) on its own. Confidence ranges use a cluster-robust Student's *t* interval over calendar blocks (`month` for `h <= 20`, min 24 blocks; `quarter` for `h = 60`, min 12 blocks; `sample_count >= 30`) with a Bartlett lag-1 neighbour term (`max(v0 + v1, v0)`, no neighbour term across calendar gaps), applied to both excess return (`edge_status`) and absolute net return (`profit_status`). `actionable` is `true` only for 20-bar `edge` + `profitable`; 60-bar ratings are information-only. Also stores `stock_avg_return_pct` (un-flipped underlying stock move without costs) and `week_excess_ci_low` / `week_excess_ci_high` (secondary `(symbol, ISO week)` bootstrap comparison on strategy rollups).
 
 ### 27. price_rescales
-Dividend price rewrites (#372, migration 0018): one row per dividend factor applied to one ticker, written in the same transaction as the prices. Unique `(ticker_id, ex_date)` while `undone_at` is null (`uq_price_rescales_active`), so a dividend is applied at most once. Bars dated before `step_date` had open, high, low, close and adjusted close multiplied by `factor` (volume unchanged). `snapshot` keeps the prior values of those bars, of the signal levels and of the regraded outcomes; `python -m app.rescale undo <id>` restores them.
+Dividend price rewrites (#372, migration 0018): one row per dividend factor applied to one ticker, written in the same transaction as the prices. Unique `(ticker_id, ex_date)` while `undone_at` is null (`uq_price_rescales_active`), so a dividend is applied at most once. Bars dated before `step_date` had open, high, low, close and adjusted close multiplied by `factor` (volume unchanged). `snapshot` keeps the prior values of those bars, of the signal levels and of the regraded outcomes; `python -m app.rescale undo <id>` restores them. `python -m app.health check` sets `snapshot` to `{}` once `applied_at` is older than `DIVIDEND_SNAPSHOT_RETENTION_DAYS` (default 90, #380): the row stays, so its dividend is still applied at most once, but `undo` then refuses it and changes nothing.
 
 | Column | Type | Constraints |
 |--------|------|-------------|
@@ -1224,6 +1224,7 @@ CREATE INDEX ix_signal_late_date_fixes_event ON signal_late_date_fixes (event_id
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.22.1 | 2026-12-22 | No schema change (#380): `price_rescales.snapshot` is emptied to `{}` after `DIVIDEND_SNAPSHOT_RETENTION_DAYS` (default 90); the log row stays. |
 | 1.21.0 | 2026-12-22 | Revision `0020` (#381), expand-only: new `signal_late_date_fixes`, the log that `restore-late-dates` reads. No stored row is changed or deleted. Chained onto `0019`. |
 | 1.20.0 | 2026-12-18 | Revision `0019` (#355), expand-only: new `index_membership_periods` (filled by a trigger on `index_tickers`, backfilled from current memberships) and `signal_provisional_closes`; nullable `inactive_ticker_count` on `signal_bucket_stats` and `signal_market_ratings`, `provisional_close_count` on `signal_market_ratings`. No stored row is changed or deleted. |
 | 1.19.0 | 2026-12-17 | Revision `0018` (#372), expand-only: new `price_rescales` (dividend rewrite log with undo snapshot) and `price_rescale_reports`. No stored price changes until `DIVIDEND_REWRITE_ENABLED` is set or `python -m app.rescale repair --write` is run. Chained onto `0017`. |
