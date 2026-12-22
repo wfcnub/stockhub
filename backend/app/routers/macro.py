@@ -64,7 +64,11 @@ def _stats(db: Session, series_ids: list[int]) -> dict[int, tuple[Any, Any, int]
             )
         ).all()
     }
-    return {sid: (*latest.get(sid, (None, None)), counts.get(sid, 0)) for sid in series_ids}
+    result: dict[int, tuple[Any, Any, int]] = {}
+    for sid in series_ids:
+        newest_date, newest_value = latest.get(sid, (None, None))
+        result[sid] = (newest_date, newest_value, counts.get(sid, 0))
+    return result
 
 
 def series_summaries(db: Session) -> list[dict[str, Any]]:
