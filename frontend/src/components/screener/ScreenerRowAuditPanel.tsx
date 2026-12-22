@@ -110,7 +110,7 @@ export function ScreenerRowAuditPanel({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-md:flex-wrap">
           <ToggleGroup
             type="single"
             spacing={1}

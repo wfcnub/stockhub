@@ -9,8 +9,10 @@ import {
   type ColumnDef,
   type RowData,
 } from '@tanstack/react-table';
+import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 const resultsTableFeatures = tableFeatures({
   rowExpandingFeature,
@@ -28,11 +30,13 @@ interface ResultsTableProps<T extends RowData> {
   loadingLabel: string;
   /** Optional expandable sub-row renderer powered by TanStack Table v9 `rowExpandingFeature`. */
   renderExpandedRow?: (row: T) => ReactNode;
+  /** The row as a compact card; below the md breakpoint a list of cards replaces the table (#362). */
+  renderCard?: (row: T, card: { expanded: boolean; onToggle: () => void }) => ReactNode;
 }
 
 const SKELETON_ROWS = 6;
 
-/** shadcn Table rendered through TanStack Table; one look for both screener modes. */
+/** shadcn Table rendered through TanStack Table, or a list of cards on a phone; one look for both screener modes. */
 export function ResultsTable<T extends RowData>({
   columns,
   rows,
@@ -41,16 +45,40 @@ export function ResultsTable<T extends RowData>({
   emptyMessage,
   loadingLabel,
   renderExpandedRow,
+  renderCard,
 }: ResultsTableProps<T>) {
+  const isMobile = useIsMobile();
   const table = useTable({
     features: resultsTableFeatures,
     data: rows,
     columns,
     getRowId: (row) => getRowId(row),
-    getRowCanExpand: renderExpandedRow ? () => true : undefined,
+    getRowCanExpand: renderExpandedRow || renderCard ? () => true : undefined,
   });
 
-  return (
+  if (isMobile && renderCard) {
+    if (!isLoading && rows.length === 0) {
+      return <Card className="px-4 py-10 text-center text-muted-foreground">{emptyMessage}</Card>;
+    }
+    return (
+      <ul className="space-y-3" aria-label="Results" aria-busy={isLoading || undefined}>
+        {isLoading
+          ? Array.from({ length: SKELETON_ROWS }, (_, row) => (
+              <li key={row}>
+                {row === 0 ? <span className="sr-only">{loadingLabel}</span> : null}
+                <Skeleton className="h-56 w-full rounded-xl" />
+              </li>
+            ))
+          : table.getRowModel().rows.map((row) => (
+              <li key={row.id} data-testid="screener-card">
+                {renderCard(row.original, { expanded: row.getIsExpanded(), onToggle: () => row.toggleExpanded() })}
+              </li>
+            ))}
+      </ul>
+    );
+  }
+
+  const tableElement = (
     <Table aria-busy={isLoading || undefined}>
       <TableHeader>
         {table.getHeaderGroups().map((headerGroup) => (
@@ -107,4 +135,6 @@ export function ResultsTable<T extends RowData>({
       {isLoading ? <caption className="sr-only">{loadingLabel}</caption> : null}
     </Table>
   );
+
+  return <Card className="gap-0 py-0">{tableElement}</Card>;
 }

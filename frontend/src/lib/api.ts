@@ -41,6 +41,7 @@ import type {
   SyncProgressResult,
   SyncStartResponse,
   SyncStopResponse,
+  LatestPriceResponse,
   TickerDetails,
   TickerDivergencesResponse,
   TickerSignalHistoryParams,
@@ -304,6 +305,13 @@ export function getTickers(params: TickersQueryParams = {}, options: RequestOpti
 
 export function getTicker(symbol: string, options: RequestOptions = {}): Promise<TickerDetails> {
   return request(client.get<TickerDetails>(`/tickers/${encodeURIComponent(symbol)}`, withSignal(undefined, options)));
+}
+
+/** `GET /prices/{symbol}/latest`: the last stored daily bar. */
+export function getLatestPrice(symbol: string, options: RequestOptions = {}): Promise<LatestPriceResponse> {
+  return request(
+    client.get<LatestPriceResponse>(`/prices/${encodeURIComponent(symbol)}/latest`, withSignal(undefined, options)),
+  );
 }
 
 export function getChartData(

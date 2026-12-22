@@ -4,6 +4,8 @@ import { useCallback, useMemo } from 'react';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { EdgeCell } from '@/components/screener/EdgeCell';
+import { PhoneFilterSection } from '@/components/screener/PhoneFilters';
+import { SignalResultCard } from '@/components/screener/ResultCard';
 import { ResultsTable, type ResultsTableColumnDef } from '@/components/screener/ResultsTable';
 import { ScreenerRowAuditPanel } from '@/components/screener/ScreenerRowAuditPanel';
 import {
@@ -60,6 +62,8 @@ export interface TriangleScreenerProps {
   actionableOnly?: boolean;
   isLoading: boolean;
   isRefreshing: boolean;
+  /** On a phone the counts and filters show only while the Filters button is on (#362). */
+  filtersOpen?: boolean;
   error: string | null;
   typeFilter: TriangleTypeFilter;
   onTypeFilterChange: (value: TriangleTypeFilter) => void;
@@ -120,6 +124,7 @@ export function TriangleScreener({
   actionableOnly = false,
   isLoading,
   isRefreshing,
+  filtersOpen = false,
   error,
   typeFilter,
   onTypeFilterChange,
@@ -308,146 +313,184 @@ export function TriangleScreener({
     [detectors, getTickerHref],
   );
 
+  const renderCard = useCallback(
+    (item: TriangleScreenerItem, card: { expanded: boolean; onToggle: () => void }) => (
+      <SignalResultCard
+        {...card}
+        item={item}
+        href={getTickerHref(item)}
+        direction={item.breakout_direction}
+        signal={
+          <>
+            <SignalBadge>{formatTriangleType(item.triangle_type)}</SignalBadge>
+            <SignalBadge color={item.state === 'potential' ? 'var(--signal-pending)' : undefined}>
+              {item.state}
+            </SignalBadge>
+            {item.breakout_direction ? <DirectionCell direction={item.breakout_direction} /> : null}
+          </>
+        }
+        details={[
+          {
+            label: 'Confidence',
+            value: `${formatNumber(item.confidence_score, 1)} ${item.confidence_level}`,
+          },
+          {
+            label: 'Touches U/L/T',
+            value: `${item.upper_touch_count} / ${item.lower_touch_count} / ${item.total_touch_count}`,
+          },
+          { label: 'Breakout closes', value: item.breakout_close_count },
+          { label: 'Volume ratio', value: item.volume_ratio !== null ? formatDecimal(item.volume_ratio) : '-' },
+          { label: 'Action', value: item.action },
+        ]}
+      >
+        {renderExpandedRow(item)}
+      </SignalResultCard>
+    ),
+    [getTickerHref, renderExpandedRow],
+  );
+
   return (
     <>
-      <StatStrip
-        isLoading={isLoading}
-        items={[
-          { label: 'Potential', value: counts.potential, color: 'var(--signal-pending)' },
-          { label: 'Breakouts', value: counts.breakout },
-          { label: 'Bullish breakouts', value: counts.bullish, color: 'var(--positive)' },
-          { label: 'Bearish breakouts', value: counts.bearish, color: 'var(--negative)' },
-          { label: 'High confidence', value: counts.highConfidence },
-        ]}
-      />
-
-      <Card className="min-h-[16.5rem] gap-6 px-5 py-5 animate-in fade-in-0 duration-150 ease-out">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-          <FilterField label="Triangle type" htmlFor="triangleTypeFilter">
-            <Select value={typeFilter} onValueChange={(value) => onTypeFilterChange(toTriangleTypeFilter(value))}>
-              <SelectTrigger id="triangleTypeFilter" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All types</SelectItem>
-                <SelectItem value="symmetrical">Symmetrical</SelectItem>
-                <SelectItem value="ascending">Ascending</SelectItem>
-                <SelectItem value="descending">Descending</SelectItem>
-              </SelectContent>
-            </Select>
-          </FilterField>
-          <FilterField label="State" htmlFor="triangleStateFilter">
-            <Select value={stateFilter} onValueChange={(value) => onStateFilterChange(toTriangleStateFilter(value))}>
-              <SelectTrigger id="triangleStateFilter" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All states</SelectItem>
-                <SelectItem value="potential">Potential</SelectItem>
-                <SelectItem value="breakout">Breakout</SelectItem>
-              </SelectContent>
-            </Select>
-          </FilterField>
-          <FilterField label="Direction" htmlFor="triangleDirectionFilter">
-            <Select
-              value={directionFilter}
-              onValueChange={(value) => onDirectionFilterChange(toTriangleDirectionFilter(value))}
-            >
-              <SelectTrigger id="triangleDirectionFilter" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All directions</SelectItem>
-                <SelectItem value="bullish">Bullish</SelectItem>
-                <SelectItem value="bearish">Bearish</SelectItem>
-              </SelectContent>
-            </Select>
-          </FilterField>
-          <NumberField
-            id="triangleMinConfidence"
-            label="Min confidence"
-            min={0}
-            max={100}
-            value={minConfidence}
-            onChange={onMinConfidenceChange}
-          />
-          <LookbackSelect value={lookbackDays} onChange={onLookbackDaysChange} />
-          <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
-        </div>
-
-        <LiquidityField
-          value={minTradedValue}
-          onChange={onMinTradedValueChange}
-          currency={liquidity?.currency}
-          mixed={liquidity?.mixed}
+      <PhoneFilterSection id="screener-mode-filters" open={filtersOpen}>
+        <StatStrip
+          isLoading={isLoading}
+          items={[
+            { label: 'Potential', value: counts.potential, color: 'var(--signal-pending)' },
+            { label: 'Breakouts', value: counts.breakout },
+            { label: 'Bullish breakouts', value: counts.bullish, color: 'var(--positive)' },
+            { label: 'Bearish breakouts', value: counts.bearish, color: 'var(--negative)' },
+            { label: 'High confidence', value: counts.highConfidence },
+          ]}
         />
 
-        <div className="flex flex-wrap gap-x-8 gap-y-3">
-          <SwitchField
-            id="triangleIncludePotential"
-            label="Include potential"
-            checked={includePotential}
-            onCheckedChange={onIncludePotentialChange}
-          />
-          <SwitchField
-            id="triangleIncludeBreakouts"
-            label="Include breakouts"
-            checked={includeBreakouts}
-            onCheckedChange={onIncludeBreakoutsChange}
-          />
-          <SwitchField
-            id="triangleBreakoutRelaxed"
-            label="Relaxed breakout rule"
-            checked={breakoutRelaxed}
-            onCheckedChange={onBreakoutRelaxedChange}
-          />
-        </div>
-
-        <Separator />
-
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-semibold">Detection settings</legend>
-          <p className="text-xs text-muted-foreground">
-            Narrow windows find more triangles; wide windows are stricter.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            <NumberField
-              id="triangleLookback"
-              label="Lookback bars"
-              min={30}
-              max={180}
-              value={lookbackBars}
-              onChange={onLookbackBarsChange}
-            />
-            <NumberField
-              id="trianglePivotLeft"
-              label="Pivot left"
-              min={1}
-              max={10}
-              value={pivotLeftWindow}
-              onChange={onPivotLeftWindowChange}
-            />
-            <NumberField
-              id="trianglePivotRight"
-              label="Pivot right"
-              min={0}
-              max={10}
-              value={pivotRightWindow}
-              onChange={onPivotRightWindowChange}
-            />
-            <FilterField label="Index code" htmlFor="triangleIndexCode">
-              <Input
-                id="triangleIndexCode"
-                value={indexCode}
-                onChange={(e) => onIndexCodeChange(normalizeIndexCode(e.target.value))}
-                placeholder="Any"
-                className="uppercase"
-              />
+        <Card className="min-h-[16.5rem] gap-6 px-5 py-5 animate-in fade-in-0 duration-150 ease-out">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            <FilterField label="Triangle type" htmlFor="triangleTypeFilter">
+              <Select value={typeFilter} onValueChange={(value) => onTypeFilterChange(toTriangleTypeFilter(value))}>
+                <SelectTrigger id="triangleTypeFilter" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All types</SelectItem>
+                  <SelectItem value="symmetrical">Symmetrical</SelectItem>
+                  <SelectItem value="ascending">Ascending</SelectItem>
+                  <SelectItem value="descending">Descending</SelectItem>
+                </SelectContent>
+              </Select>
             </FilterField>
-            <ApplyButtons onReset={onReset} onApply={onApply} isRefreshing={isRefreshing} />
+            <FilterField label="State" htmlFor="triangleStateFilter">
+              <Select value={stateFilter} onValueChange={(value) => onStateFilterChange(toTriangleStateFilter(value))}>
+                <SelectTrigger id="triangleStateFilter" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All states</SelectItem>
+                  <SelectItem value="potential">Potential</SelectItem>
+                  <SelectItem value="breakout">Breakout</SelectItem>
+                </SelectContent>
+              </Select>
+            </FilterField>
+            <FilterField label="Direction" htmlFor="triangleDirectionFilter">
+              <Select
+                value={directionFilter}
+                onValueChange={(value) => onDirectionFilterChange(toTriangleDirectionFilter(value))}
+              >
+                <SelectTrigger id="triangleDirectionFilter" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All directions</SelectItem>
+                  <SelectItem value="bullish">Bullish</SelectItem>
+                  <SelectItem value="bearish">Bearish</SelectItem>
+                </SelectContent>
+              </Select>
+            </FilterField>
+            <NumberField
+              id="triangleMinConfidence"
+              label="Min confidence"
+              min={0}
+              max={100}
+              value={minConfidence}
+              onChange={onMinConfidenceChange}
+            />
+            <LookbackSelect value={lookbackDays} onChange={onLookbackDaysChange} />
+            <PageSizeSelect value={itemsPerPage} onChange={onItemsPerPageChange} />
           </div>
-        </fieldset>
-      </Card>
+
+          <LiquidityField
+            value={minTradedValue}
+            onChange={onMinTradedValueChange}
+            currency={liquidity?.currency}
+            mixed={liquidity?.mixed}
+          />
+
+          <div className="flex flex-wrap gap-x-8 gap-y-3">
+            <SwitchField
+              id="triangleIncludePotential"
+              label="Include potential"
+              checked={includePotential}
+              onCheckedChange={onIncludePotentialChange}
+            />
+            <SwitchField
+              id="triangleIncludeBreakouts"
+              label="Include breakouts"
+              checked={includeBreakouts}
+              onCheckedChange={onIncludeBreakoutsChange}
+            />
+            <SwitchField
+              id="triangleBreakoutRelaxed"
+              label="Relaxed breakout rule"
+              checked={breakoutRelaxed}
+              onCheckedChange={onBreakoutRelaxedChange}
+            />
+          </div>
+
+          <Separator />
+
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-semibold">Detection settings</legend>
+            <p className="text-xs text-muted-foreground">
+              Narrow windows find more triangles; wide windows are stricter.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+              <NumberField
+                id="triangleLookback"
+                label="Lookback bars"
+                min={30}
+                max={180}
+                value={lookbackBars}
+                onChange={onLookbackBarsChange}
+              />
+              <NumberField
+                id="trianglePivotLeft"
+                label="Pivot left"
+                min={1}
+                max={10}
+                value={pivotLeftWindow}
+                onChange={onPivotLeftWindowChange}
+              />
+              <NumberField
+                id="trianglePivotRight"
+                label="Pivot right"
+                min={0}
+                max={10}
+                value={pivotRightWindow}
+                onChange={onPivotRightWindowChange}
+              />
+              <FilterField label="Index code" htmlFor="triangleIndexCode">
+                <Input
+                  id="triangleIndexCode"
+                  value={indexCode}
+                  onChange={(e) => onIndexCodeChange(normalizeIndexCode(e.target.value))}
+                  placeholder="Any"
+                  className="uppercase"
+                />
+              </FilterField>
+              <ApplyButtons onReset={onReset} onApply={onApply} isRefreshing={isRefreshing} />
+            </div>
+          </fieldset>
+        </Card>
+      </PhoneFilterSection>
 
       {error ? <ErrorNotice title="Failed to load signals" message={error} /> : null}
 
@@ -468,24 +511,23 @@ export function TriangleScreener({
           data-testid="triangle-limit-notice"
           className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200"
         >
-          Showing the first {formatInteger(TRIANGLE_SCREENER_LIMIT)} triangle results. Narrow the market, index,
+          The search stopped at {formatInteger(TRIANGLE_SCREENER_LIMIT)} triangle results. Narrow the market, index,
           lookback, or signal filters to see the rest.
         </p>
       ) : null}
 
-      <Card className="gap-0 py-0">
-        <ResultsTable
-          columns={columns}
-          rows={rows}
-          getRowId={(item) =>
-            `${item.symbol}-${item.triangle_type}-${item.state}-${item.signal_timestamp}-${item.confidence_score}`
-          }
-          isLoading={isLoading}
-          loadingLabel="Loading triangle signals..."
-          emptyMessage={actionableOnly ? NO_ACTIONABLE_TRIANGLE_HEADING : 'No triangle signals match this filter.'}
-          renderExpandedRow={renderExpandedRow}
-        />
-      </Card>
+      <ResultsTable
+        columns={columns}
+        rows={rows}
+        getRowId={(item) =>
+          `${item.symbol}-${item.triangle_type}-${item.state}-${item.signal_timestamp}-${item.confidence_score}`
+        }
+        isLoading={isLoading}
+        loadingLabel="Loading triangle signals..."
+        emptyMessage={actionableOnly ? NO_ACTIONABLE_TRIANGLE_HEADING : 'No triangle signals match this filter.'}
+        renderExpandedRow={renderExpandedRow}
+        renderCard={renderCard}
+      />
     </>
   );
 }

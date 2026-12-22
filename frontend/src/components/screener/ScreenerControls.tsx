@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
 import {
   ITEMS_PER_PAGE_OPTIONS,
   liquidityPresets,
@@ -85,7 +86,7 @@ export function SwitchField({
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 max-md:min-h-11">
       <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
       <Label htmlFor={id} className="text-sm font-medium">
         {label}
@@ -99,19 +100,24 @@ export function SymbolCell({
   name,
   href,
   exchange,
+  linkClassName,
 }: {
   symbol: string;
   name: string | null;
   href: string;
   /** Shown before the name for markets other than IDX (#148), so a mixed list says where each row trades. */
   exchange?: string | null;
+  linkClassName?: string;
 }) {
   const market = exchange && exchange.toUpperCase() !== HOME_EXCHANGE ? exchange.toUpperCase() : null;
   return (
     <div className="min-w-0">
       <Link
         href={href}
-        className="font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none"
+        className={cn(
+          'font-mono font-semibold hover:underline focus-visible:underline focus-visible:outline-none',
+          linkClassName,
+        )}
       >
         {symbol}
       </Link>

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ResultsTable, type ResultsTableColumnDef } from './ResultsTable';
 
 interface SampleRow {
@@ -93,5 +93,42 @@ describe('ResultsTable', () => {
     expect(screen.getByText('Expanded detail for BBCA')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Toggle BBCA' }));
     expect(screen.queryByText('Expanded detail for BBCA')).not.toBeInTheDocument();
+  });
+
+  describe('on a phone (#362)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('shows cards instead of the table and opens one on tap', async () => {
+      vi.spyOn(window, 'matchMedia').mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      } as unknown as MediaQueryList);
+      const user = userEvent.setup();
+      render(
+        <ResultsTable
+          columns={columns}
+          rows={[
+            { id: '1', symbol: 'BBCA', score: 92 },
+            { id: '2', symbol: 'BBRI', score: 85 },
+          ]}
+          getRowId={(row) => row.id}
+          isLoading={false}
+          emptyMessage="Empty"
+          loadingLabel="Loading..."
+          renderCard={(row, { expanded, onToggle }) => (
+            <button type="button" aria-expanded={expanded} onClick={onToggle}>
+              {row.symbol}
+            </button>
+          )}
+        />,
+      );
+
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      expect(screen.getAllByTestId('screener-card')).toHaveLength(2);
+      await user.click(screen.getByRole('button', { name: 'BBCA' }));
+      expect(screen.getByRole('button', { name: 'BBCA' })).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('button', { name: 'BBRI' })).toHaveAttribute('aria-expanded', 'false');
+    });
   });
 });

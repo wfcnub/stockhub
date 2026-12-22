@@ -6,10 +6,12 @@ import {
   buildScreenerSearchParams,
   buildTriangleQueryParams,
   clampDivergenceWindows,
+  countActiveScreenerFilters,
   divergenceTickerHref,
   filterDivergenceResults,
   filterTriangleResults,
   formatBreakoutDirection,
+  formatSignalAge,
   formatTriangleType,
   getMaxPage,
   getVisibleRange,
@@ -636,5 +638,40 @@ describe('isTriangleResultTruncated (#362)', () => {
     expect(isTriangleResultTruncated(499)).toBe(false);
     expect(isTriangleResultTruncated(500)).toBe(true);
     expect(isTriangleResultTruncated(501)).toBe(true);
+  });
+});
+
+describe('formatSignalAge (#362)', () => {
+  const now = new Date(2026, 11, 22, 9);
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000;
+
+  it('counts whole calendar days in plain words', () => {
+    expect(formatSignalAge(day('2026-12-22'), now)).toBe('today');
+    expect(formatSignalAge(day('2026-12-21'), now)).toBe('1 day ago');
+    expect(formatSignalAge(day('2026-12-18'), now)).toBe('4 days ago');
+  });
+
+  it('never reports a future age', () => {
+    expect(formatSignalAge(day('2026-12-23'), now)).toBe('today');
+  });
+});
+
+describe('countActiveScreenerFilters (#362)', () => {
+  const none = { strategy: 'all', signal: 'all', grade: 'all' } as const;
+  const count = (query: string, divergence: Parameters<typeof countActiveScreenerFilters>[1] = none) =>
+    countActiveScreenerFilters(fromQuery(query), divergence);
+
+  it('is zero for the defaults, whatever the mode, page and page size', () => {
+    expect(count('')).toBe(0);
+    expect(count('mode=triangle&page=2&page_size=50')).toBe(0);
+  });
+
+  it('counts filters in the URL and the ones that filter in the browser', () => {
+    expect(count('actionable=1&exchange=NASDAQ')).toBe(2);
+    expect(count('actionable=1', { ...none, grade: 'oversold' })).toBe(2);
+  });
+
+  it('leaves the divergence-only filters out of the triangle count', () => {
+    expect(count('mode=triangle&actionable=1', { ...none, grade: 'oversold' })).toBe(1);
   });
 });

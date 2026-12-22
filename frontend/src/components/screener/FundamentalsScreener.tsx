@@ -6,6 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ArrowUpDown, RotateCcw } from 'lucide-react';
 import { ErrorNotice } from '@/components/common/ErrorNotice';
 import { FilterField, LiquidityField, ScreenerPagination, SymbolCell } from '@/components/screener/ScreenerControls';
+import { PhoneFilterSection } from '@/components/screener/PhoneFilters';
+import { ResultCard } from '@/components/screener/ResultCard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -20,7 +22,7 @@ import type { DetectorRegistryEntry } from '@/lib/chartPageState';
 import { liquidityCurrency, marketQueryParams, type MarketFilter } from '@/lib/markets';
 import { tickerHref } from '@/lib/symbols';
 import { Amount } from '@/components/screener/AmountCurrency';
-import { formatDate, formatDecimal, formatInteger, formatPercent } from '@/lib/format';
+import { formatDate, formatDecimal, formatInteger, formatPercent, formatPrice } from '@/lib/format';
 import {
   DEFAULT_FUNDAMENTALS_FILTERS,
   FIELD_LABELS,
@@ -43,6 +45,7 @@ import {
 } from '@/lib/fundamentalsScreener';
 import { getMaxPage, getVisibleRange, normalizeIndexCode } from '@/lib/screenerLogic';
 import { fundamentalsCoverageQuery, fundamentalsScreenerQuery, indexesQuery } from '@/lib/queries';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { FundamentalsCoverageResponse, FundamentalsRow, FundamentalsSort } from '@/types';
 
@@ -71,7 +74,17 @@ function useFundamentalsUrlState(): [FundamentalsUrlState, (next: FundamentalsUr
   return [state, setState];
 }
 
-export function FundamentalsScreener({ detectors }: { detectors: readonly DetectorRegistryEntry[] }) {
+export function FundamentalsScreener({
+  detectors,
+  filtersOpen = false,
+  onFiltersApplied,
+}: {
+  detectors: readonly DetectorRegistryEntry[];
+  /** On a phone the coverage and filters show only while the Filters button is on (#362). */
+  filtersOpen?: boolean;
+  onFiltersApplied?: () => void;
+}) {
+  const isMobile = useIsMobile();
   const [state, setState] = useFundamentalsUrlState();
   const params = useMemo(() => toFundamentalsQueryParams(state), [state]);
   const screener = useQuery(fundamentalsScreenerQuery(params));
@@ -98,21 +111,31 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
   const { totalPages, visibleStart, visibleEnd } = getVisibleRange(total, state.page, state.pageSize);
   const formKey = buildFundamentalsSearchParams({ ...state, page: 0 }).toString();
 
+  // Above the filters on a wide screen; on a phone below the results, so those come first (#362).
+  const coverageCard = (
+    <CoverageCard coverage={coverage.data} isLoading={coverage.isPending} error={coverage.error?.message ?? null} />
+  );
+
   return (
     <>
-      <CoverageCard coverage={coverage.data} isLoading={coverage.isPending} error={coverage.error?.message ?? null} />
+      <PhoneFilterSection id="screener-mode-filters" open={filtersOpen}>
+        {isMobile ? null : coverageCard}
 
-      <FundamentalsFilterForm
-        key={formKey}
-        filters={state.filters}
-        market={state.market}
-        pageSize={state.pageSize}
-        detectors={detectors}
-        isUpdating={isUpdating}
-        resultSectors={rows.map((row) => row.sector).filter((sector): sector is string => Boolean(sector))}
-        onApply={(filters, pageSize) => setState({ ...state, filters, pageSize, page: 0 })}
-        onReset={() => setState({ ...state, filters: DEFAULT_FUNDAMENTALS_FILTERS, page: 0 })}
-      />
+        <FundamentalsFilterForm
+          key={formKey}
+          filters={state.filters}
+          market={state.market}
+          pageSize={state.pageSize}
+          detectors={detectors}
+          isUpdating={isUpdating}
+          resultSectors={rows.map((row) => row.sector).filter((sector): sector is string => Boolean(sector))}
+          onApply={(filters, pageSize) => {
+            setState({ ...state, filters, pageSize, page: 0 });
+            onFiltersApplied?.();
+          }}
+          onReset={() => setState({ ...state, filters: DEFAULT_FUNDAMENTALS_FILTERS, page: 0 })}
+        />
+      </PhoneFilterSection>
 
       {screener.error ? <ErrorNotice title="Failed to load fundamentals" message={screener.error.message} /> : null}
 
@@ -121,16 +144,25 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
           Market cap and traded value in each ticker&apos;s quote currency, rupiah for IDX (T trillion, B billion);
           yield and ROE in percent. A dash means Yahoo Finance reported no value.
         </p>
-        <FundamentalsTable
-          rows={rows}
-          sort={state.sort}
-          order={state.order}
-          isLoading={isInitialLoad}
-          isUpdating={isUpdating}
-          staleAfterDays={data?.stale_after_days ?? null}
-          onSort={(column) => setState({ ...state, ...nextSort(state, column), page: 0 })}
-        />
+        {isMobile ? (
+          <FundamentalsSortBar
+            sort={state.sort}
+            order={state.order}
+            onSort={(column) => setState({ ...state, ...nextSort(state, column), page: 0 })}
+          />
+        ) : (
+          <FundamentalsTable
+            rows={rows}
+            sort={state.sort}
+            order={state.order}
+            isLoading={isInitialLoad}
+            isUpdating={isUpdating}
+            staleAfterDays={data?.stale_after_days ?? null}
+            onSort={(column) => setState({ ...state, ...nextSort(state, column), page: 0 })}
+          />
+        )}
       </Card>
+      {isMobile ? <FundamentalsCards rows={rows} isLoading={isInitialLoad} isUpdating={isUpdating} /> : null}
 
       <ScreenerPagination
         activeFilteredCount={total}
@@ -141,6 +173,7 @@ export function FundamentalsScreener({ detectors }: { detectors: readonly Detect
         onPageChange={(page) => setState({ ...state, page })}
         noun="tickers"
       />
+      {isMobile ? coverageCard : null}
     </>
   );
 }
@@ -510,6 +543,120 @@ const COLUMNS: Column[] = [
   },
 ];
 
+const NO_TICKERS_MATCH = 'No tickers match these filters. Widen a range or clear a filter.';
+
+/** Sorting on a phone, where the cards have no column headers (#362). */
+function FundamentalsSortBar({
+  sort,
+  order,
+  onSort,
+}: {
+  sort: FundamentalsSort;
+  order: 'asc' | 'desc';
+  onSort: (column: FundamentalsSort) => void;
+}) {
+  const Icon = order === 'asc' ? ArrowUp : ArrowDown;
+  const orderLabel = order === 'asc' ? 'Low to high' : 'High to low';
+  return (
+    <div className="flex items-center gap-2 px-4 py-2.5">
+      <Select value={sort} onValueChange={(value) => onSort(value as FundamentalsSort)}>
+        <SelectTrigger className="min-w-0 flex-1" aria-label="Sort by">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {COLUMNS.map((column) =>
+            column.sort ? (
+              <SelectItem key={column.key} value={column.sort}>
+                Sort by {column.label}
+              </SelectItem>
+            ) : null,
+          )}
+          <SelectItem value="as_of">Sort by As of</SelectItem>
+        </SelectContent>
+      </Select>
+      <Button type="button" variant="outline" onClick={() => onSort(sort)} aria-label={`Order: ${orderLabel}`}>
+        <Icon aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+const CARD_SUMMARY = ['market_cap', 'pe_ratio', 'dividend_yield', 'active_signals'];
+
+/** The fundamentals rows as compact cards on a phone (#362): a few figures, the rest on tap. */
+function FundamentalsCards({
+  rows,
+  isLoading,
+  isUpdating,
+}: {
+  rows: FundamentalsRow[];
+  isLoading: boolean;
+  isUpdating: boolean;
+}) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const fields = (row: FundamentalsRow, summary: boolean) =>
+    COLUMNS.filter((column) => column.key !== 'symbol' && CARD_SUMMARY.includes(column.key) === summary).map(
+      (column) => ({ label: column.label, value: column.render(row) }),
+    );
+
+  if (!isLoading && rows.length === 0) {
+    return <Card className="px-4 py-10 text-center text-sm text-muted-foreground">{NO_TICKERS_MATCH}</Card>;
+  }
+  return (
+    <ul
+      className={cn('space-y-3', isUpdating && 'opacity-60 transition-opacity')}
+      aria-label="Fundamentals results"
+      aria-busy={isLoading || isUpdating || undefined}
+    >
+      {isLoading
+        ? Array.from({ length: 6 }, (_, index) => (
+            <li key={index}>
+              {index === 0 ? <span className="sr-only">Loading fundamentals...</span> : null}
+              <Skeleton className="h-48 w-full rounded-xl" />
+            </li>
+          ))
+        : rows.map((row) => {
+            const id = `${row.exchange}:${row.symbol}`;
+            return (
+              <li key={id} data-testid="fundamentals-row">
+                <ResultCard
+                  symbol={row.symbol}
+                  name={row.name}
+                  exchange={row.exchange}
+                  href={tickerHref(row)}
+                  price={formatPrice(row.last_close, row.currency, row.asset_class)}
+                  signal={
+                    row.stale ? (
+                      <Badge variant="outline" className="border-warning/50 text-warning">
+                        Stale
+                      </Badge>
+                    ) : null
+                  }
+                  fields={fields(row, true)}
+                  details={[
+                    ...fields(row, false),
+                    { label: 'Sector', value: row.sector ?? '-' },
+                    { label: 'As of', value: formatDate(row.as_of) },
+                    ...(row.missing.length > 0
+                      ? [{ label: 'Missing from Yahoo Finance', value: missingLabel(row) }]
+                      : []),
+                  ]}
+                  expanded={expanded.has(id)}
+                  onToggle={() => toggle(id)}
+                />
+              </li>
+            );
+          })}
+    </ul>
+  );
+}
+
 function FundamentalsTable({
   rows,
   sort,
@@ -585,7 +732,7 @@ function FundamentalsTable({
         ) : rows.length === 0 ? (
           <TableRow className="hover:bg-transparent">
             <TableCell colSpan={columnCount} className="px-4 py-10 text-center text-sm text-muted-foreground">
-              No tickers match these filters. Widen a range or clear a filter.
+              {NO_TICKERS_MATCH}
             </TableCell>
           </TableRow>
         ) : (

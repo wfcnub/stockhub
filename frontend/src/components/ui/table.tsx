@@ -3,9 +3,33 @@
 import * as React from 'react';
 import { cn } from 'cn';
 
+/** True while the element's content is wider than the element, so it scrolls sideways. */
+function useOverflowsX(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [overflows, setOverflows] = React.useState(false);
+  React.useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setOverflows(element.scrollWidth > element.clientWidth));
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [ref]);
+  return overflows;
+}
+
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  // Only a table that scrolls is a tab stop: then the arrow keys scroll it (#362).
+  const scrollable = useOverflowsX(containerRef);
   return (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+    <div
+      ref={containerRef}
+      data-slot="table-container"
+      className="relative w-full overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      {...(scrollable
+        ? { tabIndex: 0, role: 'group', 'aria-label': `${props['aria-label'] ?? 'Table'}, scrolls sideways` }
+        : {})}
+    >
       <table data-slot="table" className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>
   );

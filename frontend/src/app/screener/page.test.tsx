@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   getFundamentalsScreener: vi.fn(),
   getFundamentalsCoverage: vi.fn(),
   getFxRates: vi.fn(),
+  getLatestPrice: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
 
@@ -891,7 +892,7 @@ describe('screener URL defaults', () => {
       renderScreener('?mode=triangle');
 
       const notice = await screen.findByTestId('triangle-limit-notice');
-      expect(notice).toHaveTextContent('Showing the first 500 triangle results.');
+      expect(notice).toHaveTextContent('The search stopped at 500 triangle results.');
       expect(notice).toHaveAttribute('role', 'status');
     });
 
@@ -905,6 +906,28 @@ describe('screener URL defaults', () => {
 
       await screen.findByRole('link', { name: 'TEDGE' });
       expect(screen.queryByTestId('triangle-limit-notice')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('phone filters button (#362)', () => {
+    it('counts the active filters, opens the filters and closes them on Apply', async () => {
+      const user = userEvent.setup();
+      renderScreener('?actionable=1&exchange=NASDAQ');
+      const button = await screen.findByTestId('phone-filters-button');
+      expect(button).toHaveTextContent('2 active');
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(button);
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+
+      await user.click(screen.getByRole('button', { name: /apply/i }));
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(button).toHaveFocus();
+    });
+
+    it('counts the fundamentals filters from the URL', async () => {
+      renderScreener('?mode=fundamentals&exchange=NASDAQ&min_market_cap=100');
+      expect(await screen.findByTestId('phone-filters-button')).toHaveTextContent('2 active');
     });
   });
 });
