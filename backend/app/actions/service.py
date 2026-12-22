@@ -3,8 +3,9 @@
 Stored prices are Yahoo's split- and dividend-adjusted closes (``auto_adjust=True``) as of the
 day each bar was fetched. When a split happens later, Yahoo rescales all earlier history, but
 the incremental sync only rewrites its recent window, so older stored bars stay on the
-pre-split scale and the series jumps by the split ratio on the ex-date. ``split_checks``
-finds those jumps; it never rewrites prices (the regrade path is in AGENTS.md).
+pre-split scale and the series jumps by the split ratio: on the ex-date when nothing before it
+was rewritten, else at the start of the rewritten window, some bars before the ex-date (PRDA,
+#372). ``split_checks`` finds both; it never rewrites prices (the regrade path is in AGENTS.md).
 """
 
 from __future__ import annotations
@@ -25,6 +26,17 @@ FetchActions = Callable[[str, str], list[tuple[date, str, float]]]
 # A split must move the price by at least this factor before a jump can be told apart from an
 # ordinary (limit-up/limit-down) session.
 MIN_CHECKABLE_RATIO = 1.25
+
+# The first sync on or after an ex-date rewrites the last SYNC_REFETCH_DAYS (7 days) of bars, so
+# the jump then sits up to that far before the ex-date, or further back when syncs were missed.
+# This many traded bars before the ex-date are searched for it.
+STEP_LOOKBACK_BARS = 20
+# Away from the ex-date there is no other reason to expect a jump, so the test is stricter than
+# ``classify_split``: the ratio must be at least MIN_STEP_RATIO and the one-bar move within
+# STEP_TOLERANCE (log scale, about 15%) of it. For a 1:5 split that is a fall of 77% to 83%;
+# for the smallest ratio, 3:2, at least 22%, more than the 15% daily limit down on IDX.
+MIN_STEP_RATIO = 1.5
+STEP_TOLERANCE = 0.15
 
 CONSISTENT = "consistent"
 UNADJUSTED = "unadjusted"
@@ -74,14 +86,40 @@ def classify_split(prev_close: float | None, close: float | None, ratio: float) 
     return UNADJUSTED if abs(jump - math.log(ratio)) < abs(jump) else CONSISTENT
 
 
+def find_split_step(closes: Sequence[float], ratio: float) -> int | None:
+    """Index of the first bar after a one-bar jump by about ``ratio``, or None.
+
+    ``closes`` are consecutive traded closes, oldest first. A jump counts only when the last close
+    is still on the new scale: one odd bar that recovers (BPFI 2022-01-31) is no split step. The
+    jump nearest to the ratio wins.
+    """
+    if ratio <= 0 or max(ratio, 1 / ratio) < MIN_STEP_RATIO:
+        return None
+    best: tuple[float, int] | None = None
+    for i in range(1, len(closes)):
+        prev, close = closes[i - 1], closes[i]
+        if prev <= 0 or close <= 0:
+            continue
+        miss = abs(math.log(prev / close) - math.log(ratio))
+        if miss > STEP_TOLERANCE or classify_split(prev, closes[-1], ratio) != UNADJUSTED:
+            continue
+        if best is None or miss < best[0]:
+            best = (miss, i)
+    return best[1] if best else None
+
+
 @dataclass
 class SplitCheck:
+    """``prev_close`` and ``close`` are the closes on each side of the ex-date, or of the jump
+    when it was found before the ex-date; ``step_date`` is the first bar after a jump."""
+
     symbol: str
     ex_date: date
     ratio: float
     prev_close: float | None
     close: float | None
     status: str
+    step_date: date | None = None
 
 
 def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
@@ -91,6 +129,8 @@ def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
     filler, or a placeholder bar the source posts on the ex-date, like TMAS 2023-05-23 at about
     1/7 of the real price, #249), so the check compares the last traded close before the
     ex-date with the first traded close on or after it. Bars without a volume count as traded.
+    When those two are on one scale, the last ``STEP_LOOKBACK_BARS`` traded bars before the
+    ex-date are searched for a jump by the split ratio.
     """
     traded = or_(DailyPrice.volume.is_(None), DailyPrice.volume > 0)
     by_id = {t.id: t for t in tickers}
@@ -107,17 +147,17 @@ def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
     out: list[SplitCheck] = []
     for split in splits:
         before = db.execute(
-            select(DailyPrice.close)
+            select(DailyPrice.date, DailyPrice.close)
             .where(
                 DailyPrice.ticker_id == split.ticker_id,
                 DailyPrice.date < split.ex_date,
                 traded,
             )
             .order_by(DailyPrice.date.desc())
-            .limit(1)
-        ).scalar()
+            .limit(STEP_LOOKBACK_BARS + 1)
+        ).all()[::-1]
         after = db.execute(
-            select(DailyPrice.close)
+            select(DailyPrice.date, DailyPrice.close)
             .where(
                 DailyPrice.ticker_id == split.ticker_id,
                 DailyPrice.date >= split.ex_date,
@@ -125,18 +165,29 @@ def split_checks(db: Session, tickers: Sequence[Ticker]) -> list[SplitCheck]:
             )
             .order_by(DailyPrice.date.asc())
             .limit(1)
-        ).scalar()
-        if before is None or after is None:
+        ).first()
+        if not before or after is None:
             continue  # the split is outside the stored history: nothing to check
-        prev_close, close = float(before), float(after)
+        ratio = float(split.value)
+        prev_close, close = float(before[-1].close), float(after.close)
+        status = classify_split(prev_close, close, ratio)
+        step_date = after.date if status == UNADJUSTED else None
+        if status == CONSISTENT:
+            # The bar after the ex-date only shows whether a jump lasted; it is no jump itself here.
+            closes = [*(float(bar.close) for bar in before), close]
+            step = find_split_step(closes, ratio)
+            if step is not None:
+                status, step_date = UNADJUSTED, before[step].date
+                prev_close, close = closes[step - 1], closes[step]
         out.append(
             SplitCheck(
                 symbol=by_id[split.ticker_id].symbol,
                 ex_date=split.ex_date,
-                ratio=float(split.value),
+                ratio=ratio,
                 prev_close=prev_close,
                 close=close,
-                status=classify_split(prev_close, close, float(split.value)),
+                status=status,
+                step_date=step_date,
             )
         )
     return out
