@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from typing import NamedTuple
 
-from sqlalchemy import func, select, update
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,6 +25,7 @@ from app.detectors import (
     resolve_detector_spec,
     stream_ticker_bars,
 )
+from app.detectors.loader import select_ticker_ids
 from app.evaluation.loader import _normalize_requested_symbols
 from app.markets import FeeProfile, resolve_fee_profile
 from app.models.price import DailyPrice
@@ -293,30 +297,27 @@ def _assign_tiers_safely(session_factory: sessionmaker[Session]) -> None:
         logger.exception("Signal tier assignment failed; events stay untiered until the next run")
 
 
-def backfill_signals(
+class _ScanCounts(NamedTuple):
+    tickers: int = 0
+    events_inserted: int = 0
+    outcomes_inserted: int = 0
+    outcomes_resolved: int = 0
+
+
+def _scan_full_history(
     session_factory: sessionmaker[Session],
     *,
+    detector_ids: Sequence[str] | None,
+    now: datetime,
+    chunk_size: int,
     index_code: str | None = None,
     symbols: Sequence[str] | None = None,
     ticker_ids: Sequence[int] | None = None,
-    detector_ids: Sequence[str] | None = None,
     active_only: bool = False,
-    chunk_size: int = 25,
-    rebuild_stats: bool = True,
-    seed: int = DEFAULT_BOOTSTRAP_SEED,
-    n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
-) -> PipelineSummary:
-    """Stream tickers one at a time, run full-history scans, grade outcomes, and rebuild stats.
-
-    A scan with every detector also marks the ticker as done (``signals_backfilled_at``), once it
-    has enough bars for all of them.
-    """
-    t0 = time.perf_counter()
+) -> _ScanCounts:
+    """Scan, store and grade the selected tickers one at a time; commit every ``chunk_size``."""
     detectors = _resolve_detectors(detector_ids)
-    req_inputs = _required_inputs(detectors)
     bars_for_all = _bars_for_all_detectors(detectors)
-    now = datetime.now(timezone.utc)
-
     tickers_processed = 0
     events_inserted = 0
     outcomes_inserted = 0
@@ -329,7 +330,7 @@ def backfill_signals(
             symbols=symbols,
             ticker_ids=ticker_ids,
             active_only=active_only,
-            required_inputs=req_inputs,
+            required_inputs=_required_inputs(detectors),
             read_only=True,
         ):
             tickers_processed += 1
@@ -370,6 +371,121 @@ def backfill_signals(
         write_db.commit()
         write_db.expire_all()
 
+    return _ScanCounts(tickers_processed, events_inserted, outcomes_inserted, outcomes_resolved)
+
+
+_WORKER_FACTORY: sessionmaker[Session] | None = None
+
+
+def _init_worker(url: str) -> None:
+    global _WORKER_FACTORY
+    _WORKER_FACTORY = sessionmaker(create_engine(url))
+
+
+def _scan_worker(
+    ticker_ids: list[int], detector_ids: Sequence[str] | None, now: datetime
+) -> _ScanCounts:
+    assert _WORKER_FACTORY is not None
+    return _scan_full_history(
+        _WORKER_FACTORY,
+        ticker_ids=ticker_ids,
+        detector_ids=detector_ids,
+        now=now,
+        chunk_size=len(ticker_ids),
+    )
+
+
+def _scan_in_processes(
+    session_factory: sessionmaker[Session],
+    ticker_ids: list[int],
+    *,
+    detector_ids: Sequence[str] | None,
+    now: datetime,
+    chunk_size: int,
+    workers: int,
+) -> _ScanCounts:
+    """``_scan_full_history`` over worker processes, each with its own database connection.
+
+    One task is one chunk of tickers and one commit. The first failed task stops the job: tasks
+    not started yet are dropped and the error is raised. Stored chunks stay, as in a run with one
+    process, and a rerun adds no duplicates.
+    """
+    size = max(1, min(chunk_size, math.ceil(len(ticker_ids) / (workers * 4))))
+    chunks = [ticker_ids[i : i + size] for i in range(0, len(ticker_ids), size)]
+    url = session_factory.kw["bind"].url.render_as_string(hide_password=False)
+    total = _ScanCounts()
+    with ProcessPoolExecutor(workers, initializer=_init_worker, initargs=(url,)) as pool:
+        futures = [pool.submit(_scan_worker, chunk, detector_ids, now) for chunk in chunks]
+        try:
+            for future in as_completed(futures):
+                total = _ScanCounts(*map(sum, zip(total, future.result(), strict=True)))
+                logger.info(
+                    "Signal backfill progress: tickers=%d/%d events_inserted=%d outcomes=%d",
+                    total.tickers,
+                    len(ticker_ids),
+                    total.events_inserted,
+                    total.outcomes_inserted,
+                )
+        except BaseException:
+            pool.shutdown(cancel_futures=True)  # waits for the running tasks
+            raise
+    return total
+
+
+def backfill_signals(
+    session_factory: sessionmaker[Session],
+    *,
+    index_code: str | None = None,
+    symbols: Sequence[str] | None = None,
+    ticker_ids: Sequence[int] | None = None,
+    detector_ids: Sequence[str] | None = None,
+    active_only: bool = False,
+    chunk_size: int = 25,
+    workers: int = 1,
+    rebuild_stats: bool = True,
+    seed: int = DEFAULT_BOOTSTRAP_SEED,
+    n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
+) -> PipelineSummary:
+    """Stream tickers one at a time, run full-history scans, grade outcomes, and rebuild stats.
+
+    A scan with every detector also marks the ticker as done (``signals_backfilled_at``), once it
+    has enough bars for all of them. ``workers`` above 1 splits the scan over that many processes
+    (#376); tiers and stats run once, after all of them.
+    """
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
+    t0 = time.perf_counter()
+    detectors = _resolve_detectors(detector_ids)
+    now = datetime.now(timezone.utc)
+    if workers == 1:
+        counts = _scan_full_history(
+            session_factory,
+            index_code=index_code,
+            symbols=symbols,
+            ticker_ids=ticker_ids,
+            active_only=active_only,
+            detector_ids=detector_ids,
+            now=now,
+            chunk_size=chunk_size,
+        )
+    else:
+        with session_factory() as db:
+            selected = select_ticker_ids(
+                db,
+                index_code=index_code,
+                symbols=symbols,
+                ticker_ids=ticker_ids,
+                active_only=active_only,
+            )
+        counts = _scan_in_processes(
+            session_factory,
+            selected,
+            detector_ids=detector_ids,
+            now=now,
+            chunk_size=chunk_size,
+            workers=workers,
+        )
+
     _assign_tiers_safely(session_factory)
 
     bucket_rows = 0
@@ -384,10 +500,10 @@ def backfill_signals(
 
     elapsed = time.perf_counter() - t0
     return PipelineSummary(
-        tickers_processed=tickers_processed,
-        events_inserted=events_inserted,
-        outcomes_inserted=outcomes_inserted,
-        outcomes_resolved=outcomes_resolved,
+        tickers_processed=counts.tickers,
+        events_inserted=counts.events_inserted,
+        outcomes_inserted=counts.outcomes_inserted,
+        outcomes_resolved=counts.outcomes_resolved,
         bucket_rows_rebuilt=bucket_rows,
         elapsed_seconds=elapsed,
     )
