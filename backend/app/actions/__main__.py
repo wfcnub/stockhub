@@ -4,9 +4,10 @@
     uv run python -m app.actions check [--index JCI] [--symbols BBCA]
 
 ``sync`` stores Yahoo dividends and splits. ``check`` lists stored splits inside each ticker's
-stored price history and whether the bars around the ex-date are on one scale; it never
-rewrites prices. Exit codes: 0 ok; 1 every ticker failed (sync); 2 some failed (sync) or at
-least one split is unadjusted (check).
+stored price history and whether the bars around and shortly before the ex-date are on one scale
+(``step=`` is the first bar after a jump by the ratio); it never rewrites prices. Exit codes:
+0 ok; 1 every ticker failed (sync); 2 some failed (sync) or at least one split is unadjusted
+(check).
 """
 
 from __future__ import annotations
@@ -55,9 +56,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         checks = split_checks(db, tickers)
         for c in checks:
+            step = f" step={c.step_date}" if c.step_date else ""
             print(
                 f"{c.symbol:<8} {c.ex_date} ratio={c.ratio:g} prev_close={c.prev_close:g} "
-                f"close={c.close:g} {c.status}"
+                f"close={c.close:g} {c.status}{step}"
             )
         bad = sum(1 for c in checks if c.status == UNADJUSTED)
         print(f"splits={len(checks)} unadjusted={bad}")
