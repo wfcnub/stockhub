@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     DIVIDEND_REWRITE_MAX_TICKERS_TSE: int | None = Field(default=None, ge=0)
     # Worker processes of `python -m app.rescale repair` (CT 202: about 400 MiB each).
     DIVIDEND_REPAIR_WORKERS: int = Field(default=2, ge=1)
+    # Full signal-history scans of newly added tickers in one daily update (#374). Tickers above
+    # the limit are not scanned at all until a later run.
+    SIGNAL_BACKFILL_MAX_TICKERS: int = Field(default=50, ge=1)
     # Macro and cross-asset series (#143): first-sync start and revision window.
     MACRO_DEFAULT_START_DATE: str = "2015-01-01"
     MACRO_REFETCH_DAYS: int = Field(default=10, ge=0)

@@ -1,4 +1,4 @@
-# StockHub Database Design (v1.21.0)
+# StockHub Database Design (v1.22.0)
 
 > **Source of Truth** - This document defines the database schema. The engine is **PostgreSQL 18 only** (SQLite is no longer supported). The schema is created and changed **only through Alembic migrations** in `backend/migrations/` (`uv run alembic upgrade head`); the SQLAlchemy models in `backend/app/models/` must match the latest revision, which `alembic check` verifies in the tests.
 
@@ -135,6 +135,7 @@ Basic information for each listed company.
 | industry | VARCHAR(100) | NULL | Industry classification |
 | is_active | BOOLEAN | NOT NULL, DEFAULT true | Soft delete flag |
 | created_at | TIMESTAMPTZ | NOT NULL, DEFAULT now() | Record creation time |
+| signals_backfilled_at | TIMESTAMPTZ | NULL | Last full-history signal scan with every detector (#374, migration 0021). NULL = the next daily update scans the full history before any short scan. Cleared when a ticker returns to an index more than 10 days after its last bar. |
 
 ---
 
@@ -670,6 +671,7 @@ CREATE TABLE tickers (
     industry VARCHAR(100),
     is_active BOOLEAN DEFAULT true NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    signals_backfilled_at TIMESTAMP WITH TIME ZONE,  -- added in 0021
     CONSTRAINT pk_tickers PRIMARY KEY (id),
     CONSTRAINT fk_tickers_index_id_indexes FOREIGN KEY(index_id) REFERENCES indexes (id) ON DELETE CASCADE,
     CONSTRAINT uq_tickers_exchange_symbol UNIQUE (exchange, symbol)  -- 0008; was uq_tickers_symbol UNIQUE (symbol)
@@ -1224,6 +1226,7 @@ CREATE INDEX ix_signal_late_date_fixes_event ON signal_late_date_fixes (event_id
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.22.0 | 2026-12-22 | Revision `0021` (#374), expand-only: nullable `tickers.signals_backfilled_at`, set for tickers that already have an event stored more than 30 days after its own date. No signal or price row is changed or deleted. Chained onto `0020`. |
 | 1.21.0 | 2026-12-22 | Revision `0020` (#381), expand-only: new `signal_late_date_fixes`, the log that `restore-late-dates` reads. No stored row is changed or deleted. Chained onto `0019`. |
 | 1.20.0 | 2026-12-18 | Revision `0019` (#355), expand-only: new `index_membership_periods` (filled by a trigger on `index_tickers`, backfilled from current memberships) and `signal_provisional_closes`; nullable `inactive_ticker_count` on `signal_bucket_stats` and `signal_market_ratings`, `provisional_close_count` on `signal_market_ratings`. No stored row is changed or deleted. |
 | 1.19.0 | 2026-12-17 | Revision `0018` (#372), expand-only: new `price_rescales` (dividend rewrite log with undo snapshot) and `price_rescale_reports`. No stored price changes until `DIVIDEND_REWRITE_ENABLED` is set or `python -m app.rescale repair --write` is run. Chained onto `0017`. |
