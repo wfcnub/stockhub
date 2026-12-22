@@ -83,6 +83,47 @@ describe('DataHealthCard (#193)', () => {
     expect(within(rows[2]).queryByText(/more$/)).not.toBeInTheDocument();
   });
 
+  it('lists the scheduled jobs in words, without the raw detail (#360)', async () => {
+    const jobs = {
+      id: 'jobs',
+      status: 'warn' as const,
+      count: 1,
+      threshold: { warn: 1, fail: 3 },
+      sample_tickers: [],
+      detail: 'raw text',
+      jobs: [
+        { job: 'backup', state: 'ok', ended_at: '2026-12-21T17:41:00Z' },
+        { job: 'sync-us', state: 'ok', missed: true },
+      ],
+    };
+    getDataHealthMock.mockResolvedValue({ ...HEALTH, checks: [...HEALTH.checks, jobs] });
+    renderCard();
+
+    const list = await screen.findByRole('list', { name: 'Scheduled jobs' });
+    expect(
+      within(list)
+        .getAllByTestId('data-health-job')
+        .map((row) => row.textContent),
+    ).toEqual(['US sync:missedno good run yet', 'Backup:ok22 Dec 2026, 00:41 WIB']);
+    expect(screen.queryByText('raw text')).not.toBeInTheDocument();
+  });
+
+  it('looks as before when the backend has no job data (#360)', async () => {
+    getDataHealthMock.mockResolvedValue(HEALTH);
+    const before = renderCard();
+    await screen.findByRole('list', { name: 'Data checks' });
+    const html = before.container.innerHTML;
+    before.unmount();
+
+    const empty = { id: 'jobs', status: 'ok' as const, count: 0, threshold: { warn: 1, fail: 3 }, sample_tickers: [] };
+    getDataHealthMock.mockResolvedValue({ ...HEALTH, checks: [...HEALTH.checks, { ...empty, jobs: [] }] });
+    const after = renderCard();
+    await screen.findByRole('list', { name: 'Data checks' });
+    const strip = (text: string) => text.replace(/(id|for|aria-controls)="[^"]*"/g, '');
+    expect(strip(after.container.innerHTML)).toBe(strip(html));
+    expect(screen.queryByText('Scheduled jobs')).not.toBeInTheDocument();
+  });
+
   it('says the checks are not available yet when the backend has no /health/data', async () => {
     getDataHealthMock.mockRejectedValue(new ApiError('Not Found (HTTP 404)', 404));
     renderCard();

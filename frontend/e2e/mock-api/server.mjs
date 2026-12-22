@@ -2138,10 +2138,19 @@ function handle(url) {
       total: indexes.length,
       data: q.get('active_only') === 'true' ? indexes.filter((x) => x.is_active) : indexes,
     };
-  // Data health (#193, contract on the issue): one warning, the rest healthy. `?index=` narrows it.
+  // Data health (#193, contract on the issue): warnings, healthy checks and the scheduled jobs. `?index=` narrows it.
   if (p === '/health/data') {
     const index = q.get('index') ? q.get('index').toUpperCase() : null;
     if (index && !indexes.some((x) => x.code === index)) return [404, { detail: 'Index not found' }];
+    const job = (id, state, ended_at, extra = {}) => ({
+      job: id,
+      state,
+      started_at: null,
+      ended_at,
+      last_ok_at: state === 'ok' ? ended_at : null,
+      missed: false,
+      ...extra,
+    });
     const stale = index === 'LQ45' ? ['SMGR'] : ['SMGR', 'GOTO', 'MDKA'];
     const checks = [
       {
@@ -2183,6 +2192,28 @@ function handle(url) {
         threshold: { warn: 1, fail: 3 },
         sample_tickers: [index || 'LQ45'],
         detail: 'No finished sync on 2026-12-08 and 2026-12-09.',
+      },
+      // Scheduled jobs (#360): one row per wording the card knows.
+      {
+        id: 'jobs',
+        status: 'warn',
+        count: 6,
+        threshold: { warn: 1, fail: 999 },
+        sample_tickers: [],
+        detail: null,
+        jobs: [
+          job('sync-jci', 'ok', '2026-12-10T10:45:00Z'),
+          job('sync-us', 'ok', '2026-12-08T22:52:00Z', { missed: true }),
+          job('sync-hk', 'running', null, { started_at: '2026-12-10T10:58:00Z' }),
+          job('sync-sg', 'timeout', '2026-12-10T10:30:00Z'),
+          job('sync-my', 'killed', '2026-12-10T10:40:00Z'),
+          job('sync-jp', 'ok', '2026-12-10T07:44:00Z'),
+          job('backup', 'ok', '2026-12-09T17:41:00Z'),
+          job('data-jobs', 'skipped_low_disk', '2026-12-10T00:15:00Z'),
+          job('restore-test', 'unknown', null),
+          job('deploy', 'ok', '2026-12-10T10:55:00Z'),
+          job('disk-check', 'warn', '2026-12-10T10:50:00Z'),
+        ],
       },
     ];
     return {
