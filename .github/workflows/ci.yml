@@ -229,7 +229,7 @@ jobs:
           persist-credentials: false
       # shellcheck comes with the runner image; warnings and errors fail, style notes do not
       - name: shellcheck
-        run: shellcheck -x --severity=warning deploy/*.sh start.sh stop.sh backend/scripts/*.sh
+        run: shellcheck -x --severity=warning deploy/*.sh deploy/bin/job-record start.sh stop.sh backend/scripts/*.sh
 
   deploy-smoke:
     name: Deploy smoke (compose prod, migrations, sync, health)

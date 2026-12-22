@@ -31,6 +31,9 @@ apply_locked() {
     exit 1
   fi
 
+  # The backend mounts this directory read-only (#360); create it as stockhub so Docker never makes it as root.
+  mkdir -p "${STOCKHUB_JOBS_DIR:-$(dirname "$HEAVY_LOCK_FILE")/jobs}"
+
   cp -f docker-compose.prod.yml docker-compose.prod.yml.prev 2>/dev/null || true
   cp -f release.env release.env.prev 2>/dev/null || true
   if [[ -f docker-compose.prod.yml.new ]]; then
