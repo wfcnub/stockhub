@@ -6,7 +6,7 @@ description = "StockHub Backend API"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "fastapi>=0.163,<0.168",
+    "fastapi>=0.163,<0.169",
     "uvicorn[standard]>=0.54,<0.59",
     "pydantic>=2.14,<3",
     "pydantic-settings>=2.16,<3",
@@ -24,7 +24,7 @@ dev = [
     "pytest>=9.2,<10",
     "pytest-cov>=7.1",
     "httpx2>=2.16,<3",  # Starlette TestClient prefers httpx2; plain httpx is deprecated there
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "mypy>=2.4,<3",
     "pre-commit>=4.7",
     "ta-lib==0.8.4",  # golden-vector tests only; wheel statically links the TA-Lib C library
