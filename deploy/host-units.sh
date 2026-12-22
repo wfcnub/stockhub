@@ -22,6 +22,7 @@ CORE_SCRIPTS=(
   data-jobs.sh
   heavy-job.sh
   host-units.sh
+  bin/job-record
 )
 
 CORE_UNITS=(
@@ -129,7 +130,7 @@ trap cleanup EXIT
 
 fetch_expected() {
   local name="$1"
-  local dest="$WORK/$name"
+  local dest="$WORK/${name##*/}"
   if [[ -n "$SOURCE_DIR" ]]; then
     [[ -f "$SOURCE_DIR/$name" ]] || { echo "ERROR: missing $SOURCE_DIR/$name" >&2; return 1; }
     cp -f "$SOURCE_DIR/$name" "$dest"
@@ -142,6 +143,7 @@ check_one() {
   local name="$1"
   local installed="$2"
   fetch_expected "$name"
+  name="${name##*/}"
   if [[ ! -f "$installed" ]]; then
     echo "MISSING  $installed"
     return 1
@@ -159,7 +161,7 @@ if [[ "$CMD" == "check" ]]; then
   echo "host-units check (source=${SOURCE_DIR:-$TAG}, bin=$BIN_DIR, systemd=$SYSTEMD_DIR)"
   drift=0
   for s in "${CORE_SCRIPTS[@]}"; do
-    check_one "$s" "$BIN_DIR/$s" || drift=$((drift + 1))
+    check_one "$s" "$BIN_DIR/${s##*/}" || drift=$((drift + 1))
   done
   for u in "${CORE_UNITS[@]}"; do
     check_one "$u" "$SYSTEMD_DIR/$u" || drift=$((drift + 1))
@@ -201,7 +203,7 @@ install_file() {
   local mode="$3"
   local owner_stockhub="$4"
   fetch_expected "$name"
-  install -m "$mode" "$WORK/$name" "$dest"
+  install -m "$mode" "$WORK/${name##*/}" "$dest"
   if [[ "$owner_stockhub" == "1" && "$can_chown_stockhub" == "1" ]]; then
     chown stockhub:stockhub "$dest"
   elif [[ "$owner_stockhub" == "0" && "$(id -u)" -eq 0 ]]; then
@@ -211,7 +213,7 @@ install_file() {
 }
 
 for s in "${CORE_SCRIPTS[@]}"; do
-  install_file "$s" "$BIN_DIR/$s" 0750 1
+  install_file "$s" "$BIN_DIR/${s##*/}" 0750 1
 done
 for u in "${CORE_UNITS[@]}"; do
   install_file "$u" "$SYSTEMD_DIR/$u" 0644 0

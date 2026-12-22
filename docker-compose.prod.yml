@@ -79,6 +79,10 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    # Job status files (#360), written by deploy/bin/job-record on the host. Read-only here.
+    # deploy.sh and job-record create the host directory (stockhub:stockhub, 0755) first.
+    volumes:
+      - ${STOCKHUB_JOBS_DIR:-/var/lib/stockhub/jobs}:/var/lib/stockhub/jobs:ro
     depends_on:
       db:
         condition: service_healthy

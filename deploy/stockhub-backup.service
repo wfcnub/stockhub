@@ -8,4 +8,5 @@ Type=oneshot
 User=stockhub
 Group=stockhub
 SupplementaryGroups=docker
-ExecStart=/opt/stockhub/bin/backup.sh
+ExecStart=/opt/stockhub/bin/job-record run backup -- /opt/stockhub/bin/backup.sh
+ExecStopPost=/opt/stockhub/bin/job-record finish backup
