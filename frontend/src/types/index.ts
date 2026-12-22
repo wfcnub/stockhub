@@ -422,7 +422,16 @@ export type FundamentalsSort = NonNullable<FundamentalsScreenerParams['sort']>;
 
 // ============ Data health (#193) ============
 
-export type DataHealthResponse = Schemas['DataHealthResponse'];
+/** One scheduled job of the `jobs` check (#360). `state` is a plain string: an unknown one is shown as "unknown". */
+export interface DataHealthJob {
+  job: string;
+  state: string;
+  started_at?: string | null;
+  ended_at?: string | null;
+  last_ok_at?: string | null;
+  missed?: boolean;
+}
 /** One check. `id` is a plain string: a newer backend may add checks, which the UI shows by id. */
-export type DataHealthCheck = Schemas['DataHealthCheck'];
+export type DataHealthCheck = Omit<Schemas['DataHealthCheck'], 'jobs'> & { jobs?: DataHealthJob[] | null };
+export type DataHealthResponse = Omit<Schemas['DataHealthResponse'], 'checks'> & { checks: DataHealthCheck[] };
 export type DataHealthStatus = DataHealthResponse['status'];

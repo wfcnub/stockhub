@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# Job status files for the health page (#360). One small JSON file per scheduled job, written
+# atomically (temp file + rename) into a directory that the backend container mounts read-only.
+# No outbound alert, no webhook: the page only reads these files.
+#
+#   job-record run [--heavy] <job> -- <command> [args...]   run the command and record the result
+#   job-record finish <job>                                  ExecStopPost= backstop (systemd env)
+#   job-record disk-check                                    refresh disk-check.json, print the level
+#   job-record schedule <job>                                print "<kind>|<schedule>|<grace_s>"
+#   job-record jobs                                          list the job names of the schedule table
+#
+# Format: see deploy/README.md ("Job status files"). Fields: schema, job, state, started_at,
+# ended_at, exit_code, signal, last_ok_at, expected_by, detail. All times are UTC (ISO 8601, Z).
+# `detail` is always one of the fixed state words: no paths, host names, log lines or secrets.
+#
+# `missed` (computed by the backend) = now > expected_by. Only a run with state "ok" moves
+# expected_by to the next scheduled time (+ grace); a failed, killed, timed out or skipped run
+# carries the old value over, so it can never clear a missed warning. last_ok_at is carried over too.
+#
+# Writing a status file never changes the job's own exit code: any error while recording is ignored.
+# --heavy: check the disk first. At level "critical" the job is NOT run: state skipped_low_disk,
+# exit 0. The check only looks at free space. It never deletes anything, backups included.
+#
+# Environment: STOCKHUB_JOBS_DIR (default /var/lib/stockhub/jobs), BACKUP_DIR (default
+# /var/backups/stockhub), Tests only: JOB_RECORD_NOW
+# (fixed UTC clock), JOB_RECORD_DISK_FAKE ("<free_pct> <free_bytes>").
+set -uo pipefail
+
+JOBS_DIR="${STOCKHUB_JOBS_DIR:-/var/lib/stockhub/jobs}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/stockhub}"
+
+# job|kind|schedule|grace_s
+#   cal   = the OnCalendar= line of the job's timer, word for word (test-timers.sh compares them)
+#   every = OnUnitActiveSec= in seconds
+# grace_s = the job's TimeoutStartSec (or a bit more), so a slow but healthy run is never "missed".
+SCHEDULE_TABLE='
+sync-jci|cal|Mon..Fri 17:30 Asia/Jakarta|10800
+sync-us|cal|Mon..Fri 17:30 America/New_York|10800
+sync-jp|cal|Mon..Fri 16:30 Asia/Tokyo|10800
+sync-hk|cal|Mon..Fri 17:30 Asia/Hong_Kong|10800
+sync-sg|cal|Mon..Fri 18:00 Asia/Singapore|10800
+sync-my|cal|Mon..Fri 18:15 Asia/Kuala_Lumpur|10800
+backup|cal|*-*-* 00:30:00 Asia/Jakarta|7200
+data-jobs|cal|*-*-* 07:15:00 Asia/Jakarta|10800
+restore-test|cal|Sun *-*-01..07 14:00:00 Asia/Jakarta|5400
+deploy|every|600|1200
+'
+
+ISO_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+STATES='running ok failed killed timeout skipped_low_disk'
+
+now_utc() {
+  if [[ -n "${JOB_RECORD_NOW:-}" ]]; then
+    printf '%s' "$JOB_RECORD_NOW"
+  else
+    date -u +%Y-%m-%dT%H:%M:%SZ
+  fi
+}
+
+schedule_row() {
+  local job="$1" row
+  row="$(grep -m1 -E "^${job}\|" <<<"$SCHEDULE_TABLE" || true)"
+  [[ -n "$row" ]] || return 1
+  printf '%s\n' "${row#*|}"
+}
+
+valid_job() { [[ "$1" =~ ^[a-z0-9-]+$ ]]; }
+
+# json_str VALUE -> "value" or null. Values are fixed words or timestamps; anything else is dropped.
+json_str() {
+  if [[ -n "$1" && "$1" =~ ^[A-Za-z0-9_:.-]+$ ]]; then printf '"%s"' "$1"; else printf 'null'; fi
+}
+json_int() {
+  if [[ "$1" =~ ^[0-9]+$ ]]; then printf '%s' "$1"; else printf 'null'; fi
+}
+
+# Atomic write: temp file in the same directory, then rename. Readers see the old or the new file.
+atomic_write() {
+  local dest="$1" tmp
+  tmp="$(mktemp "$JOBS_DIR/.tmp.XXXXXX" 2>/dev/null)" || return 1
+  if ! cat > "$tmp"; then rm -f "$tmp"; return 1; fi
+  chmod 0644 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$dest" 2>/dev/null || { rm -f "$tmp"; return 1; }
+}
+
+# read_field FILE KEY: value of a top-level "key": "value" / number line, only if it looks sane.
+read_field() {
+  local file="$1" key="$2" v
+  [[ -r "$file" ]] || return 0
+  v="$(sed -n "s/^  \"${key}\": \"\\([A-Za-z0-9_:.-]*\\)\",\\{0,1\\}\$/\\1/p" "$file" 2>/dev/null | head -n1)"
+  case "$key" in
+    started_at|ended_at|last_ok_at|expected_by)
+      [[ "$v" =~ $ISO_RE ]] && printf '%s' "$v"
+      ;;
+    state)
+      [[ " $STATES " == *" $v "* ]] && printf '%s' "$v"
+      ;;
+  esac
+  return 0
+}
+
+# next_expected JOB BASE_ISO -> time of the next scheduled run after BASE, plus grace (ISO, UTC)
+next_expected() {
+  local job="$1" base="$2" row kind sched grace next out
+  row="$(schedule_row "$job")" || return 0
+  kind="${row%%|*}"; row="${row#*|}"
+  sched="${row%|*}"; grace="${row##*|}"
+  [[ "$base" =~ $ISO_RE ]] || return 0
+  case "$kind" in
+    every)
+      date -u -d "$base + $((sched + grace)) seconds" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null
+      ;;
+    cal)
+      command -v systemd-analyze >/dev/null 2>&1 || return 0
+      out="$(TZ=UTC systemd-analyze calendar --base-time="$(printf '%s' "${base%Z}" | tr T ' ') UTC" --iterations=1 "$sched" 2>/dev/null)" || return 0
+      next="$(printf '%s\n' "$out" | sed -n 's/^ *\(Next elapse\|(in UTC)\): [A-Za-z]* \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\) \([0-9:]\{8\}\) UTC.*$/\2T\3Z/p' | head -n1)"
+      [[ "$next" =~ $ISO_RE ]] || return 0
+      date -u -d "$next + $grace seconds" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null
+      ;;
+  esac
+  return 0
+}
+
+# write_status JOB STATE STARTED ENDED EXIT SIGNAL LAST_OK EXPECTED
+write_status() {
+  local job="$1" state="$2" started="$3" ended="$4" code="$5" sig="$6" last_ok="$7" expected="$8"
+  mkdir -p "$JOBS_DIR" 2>/dev/null || return 1
+  atomic_write "$JOBS_DIR/$job.json" <<EOF
+{
+  "schema": 1,
+  "job": "$job",
+  "state": "$state",
+  "started_at": $(json_str "$started"),
+  "ended_at": $(json_str "$ended"),
+  "exit_code": $(json_int "$code"),
+  "signal": $(json_str "$sig"),
+  "last_ok_at": $(json_str "$last_ok"),
+  "expected_by": $(json_str "$expected"),
+  "detail": "$state"
+}
+EOF
+}
+
+# ---- disk check (one shared function) -------------------------------------------------------
+# Free space of the filesystem that holds the backups (and the Docker data in this single-disk
+# guest). level: critical when free < 10 % or free < 2x the last dump; warn when free < 20 %.
+disk_check() {
+  local pct bytes last_dump=0 level fs_line total avail newest
+  if [[ -n "${JOB_RECORD_DISK_FAKE:-}" ]]; then
+    read -r pct bytes <<< "$JOB_RECORD_DISK_FAKE"
+  else
+    fs_line="$(df -P -B1 "$BACKUP_DIR" 2>/dev/null | tail -n1)"
+    [[ -n "$fs_line" ]] || fs_line="$(df -P -B1 / 2>/dev/null | tail -n1)"
+    total="$(printf '%s\n' "$fs_line" | awk '{print $2}')"
+    avail="$(printf '%s\n' "$fs_line" | awk '{print $4}')"
+    [[ "$total" =~ ^[0-9]+$ && "$avail" =~ ^[0-9]+$ && "$total" -gt 0 ]] || return 1
+    bytes="$avail"
+    pct="$(awk -v a="$avail" -v t="$total" 'BEGIN{printf "%.1f", a*100/t}')"
+  fi
+  [[ "$pct" =~ ^[0-9]+(\.[0-9]+)?$ && "$bytes" =~ ^[0-9]+$ ]] || return 1
+  newest="$(ls -1t "$BACKUP_DIR"/daily-*.dump 2>/dev/null | head -n1 || true)"
+  if [[ -n "$newest" ]]; then last_dump="$(stat -c %s "$newest" 2>/dev/null || echo 0)"; fi
+  [[ "$last_dump" =~ ^[0-9]+$ ]] || last_dump=0
+  level=ok
+  if awk -v p="$pct" 'BEGIN{exit !(p < 20)}'; then level=warn; fi
+  if awk -v p="$pct" 'BEGIN{exit !(p < 10)}' || [[ "$bytes" -lt $((last_dump * 2)) ]]; then level=critical; fi
+  mkdir -p "$JOBS_DIR" 2>/dev/null || true
+  atomic_write "$JOBS_DIR/disk-check.json" <<EOF || true
+{
+  "schema": 1,
+  "job": "disk-check",
+  "free_pct": $pct,
+  "free_bytes": $bytes,
+  "last_dump_bytes": $last_dump,
+  "level": "$level",
+  "checked_at": "$(now_utc)"
+}
+EOF
+  printf '%s\n' "$level"
+}
+
+# ---- run ------------------------------------------------------------------------------------
+cmd_run() {
+  local heavy=0 job file started prev_ok prev_expected expected child_pid rc sig_name="" got_term="" ended level
+  if [[ "${1:-}" == "--heavy" ]]; then heavy=1; shift; fi
+  job="${1:-}"; shift || true
+  [[ "${1:-}" == "--" ]] && shift
+  valid_job "$job" && [[ $# -gt 0 ]] || { echo "usage: job-record run [--heavy] <job> -- <command> [args...]" >&2; return 2; }
+  file="$JOBS_DIR/$job.json"
+  started="$(now_utc)"
+  prev_ok="$(read_field "$file" last_ok_at)"
+  prev_expected="$(read_field "$file" expected_by)"
+  # First run ever: nothing to carry over yet, so compute the first due time from now.
+  expected="$prev_expected"
+  [[ -n "$expected" ]] || expected="$(next_expected "$job" "$started")"
+
+  level=""
+  level="$(disk_check 2>/dev/null)" || level=""
+  if [[ "$heavy" == "1" && "$level" == "critical" ]]; then
+    write_status "$job" skipped_low_disk "$started" "$(now_utc)" 0 "" "$prev_ok" "$expected" || true
+    echo "job-record: $job state=skipped_low_disk"
+    return 0
+  fi
+
+  write_status "$job" running "$started" "" "" "" "$prev_ok" "$expected" || true
+
+  # Run the command as a child so that a TERM sent to us is recorded as "killed".
+  "$@" &
+  child_pid=$!
+  on_term() { got_term="$1"; kill -TERM "$child_pid" 2>/dev/null || true; }
+  trap 'on_term SIGTERM' TERM
+  trap 'on_term SIGINT' INT
+  trap 'on_term SIGHUP' HUP
+  wait "$child_pid"; rc=$?
+  # a trapped signal interrupts the first wait: wait again for the real exit status of the child
+  if [[ -n "$got_term" ]]; then wait "$child_pid" 2>/dev/null; rc=$?; fi
+  trap - TERM INT HUP
+
+  ended="$(now_utc)"
+  if [[ -n "$got_term" || "$rc" -gt 128 ]]; then
+    if [[ -z "$got_term" ]]; then
+      case $((rc - 128)) in 9) sig_name=SIGKILL ;; 15) sig_name=SIGTERM ;; 2) sig_name=SIGINT ;; 1) sig_name=SIGHUP ;; *) sig_name="" ;; esac
+    else
+      sig_name="$got_term"
+    fi
+    if [[ -n "$sig_name" ]]; then
+      write_status "$job" killed "$started" "$ended" "$rc" "$sig_name" "$prev_ok" "$expected" || true
+      echo "job-record: $job state=killed"
+      return "$rc"
+    fi
+  fi
+  if [[ "$rc" -eq 0 ]]; then
+    write_status "$job" ok "$started" "$ended" 0 "" "$ended" "$(next_expected "$job" "$started")" || true
+    echo "job-record: $job state=ok"
+  else
+    write_status "$job" failed "$started" "$ended" "$rc" "" "$prev_ok" "$expected" || true
+    echo "job-record: $job state=failed"
+  fi
+  return "$rc"
+}
+
+# ---- finish (ExecStopPost=) -----------------------------------------------------------------
+# systemd passes SERVICE_RESULT (success, exit-code, signal, core-dump, timeout, watchdog,
+# resources, ...), EXIT_CODE and EXIT_STATUS. This catches what the wrapper cannot: a SIGKILL of
+# the wrapper itself, a timeout, a start that never reached the wrapper.
+cmd_finish() {
+  local job="${1:-}" file state started last_ok expected result="${SERVICE_RESULT:-}" status="${EXIT_STATUS:-}" new="" sig="" code=""
+  valid_job "$job" || { echo "usage: job-record finish <job>" >&2; return 2; }
+  file="$JOBS_DIR/$job.json"
+  state="$(read_field "$file" state)"
+  started="$(read_field "$file" started_at)"
+  last_ok="$(read_field "$file" last_ok_at)"
+  expected="$(read_field "$file" expected_by)"
+  case "$result" in
+    success)
+      [[ "$state" == running || -z "$state" ]] && new=failed   # the wrapper died without recording
+      ;;
+    timeout)
+      [[ "$state" == "timeout" ]] || new="timeout"
+      ;;
+    signal|core-dump|watchdog)
+      case "$state" in killed|timeout) ;; *) new=killed ;; esac
+      ;;
+    "")
+      return 0
+      ;;
+    *)
+      case "$state" in failed|killed|timeout) ;; *) new=failed ;; esac
+      ;;
+  esac
+  [[ -n "$new" ]] || return 0
+  if [[ "$new" == killed ]]; then
+    sig="${status#SIG}"; [[ "$sig" =~ ^[A-Z][A-Z0-9]*$ ]] && sig="SIG$sig" || sig=SIGKILL
+  fi
+  [[ "${EXIT_CODE:-}" == exited && "$status" =~ ^[0-9]+$ ]] && code="$status"
+  [[ -n "$started" ]] || started="$(now_utc)"
+  # A failed start keeps the old due time; if there is none yet, compute it now.
+  [[ -n "$expected" ]] || expected="$(next_expected "$job" "$started")"
+  write_status "$job" "$new" "$started" "$(now_utc)" "$code" "$sig" "$last_ok" "$expected" || true
+  echo "job-record: $job state=$new"
+  return 0
+}
+
+case "${1:-}" in
+  run) shift; cmd_run "$@" ;;
+  finish) shift; cmd_finish "$@" ;;
+  disk-check) disk_check || { echo "job-record: disk check unavailable" >&2; exit 1; } ;;
+  schedule) shift; schedule_row "${1:-}" || { echo "unknown job" >&2; exit 1; } ;;
+  jobs) printf '%s\n' "$SCHEDULE_TABLE" | sed -n 's/^\([a-z0-9-]*\)|.*/\1/p' ;;
+  *) echo "usage: job-record run|finish|disk-check|schedule|jobs ..." >&2; exit 2 ;;
+esac

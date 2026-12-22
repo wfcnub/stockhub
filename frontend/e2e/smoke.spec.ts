@@ -246,10 +246,11 @@ test.describe('data health (#193)', () => {
     await page.goto('/');
     const card = page.getByRole('region', { name: 'Data health' });
     const checks = card.getByRole('list', { name: 'Data checks' });
-    await expect(checks.getByTestId('data-health-check')).toHaveCount(5);
+    await expect(checks.getByTestId('data-health-check')).toHaveCount(6);
     await expect(checks.getByTestId('data-health-check').first()).toContainText('Stale prices');
-    // sync_missed samples are index codes: shown as text, never as a /tickers link.
     await expect(checks.getByTestId('data-health-check').nth(1)).toContainText('Missed syncs');
+    // sync_missed samples are index codes: shown as text, never as a /tickers link.
+    await expect(checks.getByTestId('data-health-check').nth(2)).toContainText('Scheduled jobs');
     await expect(checks.getByRole('link', { name: 'LQ45' })).toHaveCount(0);
     await expect(card.locator('[data-health-status="warn"]').first()).toHaveText('Warning');
     await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveAttribute('href', '/tickers/GOTO');
@@ -258,6 +259,41 @@ test.describe('data health (#193)', () => {
     await page.getByRole('option', { name: 'LQ45' }).click();
     await expect(checks.getByRole('link', { name: 'GOTO' })).toHaveCount(0);
     await expect(checks.getByRole('link', { name: 'SMGR' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('scheduled jobs on the data-health card (#360)', () => {
+  for (const [name, viewport] of Object.entries(VIEWPORTS)) {
+    test(`${name}: each job shows its result in words, inside the card`, async ({ page, problems }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      const jobs = page.getByRole('list', { name: 'Scheduled jobs' });
+      const row = (label: string) => jobs.getByTestId('data-health-job').filter({ hasText: `${label}:` });
+      await expect(jobs.getByTestId('data-health-job')).toHaveCount(11);
+      await expect(row('Backup')).toContainText('ok');
+      await expect(row('Backup')).toContainText('10 Dec 2026, 00:41 WIB');
+      await expect(row('US sync')).toContainText('missed');
+      await expect(row('Singapore sync')).toContainText('timed out');
+      await expect(row('Malaysia sync')).toContainText('killed');
+      await expect(row('Data jobs')).toContainText('skipped, low disk');
+      await expect(row('Restore test')).toContainText('unknown');
+      await expect(row('Disk space')).toContainText('low');
+      expect(await jobs.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test('a backend without job data shows the card as before', async ({ page, problems }) => {
+    await page.route(/\/health\/data/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.checks = body.checks.filter((check: { id: string }) => check.id !== 'jobs');
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('data-health-check')).toHaveCount(5);
+    await expect(page.getByText('Scheduled jobs')).toHaveCount(0);
     expect(problems).toEqual([]);
   });
 });

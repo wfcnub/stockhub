@@ -15,11 +15,15 @@ FRONTEND_URL="http://127.0.0.1:3000"
 # Also read by deploy/sync.sh, which calls compose without -p; beats the name: in the compose file
 export COMPOSE_PROJECT_NAME=stockhub-smoke
 export STOCKHUB_LOCK_FILE="$WORK/state/heavy-job.lock"
+# Job status files (#360): the compose file mounts this directory read-only into the backend
+export STOCKHUB_JOBS_DIR="$WORK/state/jobs"
 SMOKE_CHECK_SIGNAL_API="${SMOKE_CHECK_SIGNAL_API:-1}"
 
 # A new password per run, never stored outside the temp dir (mode 600)
 umask 077
 mkdir -p "$WORK/state" "$WORK/backups" "$WORK/lock-test-state"
+mkdir -p "$STOCKHUB_JOBS_DIR"
+chmod 755 "$STOCKHUB_JOBS_DIR"
 {
   echo "POSTGRES_USER=stockhub"
   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
@@ -90,6 +94,7 @@ echo "missing signal tables: ${missing_signal:-none}"
 
 step "timer units, DST calendars, and sync.sh multi-region/flock checks"
 bash "$ROOT/deploy/test-timers.sh"
+bash "$ROOT/deploy/test-job-record.sh"
 
 step "sync.sh with a tiny run (--skip-ticker-list: no ticker source needed, no network)"
 STOCKHUB_DIR="$WORK" SYNC_EXTRA_ARGS="--skip-ticker-list" bash "$ROOT/deploy/sync.sh" jci
@@ -124,6 +129,15 @@ compose up -d --wait
 
 step "backend /health from inside the network"
 compose exec -T backend python -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5); print(r.status, r.read().decode()); raise SystemExit(0 if r.status == 200 else 1)"
+
+step "job status directory is visible to the backend and read-only (#360)"
+bash "$ROOT/deploy/bin/job-record" run smoke-check -- true >/dev/null
+compose exec -T backend python -c "import json, os; d = json.load(open('/var/lib/stockhub/jobs/smoke-check.json')); assert d['state'] == 'ok', d
+try:
+    open('/var/lib/stockhub/jobs/probe', 'w')
+except OSError:
+    raise SystemExit(0)
+raise SystemExit('the backend can write to the job status directory')"
 
 step "backend / reports the build version"
 compose exec -T -e EXPECTED_TAG="$TAG" -e SKIP_BUILD="${SMOKE_SKIP_BUILD:-}" backend python -c "import json, os, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5); body = json.loads(r.read().decode()); print(r.status, body); assert r.status == 200 and body.get('message') == 'StockHub API'; expected = os.environ['EXPECTED_TAG']; assert os.environ['SKIP_BUILD'] or body.get('version') == expected, f'expected {expected!r}, got {body!r}'"

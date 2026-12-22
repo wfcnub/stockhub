@@ -27,7 +27,8 @@ for expected in \
   'Group=stockhub' \
   'SupplementaryGroups=docker' \
   'EnvironmentFile=-/opt/stockhub/sync.d/%i.env' \
-  'ExecStart=/opt/stockhub/bin/sync.sh %i' \
+  'ExecStart=/opt/stockhub/bin/job-record run --heavy sync-%i -- /opt/stockhub/bin/sync.sh %i' \
+  'ExecStopPost=/opt/stockhub/bin/job-record finish sync-%i' \
   'TimeoutStartSec=3h'
 do
   grep -qxF "$expected" "$template_unit" || fail "$template_unit missing line: $expected"
