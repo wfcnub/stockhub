@@ -77,8 +77,10 @@ SERVICE_RESULT="timeout" bash "$JR" finish sync-hk >/dev/null
 bash "$JR" run sync-sg -- sleep 30 >/dev/null &
 spid=$!
 sleep 0.7
+orphan="$(pgrep -P "$spid" || true)" # the job itself; it outlives a SIGKILL of the wrapper
 kill -KILL "$spid"; wait "$spid" 2>/dev/null || true
-pkill -f 'sleep 30' 2>/dev/null || true
+[[ -n "$orphan" ]] || fail "SIGKILL test setup: the job was not running"
+kill "$orphan" 2>/dev/null || true # only our own child, never a pattern match
 [[ "$(field "$STOCKHUB_JOBS_DIR/sync-sg.json" state)" == running ]] || fail "SIGKILL test setup: expected a stale running file"
 SERVICE_RESULT=signal EXIT_CODE=killed EXIT_STATUS=KILL bash "$JR" finish sync-sg >/dev/null
 [[ "$(field "$STOCKHUB_JOBS_DIR/sync-sg.json" state)" == killed ]] || fail "ExecStopPost did not record killed"
@@ -111,6 +113,12 @@ lvl="$(JOB_RECORD_DISK_FAKE="40.0 5000" bash "$JR" disk-check)"
 [[ "$(JOB_RECORD_DISK_FAKE="40.0 50000000000" bash "$JR" disk-check)" == ok ]] || fail "40 % should be ok"
 JOB_RECORD_DISK_FAKE="8.0 4000000000" bash "$JR" run backup -- true >/dev/null
 [[ "$(field "$STOCKHUB_JOBS_DIR/backup.json" state)" == ok ]] || fail "the backup (not --heavy) must still run on low disk"
+
+echo "== job-record: a status directory that cannot be written never stops the job or changes its result"
+touch "$WORK/not-a-dir"
+rc=0; out="$(STOCKHUB_JOBS_DIR="$WORK/not-a-dir/jobs" bash "$JR" run --heavy sync-jci -- bash -c 'echo STARTED; exit 3' 2>/dev/null)" || rc=$?
+[[ "$rc" == 3 ]] || fail "recording failure changed the exit code ($rc)"
+grep -q STARTED <<<"$out" || fail "recording failure stopped the job"
 
 echo "== job-record: files hold no paths, host names or log lines"
 python3 - "$STOCKHUB_JOBS_DIR" <<'PY'
