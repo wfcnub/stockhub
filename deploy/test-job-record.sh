@@ -236,6 +236,7 @@ mounts = re.findall(r"^\s*-\s*\$\{STOCKHUB_JOBS_DIR:-/var/lib/stockhub/jobs\}:/v
 assert len(mounts) == 1, f"expected one read-only jobs mount, found {len(mounts)}"
 backend = t.split("  backend:")[1].split("\n  frontend:")[0]
 assert "/var/lib/stockhub/jobs:ro" in backend, "mount must be on the backend service"
+assert "JOB_STATUS_DIR: /var/lib/stockhub/jobs" in backend, "backend needs JOB_STATUS_DIR for the jobs check"
 PY
 
 echo "job-record tests passed"
