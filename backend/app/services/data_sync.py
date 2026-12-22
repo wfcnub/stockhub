@@ -63,6 +63,8 @@ FetchInfo = Callable[[str, str], Dict[str, Any]]
 PRICE_COLUMNS = ("open", "high", "low", "close", "volume", "adj_close")
 UPSERT_CHUNK = 2000  # rows per statement; well below PostgreSQL's 65535 bind-parameter limit
 ERROR_MESSAGE_MAX = 500
+# The daily signal scan looks at the last 10 bars; a longer gap in the prices needs a full scan.
+DAILY_SCAN_COVERS_DAYS = 10
 
 
 class NoPriceDataError(RuntimeError):
@@ -130,6 +132,17 @@ class DataSyncService:
         # What to do when a dividend rewrite is needed (#372): "apply" it, "defer" the ticker
         # (the run counts them first) or "report" it because the run is over its limit.
         self.rewrite_mode = "apply"
+
+    def _activate(self, ticker: Ticker) -> None:
+        """Mark a listed ticker active. After a long absence it needs a full signal scan (#374)."""
+        if ticker.is_active:
+            return
+        ticker.is_active = True
+        last_bar = self.db.scalar(
+            select(func.max(DailyPrice.date)).where(DailyPrice.ticker_id == ticker.id)
+        )
+        if last_bar is None or (now_wib().date() - last_bar).days > DAILY_SCAN_COVERS_DAYS:
+            ticker.signals_backfilled_at = None
 
     def sync_index_ticker_list(self, index: Index) -> Dict[str, Any]:
         """
@@ -202,7 +215,7 @@ class DataSyncService:
                 # The home-index membership row is added by the Ticker after_insert hook.
                 self.db.add(ticker)
             else:
-                ticker.is_active = True
+                self._activate(ticker)
                 self.db.add(IndexTicker(index=index, ticker=ticker, is_active=True))
         self.db.flush()
 
@@ -230,7 +243,7 @@ class DataSyncService:
             if not membership.is_active:
                 membership.is_active = True
                 reactivated_count += 1
-            membership.ticker.is_active = True
+            self._activate(membership.ticker)
 
         self.db.commit()
 

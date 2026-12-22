@@ -324,6 +324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(
             f"update tickers={summary.tickers_processed} "
+            f"backfilled={summary.tickers_backfilled} waiting={summary.tickers_waiting} "
             f"events_inserted={summary.events_inserted} "
             f"outcomes_inserted={summary.outcomes_inserted} "
             f"outcomes_resolved={summary.outcomes_resolved} "

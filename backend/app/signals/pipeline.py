@@ -8,10 +8,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import settings
 from app.detectors import (
     DetectedSignal,
     Direction,
@@ -21,8 +22,11 @@ from app.detectors import (
     resolve_detector_spec,
     stream_ticker_bars,
 )
+from app.evaluation.loader import _normalize_requested_symbols
 from app.markets import FeeProfile, resolve_fee_profile
+from app.models.price import DailyPrice
 from app.models.signal import SignalEvent, SignalOutcome
+from app.models.ticker import Ticker, in_index
 from app.signals.grader import (
     GradedOutcome,
     grade_signal_horizon,
@@ -47,6 +51,8 @@ class PipelineSummary:
     outcomes_resolved: int
     bucket_rows_rebuilt: int
     elapsed_seconds: float
+    tickers_backfilled: int = 0  # full-history scans done inside a daily update (#374)
+    tickers_waiting: int = 0  # new tickers over the limit, left for the next run
 
 
 def _resolve_detectors(detector_ids: Sequence[str] | None) -> list[SignalDetector]:
@@ -292,6 +298,7 @@ def backfill_signals(
     *,
     index_code: str | None = None,
     symbols: Sequence[str] | None = None,
+    ticker_ids: Sequence[int] | None = None,
     detector_ids: Sequence[str] | None = None,
     active_only: bool = False,
     chunk_size: int = 25,
@@ -299,10 +306,15 @@ def backfill_signals(
     seed: int = DEFAULT_BOOTSTRAP_SEED,
     n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
 ) -> PipelineSummary:
-    """Stream tickers one at a time, run full-history scans, grade outcomes, and rebuild stats."""
+    """Stream tickers one at a time, run full-history scans, grade outcomes, and rebuild stats.
+
+    A scan with every detector also marks the ticker as done (``signals_backfilled_at``), once it
+    has enough bars for all of them.
+    """
     t0 = time.perf_counter()
     detectors = _resolve_detectors(detector_ids)
     req_inputs = _required_inputs(detectors)
+    bars_for_all = _bars_for_all_detectors(detectors)
     now = datetime.now(timezone.utc)
 
     tickers_processed = 0
@@ -315,6 +327,7 @@ def backfill_signals(
             read_db,
             index_code=index_code,
             symbols=symbols,
+            ticker_ids=ticker_ids,
             active_only=active_only,
             required_inputs=req_inputs,
             read_only=True,
@@ -337,6 +350,12 @@ def backfill_signals(
                     events_inserted += ev_ins
                     outcomes_inserted += out_ins
                     outcomes_resolved += out_res
+                if not detector_ids and len(batch.bars) >= bars_for_all:
+                    write_db.execute(
+                        update(Ticker)
+                        .where(Ticker.id == batch.ticker_id)
+                        .values(signals_backfilled_at=now)
+                    )
 
             if tickers_processed % max(1, chunk_size) == 0:
                 write_db.commit()
@@ -374,6 +393,47 @@ def backfill_signals(
     )
 
 
+def _bars_for_all_detectors(detectors: Sequence[SignalDetector]) -> int:
+    return max((d.min_bars for d in detectors), default=1)
+
+
+def _split_new_tickers(
+    db: Session,
+    *,
+    index_code: str | None,
+    symbols: Sequence[str] | None,
+    bars_for_all: int,
+    limit: int,
+) -> tuple[list[int], list[int]]:
+    """``(scan_now, waiting)``: active tickers with bars but no full-history scan yet (#374).
+
+    A ticker too young for every detector is scanned in full on each run until it has enough
+    bars. That costs less than the normal daily scan, so it does not count towards ``limit``.
+    """
+    stmt = (
+        select(Ticker.id, func.count(DailyPrice.id))
+        .join(DailyPrice, DailyPrice.ticker_id == Ticker.id)
+        .where(
+            Ticker.is_active.is_(True),
+            Ticker.signals_backfilled_at.is_(None),
+            DailyPrice.high.isnot(None),
+            DailyPrice.low.isnot(None),
+            DailyPrice.close.isnot(None),
+        )
+        .group_by(Ticker.id)
+        .order_by(Ticker.symbol, Ticker.id)
+    )
+    if index_code is not None:
+        stmt = stmt.where(in_index(index_code))
+    if symbols:
+        wanted = _normalize_requested_symbols(db, symbols, index_code=index_code)
+        stmt = stmt.where(Ticker.symbol.in_(wanted))
+    rows = db.execute(stmt).all()
+    young = [ticker_id for ticker_id, bars in rows if bars < bars_for_all]
+    full = [ticker_id for ticker_id, bars in rows if bars >= bars_for_all]
+    return young + full[:limit], full[limit:]
+
+
 # Minimum trailing bars an incremental pass re-scans for detectors that read the home-index
 # close, which can post a day or more after the ticker's own bar (#268).
 INDEX_RESCAN_BARS = 10
@@ -391,7 +451,12 @@ def run_incremental_signal_update(
     seed: int = DEFAULT_BOOTSTRAP_SEED,
     n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
 ) -> PipelineSummary:
-    """Post-sync incremental pass: scan trailing lookback windows and grade pending outcomes."""
+    """Post-sync incremental pass: scan trailing lookback windows and grade pending outcomes.
+
+    A ticker without a full-history scan gets that first (#374): a trailing scan would stamp
+    patterns that started earlier with today's date. Over ``SIGNAL_BACKFILL_MAX_TICKERS`` the
+    rest waits for the next run and is only graded, not scanned.
+    """
     t0 = time.perf_counter()
     detectors = _resolve_detectors(detector_ids)
     detectors_by_id = {d.id: d for d in detectors}
@@ -410,10 +475,37 @@ def run_incremental_signal_update(
     limit_bars = max(max_lookback, max_horizon) + max(1, extra_bars, index_rescan)
     now = datetime.now(timezone.utc)
 
+    with session_factory() as db:
+        scan_now, waiting = _split_new_tickers(
+            db,
+            index_code=index_code,
+            symbols=symbols,
+            bars_for_all=_bars_for_all_detectors(detectors),
+            limit=settings.SIGNAL_BACKFILL_MAX_TICKERS,
+        )
     tickers_processed = 0
     events_inserted = 0
     outcomes_inserted = 0
     outcomes_resolved = 0
+    if scan_now:
+        full = backfill_signals(
+            session_factory,
+            ticker_ids=scan_now,
+            detector_ids=detector_ids,
+            active_only=True,
+            chunk_size=1,
+            rebuild_stats=False,
+        )
+        events_inserted = full.events_inserted
+        outcomes_inserted = full.outcomes_inserted
+        outcomes_resolved = full.outcomes_resolved
+    if waiting:
+        logger.warning(
+            "%d new tickers wait for their first signal scan: over the limit of %d per run",
+            len(waiting),
+            settings.SIGNAL_BACKFILL_MAX_TICKERS,
+        )
+    no_trailing_scan = {*scan_now, *waiting}
 
     with session_factory() as read_db, session_factory() as write_db:
         for batch in stream_ticker_bars(
@@ -427,7 +519,7 @@ def run_incremental_signal_update(
         ):
             tickers_processed += 1
             if batch.bars:
-                for det in detectors:
+                for det in detectors if batch.ticker_id not in no_trailing_scan else ():
                     if len(batch.bars) < det.min_bars:
                         continue
                     rescan = max(1, extra_bars)
@@ -484,4 +576,6 @@ def run_incremental_signal_update(
         outcomes_resolved=outcomes_resolved,
         bucket_rows_rebuilt=bucket_rows,
         elapsed_seconds=elapsed,
+        tickers_backfilled=len(scan_now),
+        tickers_waiting=len(waiting),
     )

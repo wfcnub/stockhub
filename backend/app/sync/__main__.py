@@ -162,10 +162,12 @@ def _run_post_sync_signals(
 
         summary = run_incremental_signal_update(session_factory, index_code=resolved_index)
         logger.info(
-            "Post-sync signals (%s): tickers=%d events_inserted=%d "
+            "Post-sync signals (%s): tickers=%d backfilled=%d waiting=%d events_inserted=%d "
             "outcomes_resolved=%d bucket_rows=%d elapsed=%.2fs",
             resolved_index or "ALL",
             summary.tickers_processed,
+            summary.tickers_backfilled,
+            summary.tickers_waiting,
             summary.events_inserted,
             summary.outcomes_resolved,
             summary.bucket_rows_rebuilt,

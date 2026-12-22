@@ -53,6 +53,8 @@ class Ticker(Base):
     industry: Mapped[str | None] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Last full-history signal scan (#374); NULL = the daily update must do one first.
+    signals_backfilled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     index: Mapped[Index] = relationship(back_populates="tickers")
     memberships: Mapped[list[IndexTicker]] = relationship(
