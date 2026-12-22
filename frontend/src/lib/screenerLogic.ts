@@ -362,6 +362,15 @@ export function formatTimestamp(unixSeconds: number): string {
   return formatDate(new Date(unixSeconds * 1000));
 }
 
+/** Whole calendar days between a daily signal and today, in plain words: `today`, `1 day ago`, `4 days ago`. */
+export function formatSignalAge(unixSeconds: number, now: Date = new Date()): string {
+  const signalDay = Math.floor(unixSeconds / 86_400);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000;
+  const days = Math.max(0, today - signalDay);
+  if (days === 0) return 'today';
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
 export function formatTriangleType(value: TriangleType): string {
   if (value === 'ascending') {
     return 'Ascending';
@@ -687,6 +696,19 @@ export function buildScreenerSearchParams(state: ScreenerUrlState): URLSearchPar
   }
 
   return params;
+}
+
+/** URL parameters that choose the view, not what is filtered. */
+const VIEW_PARAMS = new Set(['mode', 'page', 'page_size']);
+
+/** How many divergence or triangle filters differ from their defaults, for the phone "Filters" button (#362). */
+export function countActiveScreenerFilters(state: ScreenerUrlState, divergence: DivergenceFilters): number {
+  let count = Array.from(buildScreenerSearchParams(state).keys()).filter((key) => !VIEW_PARAMS.has(key)).length;
+  if (state.mode === 'divergence') {
+    // These three filter in the browser and are not in the URL.
+    count += [divergence.strategy, divergence.signal, divergence.grade].filter((value) => value !== 'all').length;
+  }
+  return count;
 }
 
 /** A screener row's ticker: a bare symbol, or a row with its exchange so non-IDX rows link by `EXCHANGE:SYMBOL`. */

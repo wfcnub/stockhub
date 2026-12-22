@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ControlShell } from '@/components/layout/ControlShell';
 import { DivergenceScreener } from '@/components/screener/DivergenceScreener';
@@ -9,6 +9,7 @@ import { EdgeGateToggle } from '@/components/screener/EdgeGateToggle';
 import { FundamentalsScreener } from '@/components/screener/FundamentalsScreener';
 import { AmountCurrencyProvider, AmountCurrencyToggle } from '@/components/screener/AmountCurrency';
 import { MarketFilterBar } from '@/components/screener/MarketFilterBar';
+import { PHONE_TOUCH_TARGETS, PhoneFiltersButton } from '@/components/screener/PhoneFilters';
 import { ScreenerPagination } from '@/components/screener/ScreenerControls';
 import { TriangleScreener } from '@/components/screener/TriangleScreener';
 import { Label } from '@/components/ui/label';
@@ -18,6 +19,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { detectorsQuery, divergenceScreenerQuery, triangleScreenerQuery } from '@/lib/queries';
 import { hydrateDetectorRegistry } from '@/lib/chartPageState';
 import { ACTIONABLE_FILTER_LABEL, applyScreenerRatingFilter, resolveTickerEdgeStatus } from '@/lib/signalAudit';
+import { activeFilterCount, parseFundamentalsUrlState } from '@/lib/fundamentalsScreener';
 import { applyMarketParams, liquidityCurrency } from '@/lib/markets';
 import type { MarketFilter } from '@/lib/markets';
 import {
@@ -39,6 +41,7 @@ import {
   buildDivergenceQueryParams,
   buildScreenerSearchParams,
   buildTriangleQueryParams,
+  countActiveScreenerFilters,
   divergenceTickerHref,
   filterDivergenceResults,
   filterTriangleResults,
@@ -60,12 +63,14 @@ import type {
   GradeFilter,
   ScreenerMode,
   ScreenerTicker,
+  ScreenerUrlState,
   SignalFilter,
   StrategyFilter,
   TriangleDirectionFilter,
   TriangleStateFilter,
   TriangleTypeFilter,
 } from '@/lib/screenerLogic';
+import { cn } from '@/lib/utils';
 
 function ScreenerContent() {
   const router = useRouter();
@@ -211,6 +216,7 @@ function ScreenerContent() {
   const error = activeQuery.error ? activeQuery.error.message : null;
 
   const handleApply = async () => {
+    closeFilters();
     setIsRefreshing(true);
     try {
       await activeQuery.refetch();
@@ -219,50 +225,7 @@ function ScreenerContent() {
     }
   };
 
-  useEffect(() => {
-    // The fundamentals tab reads and writes its own URL parameters.
-    if (mode === 'fundamentals') return;
-    const params = buildScreenerSearchParams({
-      mode,
-      itemsPerPage,
-      page,
-      lookbackDays,
-      minTradedValue,
-      showExperimental,
-      actionableOnly,
-      market,
-      divergence: {
-        pivotLeft: pivotLeftWindow,
-        confirmedMin: confirmedRightMin,
-        confirmedMax: confirmedRightMax,
-        aggressiveMin: aggressiveRightMin,
-        aggressiveMax: aggressiveRightMax,
-        includeInvalidated,
-      },
-      triangle: {
-        type: triangleTypeFilter,
-        state: triangleStateFilter,
-        direction: triangleDirectionFilter,
-        minConfidence: triangleMinConfidence,
-        includePotential: triangleIncludePotential,
-        includeBreakouts: triangleIncludeBreakouts,
-        lookbackBars: triangleLookbackBars,
-        pivotLeft: trianglePivotLeftWindow,
-        pivotRight: trianglePivotRightWindow,
-        breakoutRelaxed: triangleBreakoutRelaxed,
-        indexCode: triangleIndexCode,
-      },
-    });
-
-    const currentQueryString = searchParams.toString();
-    const queryString = params.toString();
-
-    if (queryString === currentQueryString) {
-      return;
-    }
-
-    router.replace(`/screener${queryString ? `?${queryString}` : ''}`, { scroll: false });
-  }, [
+  const urlState: ScreenerUrlState = {
     mode,
     itemsPerPage,
     page,
@@ -271,26 +234,49 @@ function ScreenerContent() {
     showExperimental,
     actionableOnly,
     market,
-    pivotLeftWindow,
-    confirmedRightMin,
-    confirmedRightMax,
-    aggressiveRightMin,
-    aggressiveRightMax,
-    includeInvalidated,
-    triangleTypeFilter,
-    triangleStateFilter,
-    triangleDirectionFilter,
-    triangleMinConfidence,
-    triangleIncludePotential,
-    triangleIncludeBreakouts,
-    triangleLookbackBars,
-    trianglePivotLeftWindow,
-    trianglePivotRightWindow,
-    triangleBreakoutRelaxed,
-    triangleIndexCode,
-    router,
-    searchParams,
-  ]);
+    divergence: {
+      pivotLeft: pivotLeftWindow,
+      confirmedMin: confirmedRightMin,
+      confirmedMax: confirmedRightMax,
+      aggressiveMin: aggressiveRightMin,
+      aggressiveMax: aggressiveRightMax,
+      includeInvalidated,
+    },
+    triangle: {
+      type: triangleTypeFilter,
+      state: triangleStateFilter,
+      direction: triangleDirectionFilter,
+      minConfidence: triangleMinConfidence,
+      includePotential: triangleIncludePotential,
+      includeBreakouts: triangleIncludeBreakouts,
+      lookbackBars: triangleLookbackBars,
+      pivotLeft: trianglePivotLeftWindow,
+      pivotRight: trianglePivotRightWindow,
+      breakoutRelaxed: triangleBreakoutRelaxed,
+      indexCode: triangleIndexCode,
+    },
+  };
+  const nextQueryString = buildScreenerSearchParams(urlState).toString();
+
+  useEffect(() => {
+    // The fundamentals tab reads and writes its own URL parameters.
+    if (mode === 'fundamentals' || nextQueryString === searchParams.toString()) return;
+    router.replace(`/screener${nextQueryString ? `?${nextQueryString}` : ''}`, { scroll: false });
+  }, [mode, nextQueryString, router, searchParams]);
+
+  // On a phone every filter sits behind one button (#362); wider screens always show them.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
+  const closeFilters = () => {
+    setFiltersOpen(false);
+    // Apply is about to be hidden, so focus moves to the button that opened it. No-op where that button is hidden.
+    filtersButtonRef.current?.focus();
+  };
+  const activeFilters =
+    mode === 'fundamentals'
+      ? activeFilterCount(parseFundamentalsUrlState((key) => searchParams.get(key)).filters) +
+        Array.from(applyMarketParams(new URLSearchParams(), market).keys()).length
+      : countActiveScreenerFilters(urlState, { strategy: strategyFilter, signal: signalFilter, grade: gradeFilter });
 
   const detectorsResult = useQuery(detectorsQuery());
   const detectors = useMemo(
@@ -456,150 +442,167 @@ function ScreenerContent() {
   return (
     <ControlShell activeSection="screener" title={SCREENER_TITLES[mode]} subtitle={SCREENER_SUBTITLES[mode]}>
       <AmountCurrencyProvider>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
-            {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
-            <TabsList aria-label="Screening mode">
-              <TabsTrigger value="divergence" aria-controls={undefined}>
-                Divergence
-              </TabsTrigger>
-              <TabsTrigger value="triangle" aria-controls={undefined}>
-                Triangle
-              </TabsTrigger>
-              <TabsTrigger value="fundamentals" aria-controls={undefined}>
-                Fundamentals
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {mode !== 'fundamentals' ? (
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2" data-testid="actionable-only-filter">
-                <Switch id="actionableOnly" checked={actionableOnly} onCheckedChange={handleActionableOnlyChange} />
-                <Label htmlFor="actionableOnly" className="text-sm font-medium">
-                  {ACTIONABLE_FILTER_LABEL}
-                </Label>
+        <div className={cn('space-y-6 max-md:space-y-4', PHONE_TOUCH_TARGETS)}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Tabs value={mode} onValueChange={(value) => handleModeChange(value as ScreenerMode)}>
+              {/* The tabs switch the whole page, so there is no single panel for `aria-controls` to point at. */}
+              <TabsList aria-label="Screening mode" className="max-md:h-auto!">
+                <TabsTrigger value="divergence" aria-controls={undefined}>
+                  Divergence
+                </TabsTrigger>
+                <TabsTrigger value="triangle" aria-controls={undefined}>
+                  Triangle
+                </TabsTrigger>
+                <TabsTrigger value="fundamentals" aria-controls={undefined}>
+                  Fundamentals
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <PhoneFiltersButton
+              ref={filtersButtonRef}
+              open={filtersOpen}
+              onToggle={() => setFiltersOpen((open) => !open)}
+              activeCount={activeFilters}
+              hiddenCount={mode === 'fundamentals' || isLoading ? 0 : activeHiddenCount}
+            />
+            {mode !== 'fundamentals' ? (
+              <div
+                id="screener-rating-filters"
+                className={cn('flex flex-wrap items-center gap-4 max-md:gap-y-1', !filtersOpen && 'max-md:hidden')}
+              >
+                <div className="flex items-center gap-2 max-md:min-h-11" data-testid="actionable-only-filter">
+                  <Switch id="actionableOnly" checked={actionableOnly} onCheckedChange={handleActionableOnlyChange} />
+                  <Label htmlFor="actionableOnly" className="text-sm font-medium">
+                    {ACTIONABLE_FILTER_LABEL}
+                  </Label>
+                </div>
+                <EdgeGateToggle
+                  checked={showExperimental}
+                  onCheckedChange={handleShowExperimentalChange}
+                  hiddenCount={activeHiddenCount}
+                  isLoading={isLoading}
+                />
               </div>
-              <EdgeGateToggle
-                checked={showExperimental}
-                onCheckedChange={handleShowExperimentalChange}
-                hiddenCount={activeHiddenCount}
-                isLoading={isLoading}
-              />
-            </div>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <MarketFilterBar value={market} onChange={handleMarketChange} />
-          <AmountCurrencyToggle />
-        </div>
+            ) : null}
+          </div>
+          <div
+            id="screener-market-filters"
+            className={cn('flex flex-wrap items-start justify-between gap-3', !filtersOpen && 'max-md:hidden')}
+          >
+            <MarketFilterBar value={market} onChange={handleMarketChange} />
+            <AmountCurrencyToggle />
+          </div>
 
-        {mode === 'fundamentals' ? (
-          <FundamentalsScreener detectors={detectors} />
-        ) : mode === 'divergence' ? (
-          <DivergenceScreener
-            detectors={detectors}
-            counts={divergenceCounts}
-            rows={paginatedDivergenceResults}
-            actionableOnly={actionableOnly}
-            isLoading={isLoading}
-            isRefreshing={isRefreshing}
-            error={error}
-            strategyFilter={strategyFilter}
-            onStrategyFilterChange={setStrategyFilter}
-            signalFilter={signalFilter}
-            onSignalFilterChange={setSignalFilter}
-            gradeFilter={gradeFilter}
-            onGradeFilterChange={setGradeFilter}
-            lookbackDays={lookbackDays}
-            onLookbackDaysChange={handleLookbackDaysChange}
-            minTradedValue={minTradedValue}
-            onMinTradedValueChange={handleMinTradedValueChange}
-            liquidity={liquidity}
-            itemsPerPage={itemsPerPage}
-            onItemsPerPageChange={handleItemsPerPageChange}
-            includeInvalidated={includeInvalidated}
-            onIncludeInvalidatedChange={(checked) => {
-              setDivergenceSettings((current) => ({ ...current, includeInvalidated: checked }));
-              setPage(0);
-            }}
-            pivotLeftWindow={pivotLeftWindow}
-            onPivotLeftWindowChange={(value) => handleDivergenceWindowChange('pivotLeft', value)}
-            confirmedRightMin={confirmedRightMin}
-            onConfirmedRightMinChange={(value) => handleDivergenceWindowChange('confirmedMin', value)}
-            confirmedRightMax={confirmedRightMax}
-            onConfirmedRightMaxChange={(value) => handleDivergenceWindowChange('confirmedMax', value)}
-            aggressiveRightMin={aggressiveRightMin}
-            onAggressiveRightMinChange={(value) => handleDivergenceWindowChange('aggressiveMin', value)}
-            aggressiveRightMax={aggressiveRightMax}
-            onAggressiveRightMaxChange={(value) => handleDivergenceWindowChange('aggressiveMax', value)}
-            onReset={handleResetDivergenceDefaults}
-            onApply={handleApply}
-            getTickerHref={buildDivergenceTickerHref}
-          />
-        ) : (
-          <TriangleScreener
-            detectors={detectors}
-            counts={triangleCounts}
-            rows={paginatedTriangleResults}
-            actionableOnly={actionableOnly}
-            isLoading={isLoading}
-            isRefreshing={isRefreshing}
-            error={error}
-            typeFilter={triangleTypeFilter}
-            onTypeFilterChange={setTriangleTypeFilter}
-            stateFilter={triangleStateFilter}
-            onStateFilterChange={setTriangleStateFilter}
-            directionFilter={triangleDirectionFilter}
-            onDirectionFilterChange={setTriangleDirectionFilter}
-            minConfidence={triangleMinConfidence}
-            onMinConfidenceChange={setTriangleMinConfidence}
-            lookbackDays={lookbackDays}
-            onLookbackDaysChange={handleLookbackDaysChange}
-            minTradedValue={minTradedValue}
-            onMinTradedValueChange={handleMinTradedValueChange}
-            liquidity={liquidity}
-            itemsPerPage={itemsPerPage}
-            onItemsPerPageChange={handleItemsPerPageChange}
-            includePotential={triangleIncludePotential}
-            onIncludePotentialChange={(checked) => {
-              setTriangleIncludePotential(checked);
-              setPage(0);
-            }}
-            includeBreakouts={triangleIncludeBreakouts}
-            onIncludeBreakoutsChange={(checked) => {
-              setTriangleIncludeBreakouts(checked);
-              setPage(0);
-            }}
-            breakoutRelaxed={triangleBreakoutRelaxed}
-            onBreakoutRelaxedChange={(checked) => {
-              setTriangleBreakoutRelaxed(checked);
-              setPage(0);
-            }}
-            lookbackBars={triangleLookbackBars}
-            onLookbackBarsChange={setTriangleLookbackBars}
-            pivotLeftWindow={trianglePivotLeftWindow}
-            onPivotLeftWindowChange={setTrianglePivotLeftWindow}
-            pivotRightWindow={trianglePivotRightWindow}
-            onPivotRightWindowChange={setTrianglePivotRightWindow}
-            indexCode={triangleIndexCode}
-            onIndexCodeChange={setTriangleIndexCode}
-            isTruncated={isTriangleResultTruncated(triangleResults.length)}
-            onReset={handleResetTriangleDefaults}
-            onApply={handleApply}
-            getTickerHref={buildTriangleTickerHref}
-          />
-        )}
+          {mode === 'fundamentals' ? (
+            <FundamentalsScreener detectors={detectors} filtersOpen={filtersOpen} onFiltersApplied={closeFilters} />
+          ) : mode === 'divergence' ? (
+            <DivergenceScreener
+              detectors={detectors}
+              counts={divergenceCounts}
+              rows={paginatedDivergenceResults}
+              actionableOnly={actionableOnly}
+              isLoading={isLoading}
+              isRefreshing={isRefreshing}
+              filtersOpen={filtersOpen}
+              error={error}
+              strategyFilter={strategyFilter}
+              onStrategyFilterChange={setStrategyFilter}
+              signalFilter={signalFilter}
+              onSignalFilterChange={setSignalFilter}
+              gradeFilter={gradeFilter}
+              onGradeFilterChange={setGradeFilter}
+              lookbackDays={lookbackDays}
+              onLookbackDaysChange={handleLookbackDaysChange}
+              minTradedValue={minTradedValue}
+              onMinTradedValueChange={handleMinTradedValueChange}
+              liquidity={liquidity}
+              itemsPerPage={itemsPerPage}
+              onItemsPerPageChange={handleItemsPerPageChange}
+              includeInvalidated={includeInvalidated}
+              onIncludeInvalidatedChange={(checked) => {
+                setDivergenceSettings((current) => ({ ...current, includeInvalidated: checked }));
+                setPage(0);
+              }}
+              pivotLeftWindow={pivotLeftWindow}
+              onPivotLeftWindowChange={(value) => handleDivergenceWindowChange('pivotLeft', value)}
+              confirmedRightMin={confirmedRightMin}
+              onConfirmedRightMinChange={(value) => handleDivergenceWindowChange('confirmedMin', value)}
+              confirmedRightMax={confirmedRightMax}
+              onConfirmedRightMaxChange={(value) => handleDivergenceWindowChange('confirmedMax', value)}
+              aggressiveRightMin={aggressiveRightMin}
+              onAggressiveRightMinChange={(value) => handleDivergenceWindowChange('aggressiveMin', value)}
+              aggressiveRightMax={aggressiveRightMax}
+              onAggressiveRightMaxChange={(value) => handleDivergenceWindowChange('aggressiveMax', value)}
+              onReset={handleResetDivergenceDefaults}
+              onApply={handleApply}
+              getTickerHref={buildDivergenceTickerHref}
+            />
+          ) : (
+            <TriangleScreener
+              detectors={detectors}
+              counts={triangleCounts}
+              rows={paginatedTriangleResults}
+              actionableOnly={actionableOnly}
+              isLoading={isLoading}
+              isRefreshing={isRefreshing}
+              filtersOpen={filtersOpen}
+              error={error}
+              typeFilter={triangleTypeFilter}
+              onTypeFilterChange={setTriangleTypeFilter}
+              stateFilter={triangleStateFilter}
+              onStateFilterChange={setTriangleStateFilter}
+              directionFilter={triangleDirectionFilter}
+              onDirectionFilterChange={setTriangleDirectionFilter}
+              minConfidence={triangleMinConfidence}
+              onMinConfidenceChange={setTriangleMinConfidence}
+              lookbackDays={lookbackDays}
+              onLookbackDaysChange={handleLookbackDaysChange}
+              minTradedValue={minTradedValue}
+              onMinTradedValueChange={handleMinTradedValueChange}
+              liquidity={liquidity}
+              itemsPerPage={itemsPerPage}
+              onItemsPerPageChange={handleItemsPerPageChange}
+              includePotential={triangleIncludePotential}
+              onIncludePotentialChange={(checked) => {
+                setTriangleIncludePotential(checked);
+                setPage(0);
+              }}
+              includeBreakouts={triangleIncludeBreakouts}
+              onIncludeBreakoutsChange={(checked) => {
+                setTriangleIncludeBreakouts(checked);
+                setPage(0);
+              }}
+              breakoutRelaxed={triangleBreakoutRelaxed}
+              onBreakoutRelaxedChange={(checked) => {
+                setTriangleBreakoutRelaxed(checked);
+                setPage(0);
+              }}
+              lookbackBars={triangleLookbackBars}
+              onLookbackBarsChange={setTriangleLookbackBars}
+              pivotLeftWindow={trianglePivotLeftWindow}
+              onPivotLeftWindowChange={setTrianglePivotLeftWindow}
+              pivotRightWindow={trianglePivotRightWindow}
+              onPivotRightWindowChange={setTrianglePivotRightWindow}
+              indexCode={triangleIndexCode}
+              onIndexCodeChange={setTriangleIndexCode}
+              isTruncated={isTriangleResultTruncated(triangleResults.length)}
+              onReset={handleResetTriangleDefaults}
+              onApply={handleApply}
+              getTickerHref={buildTriangleTickerHref}
+            />
+          )}
 
-        {mode === 'fundamentals' ? null : (
-          <ScreenerPagination
-            activeFilteredCount={activeFilteredCount}
-            visibleStart={visibleStart}
-            visibleEnd={visibleEnd}
-            page={page}
-            totalPages={totalPages}
-            onPageChange={setPage}
-          />
-        )}
+          {mode === 'fundamentals' ? null : (
+            <ScreenerPagination
+              activeFilteredCount={activeFilteredCount}
+              visibleStart={visibleStart}
+              visibleEnd={visibleEnd}
+              page={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+            />
+          )}
+        </div>
       </AmountCurrencyProvider>
     </ControlShell>
   );

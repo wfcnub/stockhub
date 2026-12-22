@@ -25,7 +25,7 @@ function describeHidden(hiddenCount: number, checked: boolean, isLoading: boolea
  */
 export function EdgeGateToggle({ checked, onCheckedChange, hiddenCount, isLoading = false }: EdgeGateToggleProps) {
   return (
-    <div className="flex items-center gap-3" data-testid="edge-gate">
+    <div className="flex items-center gap-3 max-md:min-h-11" data-testid="edge-gate">
       <Switch id="showExperimental" checked={checked} onCheckedChange={onCheckedChange} />
       <div className="flex flex-col leading-tight">
         <Label htmlFor="showExperimental" className="gap-1.5 text-sm font-medium">

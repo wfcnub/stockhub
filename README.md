@@ -138,6 +138,9 @@ All routes are under `/api/v1` (plus `/health` and `/`). The full list, request/
   pooled (IDX and US ETFs) and say "all markets"; the chart's signal panel tags each summary "This ticker", the home
   index (`JCI only`) or "All markets"
 - "Add to watchlist" in each expanded row
+- Phone layout (#362), below 768 px: every filter sits behind one "Filters" button that counts the active ones, and
+  results are cards (symbol, last close, signal, age, rating, average net return) with the rest behind "Details".
+  Divergence and triangle rows carry no price, so each card on screen reads `GET /prices/{symbol}/latest`
 - Market bar (#148): Exchange and Asset class filters for every tab, sent to the server as `exchange` and
   `asset_class` and kept in the URL. Rows outside IDX show their exchange, link to `/tickers/EXCHANGE:SYMBOL`, and
   show prices and amounts in their own currency (`US$ 12,40 B`); rupiah amounts stay bare.

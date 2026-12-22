@@ -91,6 +91,7 @@ export function ThemeToggle() {
         <Button
           variant="ghost"
           size="icon"
+          className="max-md:size-11"
           onClick={handleToggleTheme}
           aria-label={label}
           aria-pressed={mounted ? isDark : undefined}

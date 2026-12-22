@@ -2232,6 +2232,20 @@ function handle(url) {
     const lim = Number(q.get('limit') || 10);
     return { total: list.length, data: list.slice(off, off + lim) };
   }
+  m = p.match(/^\/prices\/([^/]+)\/latest$/);
+  if (m) {
+    const tk = resolveTicker(m[1]);
+    if (!tk) return [404, { detail: 'Ticker not found' }];
+    const bar = SERIES[SERIES.length - 1].price;
+    return {
+      ticker: { symbol: tk.symbol, name: tk.name },
+      data: {
+        ...bar,
+        adj_close: bar.close,
+        date: new Date(SERIES[SERIES.length - 1].t * 1000).toISOString().slice(0, 10),
+      },
+    };
+  }
   m = p.match(/^\/tickers\/([^/]+)\/actions$/);
   if (m) return tickerActions(m[1]);
   m = p.match(/^\/tickers\/([^/]+)\/chart$/);

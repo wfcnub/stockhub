@@ -165,7 +165,7 @@ export function ControlShell({ activeSection, title, subtitle, actionLabel, acti
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
           <div className="mx-auto flex w-full max-w-[1400px] items-center gap-3 px-4 py-3 md:px-8">
-            <SidebarTrigger className="-ml-1" />
+            <SidebarTrigger className="-ml-1 max-md:size-11" />
             <Separator orientation="vertical" className="h-5" />
             <div className="min-w-0 flex-1">
               <h1 className="truncate text-lg font-bold tracking-tight md:text-xl">{title}</h1>

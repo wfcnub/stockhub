@@ -10,6 +10,7 @@ import {
   getCalendarEvents,
   getFundamentalsScreener,
   getIndexes,
+  getLatestPrice,
   getJournalSummary,
   getJournalTrades,
   getConfluence,
@@ -63,6 +64,7 @@ export const queryKeys = {
   // Prefix used to invalidate every index list after an index is added, edited or deleted.
   indexesAll: () => ['indexes'] as const,
   indexes: (activeOnly?: boolean) => ['indexes', { activeOnly: activeOnly ?? null }] as const,
+  latestPrice: (symbol: string) => ['latest-price', symbol] as const,
   tickers: (params: TickersQueryParams) => ['tickers', params] as const,
   ticker: (symbol: string) => ['ticker', symbol] as const,
   chart: (symbol: string, params: ChartQueryParams) => ['chart', symbol, params] as const,
@@ -123,6 +125,13 @@ export const tickerQuery = (symbol: string) =>
   queryOptions({
     queryKey: queryKeys.ticker(symbol),
     queryFn: ({ signal }) => getTicker(symbol, { signal }),
+    staleTime: 5 * MINUTE,
+  });
+
+export const latestPriceQuery = (symbol: string) =>
+  queryOptions({
+    queryKey: queryKeys.latestPrice(symbol),
+    queryFn: ({ signal }) => getLatestPrice(symbol, { signal }),
     staleTime: 5 * MINUTE,
   });
 

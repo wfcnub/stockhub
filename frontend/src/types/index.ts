@@ -43,6 +43,9 @@ export type SyncProgressResult = SyncProgress | SyncIdleStatus;
 export type TickerListItem = Schemas['TickerListItem'];
 export type TickersResponse = Schemas['TickerListResponse'];
 
+/** `GET /prices/{symbol}/latest`. */
+export type LatestPriceResponse = Schemas['LatestPriceResponse'];
+
 export interface TickersQueryParams {
   offset?: number;
   skip?: number;
