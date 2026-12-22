@@ -294,7 +294,7 @@ Forward outcome grades per `(event_id, horizon_bars)` over trading-bar horizons 
 Index: `ix_signal_outcomes_status_horizon (status, horizon_bars)`.
 
 ### 10. signal_bucket_stats
-Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_version, bucket_hash, horizon_bars, scope)`, rebuilt after each grading run. Readers take a ticker's label from its home index scope and fall back to `ALL` only when that scope has no row (#318).
+Pre-aggregated market/index-wide audit statistics per `(detector_id, detector_version, bucket_hash, horizon_bars, scope)`, rebuilt after each grading run. The daily signal step rebuilds only scope `ALL` and the home index scopes of the tickers that synced, and in `signal_market_ratings` only their rating markets (#363), so `computed_at` differs between markets. Readers take a ticker's label from its home index scope and fall back to `ALL` only when that scope has no row (#318).
 
 | Column | Type | Constraints |
 |--------|------|-------------|
