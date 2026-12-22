@@ -381,6 +381,8 @@ describe('SignalAuditPanel', () => {
                 direction: 'bullish' as const,
                 horizon_bars: 20,
                 sample_count: 8055,
+                inactive_ticker_count: 0,
+                provisional_close_count: 0,
                 block_count: 71,
                 block_unit: 'month' as const,
                 avg_net_return_pct: 4.27,
@@ -401,6 +403,8 @@ describe('SignalAuditPanel', () => {
                 direction: 'bearish' as const,
                 horizon_bars: 20,
                 sample_count: 9236,
+                inactive_ticker_count: 3,
+                provisional_close_count: 2,
                 block_count: 70,
                 block_unit: 'month' as const,
                 avg_net_return_pct: -0.37,
@@ -453,6 +457,16 @@ describe('SignalAuditPanel', () => {
     expect(ratingsList).toHaveTextContent('Release · bearish');
     expect(ratingsList).toHaveTextContent('Beats random entries, profit not proven');
     expect(ratingsList).toHaveTextContent('stock avg +0.08%');
+    // #355: coverage line per rating; "current listings only" only while the inactive count is 0.
+    const coverage = screen.getAllByTestId('market-rating-coverage');
+    expect(coverage).toHaveLength(2);
+    const texts = coverage.map((c) => c.textContent ?? '');
+    expect(texts.filter((t) => t.includes('Current listings only'))).toHaveLength(1);
+    const departed = coverage.find((c) => c.textContent?.includes('departed'))!;
+    expect(departed).toHaveTextContent(
+      'Includes 3 departed stocks; 2 open signals closed provisionally because the stock stopped trading',
+    );
+    expect(departed).not.toHaveTextContent('Current listings only');
 
     const pinnedRating = screen.getByTestId('pinned-strategy-rating');
     expect(pinnedRating).toHaveTextContent('Strategy rating (IDX):');
