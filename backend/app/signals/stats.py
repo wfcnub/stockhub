@@ -310,10 +310,36 @@ def _finalize_group(
 STREAM_BATCH = 5000
 
 
+@dataclass(frozen=True)
+class _Affected:
+    """The figures a set of tickers feeds, besides the ``ALL`` scope (#363)."""
+
+    scopes: frozenset[str]  # home index codes
+    markets: frozenset[str]  # rating markets
+    market_ticker_ids: tuple[int, ...]  # every ticker of those rating markets
+
+
+def _affected_by(db: Session, ticker_ids: Sequence[int]) -> _Affected:
+    rows = db.execute(
+        select(Ticker.id, Ticker.exchange, Ticker.asset_class, Index.code).outerjoin(
+            Index, Index.id == Ticker.index_id
+        )
+    ).all()
+    wanted = set(ticker_ids)
+    markets = {i: market_code(exchange, asset_class) for i, exchange, asset_class, _ in rows}
+    changed = frozenset(markets[i] for i in wanted if i in markets)
+    return _Affected(
+        scopes=frozenset(str(code).upper() for i, _, _, code in rows if i in wanted and code),
+        markets=changed,
+        market_ticker_ids=tuple(sorted(i for i, m in markets.items() if m in changed)),
+    )
+
+
 def rebuild_bucket_stats(
     db: Session,
     *,
     detector_ids: Sequence[str] | None = None,
+    changed_ticker_ids: Sequence[int] | None = None,
     seed: int = DEFAULT_BOOTSTRAP_SEED,
     n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
 ) -> int:
@@ -334,8 +360,18 @@ def rebuild_bucket_stats(
     Stopped stocks (#355): the provisional closes are recomputed first and counted by
     ``signal_market_ratings`` only; ``signal_bucket_stats`` still sees those outcomes as pending.
     Stops, restarts and counts by market are logged after the commit (#385).
+
+    One market (#363): with ``changed_ticker_ids`` only the figures those tickers feed are
+    rebuilt: scope ``ALL``, the scopes of their home indexes, and their rating markets. Every
+    other row is left as it is, which is what a full rebuild gives as long as nothing else
+    changed since that row was built. ``ALL`` still needs every stored outcome.
     """
-    provisional_report = refresh_provisional_closes(db, detector_ids=detector_ids)
+    affected = None if changed_ticker_ids is None else _affected_by(db, changed_ticker_ids)
+    provisional_report = refresh_provisional_closes(
+        db,
+        detector_ids=detector_ids,
+        ticker_ids=None if affected is None else affected.market_ticker_ids,
+    )
 
     base = (
         select(
@@ -379,6 +415,9 @@ def rebuild_bucket_stats(
     if detector_ids:
         del_stmt = del_stmt.where(SignalBucketStats.detector_id.in_(list(detector_ids)))
         del_mr_stmt = del_mr_stmt.where(SignalMarketRating.detector_id.in_(list(detector_ids)))
+    if affected is not None:
+        del_stmt = del_stmt.where(SignalBucketStats.scope.in_([SCOPE_ALL, *affected.scopes]))
+        del_mr_stmt = del_mr_stmt.where(SignalMarketRating.rating_market.in_(affected.markets))
     db.execute(del_stmt)
     db.execute(del_mr_stmt)
 
@@ -451,8 +490,9 @@ def rebuild_bucket_stats(
             )
             inactive_id = None if r.is_active else int(r.ticker_id)
             scopes = [SCOPE_ALL]
-            if r.index_code:
-                scopes.append(str(r.index_code).upper())
+            home = str(r.index_code).upper() if r.index_code else None
+            if home and (affected is None or home in affected.scopes):
+                scopes.append(home)
             for scope in scopes:
                 keys = [
                     (det, det_ver, s_hash, horizon, scope),  # strategy-level rollup
@@ -471,9 +511,16 @@ def rebuild_bucket_stats(
                         inactive_id,
                     )
 
+            if b_hash != ALL_BUCKET_HASH:
+                bucket_payloads[(det, det_ver, b_hash)] = bucket
+            bucket_payloads[(det, det_ver, s_hash)] = {"strategy": strategy_id}
+            bucket_payloads[(det, det_ver, ALL_BUCKET_HASH)] = {}
+
             # Same-pass accumulation for signal_market_ratings (#351, #352, #353):
             # keyed by (detector, version, strategy, direction, bucket_key, horizon, market).
             rating_mkt = market_code(r.exchange, r.asset_class)
+            if affected is not None and rating_mkt not in affected.markets:
+                continue
             provisional = r.status == "pending" and r.close_status is not None
             rating_status = str(r.close_status if provisional else r.status)
             exit_ret = r.close_exit_return_pct if provisional else r.exit_return_pct
@@ -521,11 +568,6 @@ def rebuild_bucket_stats(
                     inactive_ticker_id=inactive_id,
                     provisional=provisional,
                 )
-
-            if b_hash != ALL_BUCKET_HASH:
-                bucket_payloads[(det, det_ver, b_hash)] = bucket
-            bucket_payloads[(det, det_ver, s_hash)] = {"strategy": strategy_id}
-            bucket_payloads[(det, det_ver, ALL_BUCKET_HASH)] = {}
 
         added: list[SignalBucketStats] = []
         for key in sorted(groups.keys()):

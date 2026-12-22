@@ -214,9 +214,14 @@ def _first_trade_after(db: Session, ticker_id: int, day: date) -> date | None:
 
 
 def refresh_provisional_closes(
-    db: Session, *, detector_ids: Sequence[str] | None = None
+    db: Session,
+    *,
+    detector_ids: Sequence[str] | None = None,
+    ticker_ids: Sequence[int] | None = None,
 ) -> ProvisionalReport:
     """Recompute the provisional closes (all detectors by default). Does not commit or log.
+
+    ``ticker_ids`` limits the refresh and its report to those tickers (#363).
 
     A signal dated on or after the last traded bar is left pending: there was no later trade to
     enter and leave on.
@@ -253,6 +258,16 @@ def refresh_provisional_closes(
         clear = clear.where(
             SignalProvisionalClose.event_id.in_(
                 select(SignalEvent.id).where(SignalEvent.detector_id.in_(wanted))
+            )
+        )
+    if ticker_ids is not None:
+        only = list(ticker_ids)
+        pending = pending.where(SignalEvent.ticker_id.in_(only))
+        ids_stmt = ids_stmt.where(SignalEvent.ticker_id.in_(only))
+        previous_stmt = previous_stmt.where(SignalEvent.ticker_id.in_(only))
+        clear = clear.where(
+            SignalProvisionalClose.event_id.in_(
+                select(SignalEvent.id).where(SignalEvent.ticker_id.in_(only))
             )
         )
     previous: dict[int, date] = {row[0]: row[1] for row in db.execute(previous_stmt)}

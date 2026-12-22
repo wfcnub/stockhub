@@ -572,6 +572,8 @@ def run_incremental_signal_update(
     A ticker without a full-history scan gets that first (#374): a trailing scan would stamp
     patterns that started earlier with today's date. Over ``SIGNAL_BACKFILL_MAX_TICKERS`` the
     rest waits for the next run and is only graded, not scanned.
+
+    With ``index_code`` or ``symbols`` only the stats those tickers feed are rebuilt (#363).
     """
     t0 = time.perf_counter()
     detectors = _resolve_detectors(detector_ids)
@@ -677,9 +679,16 @@ def run_incremental_signal_update(
     bucket_rows = 0
     if rebuild_stats:
         with session_factory() as stats_db:
+            changed = None
+            if index_code is not None or symbols:
+                # Also the stocks that left the index: the sync has just changed them.
+                changed = select_ticker_ids(
+                    stats_db, index_code=index_code, symbols=symbols, active_only=False
+                )
             bucket_rows = rebuild_bucket_stats(
                 stats_db,
                 detector_ids=[d.id for d in detectors],
+                changed_ticker_ids=changed,
                 seed=seed,
                 n_bootstrap=n_bootstrap,
             )
