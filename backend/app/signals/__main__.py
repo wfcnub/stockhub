@@ -37,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--symbols", default=None, help="comma-separated symbols, e.g. BBCA,BBRI")
     bf.add_argument("--detectors", default=None, help="comma-separated detector ids")
     bf.add_argument("--chunk-size", type=int, default=25, help="tickers per DB commit")
+    bf.add_argument(
+        "--workers", type=int, default=1, help="worker processes for the scan (default 1)"
+    )
     bf.add_argument("--active-only", action="store_true", help="skip inactive/suspended tickers")
     bf.add_argument("--no-stats", action="store_true", help="skip signal_bucket_stats rebuild")
     bf.add_argument("--seed", type=int, default=42, help="bootstrap RNG seed")
@@ -298,6 +301,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             detector_ids=_csv_list(args.detectors),
             active_only=args.active_only,
             chunk_size=args.chunk_size,
+            workers=args.workers,
             rebuild_stats=not args.no_stats,
             seed=args.seed,
         )

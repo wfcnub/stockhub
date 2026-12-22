@@ -159,6 +159,8 @@ If a document needs no change, tick its "no change" box in the PR template.
 
 ### Backend and data conventions
 
+- Long CPU-heavy jobs and scripts (#376): when the work splits (per ticker, per file), use several **processes** (`ProcessPoolExecutor`), not threads. Each worker opens its own database connection, the worker count is a setting with a safe default, and a failed worker fails the job. On the server the job stays inside one `heavy-job.sh` or `backfill-signals.sh` run, with the same locks, time windows and approvals. Plan about 400 MiB per signal-scan worker until it is measured, and leave room for the live site.
+- Signal backfill (#376): `python -m app.signals backfill --workers N` (default 1) splits the tickers over N processes; tiers and bucket stats run once after all of them. On the server: `BACKFILL_EXTRA_ARGS="--workers 2"` for `backfill-signals.sh`. Its container limit is 768 MiB, so do not go above 1 worker before `BACKFILL_MEMORY` is set from a measurement.
 - yfinance 1.8: only `yf.set_tz_cache_location` is public for cache placement, and it sets the tz, cookie and ISIN caches; they go to `YFINANCE_CACHE_DIR` (default `/tmp/yfinance`).
 - yfinance keeps one process-wide session, cookie and crumb (`YfData`). Never create a session per call: concurrent workers swap it and Yahoo answers `HTTP Error 401: Invalid Crumb` with an empty info dict (#73). `app/tools/yfinance.py` uses one lazily created shared session; company info is retried once after a pause, and symbols known to have no info are not retried again.
 - Yahoo returns an empty frame, not an exception, for delisted, dropped or suspended IDX symbols (it only logs "possibly delisted"); the sync counts those as failed (`NoPriceDataError`).

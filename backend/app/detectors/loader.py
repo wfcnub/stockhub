@@ -57,6 +57,53 @@ class TickerBarsBatch:
     asset_class: str = "equity"
 
 
+def _ticker_query(
+    db: Session,
+    *,
+    index_code: str | None,
+    symbols: Sequence[str] | None,
+    ticker_ids: Sequence[int] | None,
+    active_only: bool,
+) -> Any:
+    query = db.query(
+        Ticker.id,
+        Ticker.symbol,
+        Ticker.is_active,
+        Index.code.label("index_code"),
+        Ticker.exchange,
+        Ticker.asset_class,
+    ).outerjoin(Index, Index.id == Ticker.index_id)
+    if active_only:
+        query = query.filter(Ticker.is_active.is_(True))
+    if index_code is not None:
+        query = query.filter(in_index(index_code, active_only=active_only))
+    if symbols:
+        normalized = _normalize_requested_symbols(db, symbols, index_code=index_code)
+        query = query.filter(Ticker.symbol.in_(normalized))
+    if ticker_ids is not None:
+        query = query.filter(Ticker.id.in_(ticker_ids))
+    return query.order_by(Ticker.symbol.asc())
+
+
+def select_ticker_ids(
+    db: Session,
+    *,
+    index_code: str | None = None,
+    symbols: Sequence[str] | None = None,
+    ticker_ids: Sequence[int] | None = None,
+    active_only: bool = True,
+) -> list[int]:
+    """Ids of the tickers ``stream_ticker_bars`` yields for the same arguments, in its order."""
+    query = _ticker_query(
+        db,
+        index_code=index_code,
+        symbols=symbols,
+        ticker_ids=ticker_ids,
+        active_only=active_only,
+    )
+    return [int(row.id) for row in query]
+
+
 def stream_ticker_bars(
     db: Session,
     *,
@@ -84,28 +131,14 @@ def stream_ticker_bars(
         if bind is not None and bind.dialect.name == "postgresql":
             db.execute(text("SET TRANSACTION READ ONLY"))
 
-    ticker_query = db.query(
-        Ticker.id,
-        Ticker.symbol,
-        Ticker.is_active,
-        Index.code.label("index_code"),
-        Ticker.exchange,
-        Ticker.asset_class,
-    ).outerjoin(Index, Index.id == Ticker.index_id)
-
-    if active_only:
-        ticker_query = ticker_query.filter(Ticker.is_active.is_(True))
-    if index_code is not None:
-        ticker_query = ticker_query.filter(in_index(index_code, active_only=active_only))
-    if symbols:
-        normalized = _normalize_requested_symbols(db, symbols, index_code=index_code)
-        ticker_query = ticker_query.filter(Ticker.symbol.in_(normalized))
-    if ticker_ids is not None:
-        if not ticker_ids:
-            return
-        ticker_query = ticker_query.filter(Ticker.id.in_(ticker_ids))
-
-    tickers = ticker_query.order_by(Ticker.symbol.asc()).all()
+    ticker_query = _ticker_query(
+        db,
+        index_code=index_code,
+        symbols=symbols,
+        ticker_ids=ticker_ids,
+        active_only=active_only,
+    )
+    tickers = ticker_query.all()
 
     for ticker_id, symbol, is_active, idx_code, exchange, asset_class in tickers:
         base_q: Any
