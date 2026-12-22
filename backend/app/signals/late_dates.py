@@ -16,6 +16,8 @@ Rules (Mirabel, 17 Dec 2026 decision on #371):
   narrowed by ``symbols``, ``detector_ids`` or a non-JCI index never writes ``IDX`` rows,
   because it cannot see all of them.
 - A write holds the sync lock of every affected index from the scan to the commit.
+- A write logs the prior values of every changed row in the same transaction, so
+  ``restore-late-dates`` can put them back (#381, ``late_date_restore``).
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from app.markets import market_code, resolve_fee_profile
 from app.models import Index, SignalEvent, SignalOutcome, Ticker, in_index
 from app.rescale.repair import index_locks
 from app.signals.grader import Direction, grade_signal_horizons
+from app.signals.late_date_restore import log_fix, next_run_id
 from app.signals.stats import (
     DEFAULT_BOOTSTRAP_SAMPLES,
     DEFAULT_BOOTSTRAP_SEED,
@@ -104,6 +107,7 @@ class LateDateSummary:
     events_updated: int
     outcomes_updated: int
     outcomes_inserted: int
+    run_id: int | None  # number of this write in signal_late_date_fixes
     bucket_rows_rebuilt: int
     elapsed_seconds: float
     candidates: list[LateDateCandidate] = field(default_factory=list)
@@ -276,11 +280,15 @@ def _update_event_and_outcomes(
     bars: Sequence[MarketBar],
     detector: SignalDetector,
     now: datetime,
+    run_id: int,
 ) -> tuple[int, int]:
-    """Update one ``SignalEvent`` in place and re-grade all its ``SignalOutcome`` rows."""
+    """Log one ``SignalEvent``, update it in place and re-grade all its ``SignalOutcome`` rows."""
     event = db.get(SignalEvent, cand.event_id)
     if event is None:
         return (0, 0)
+    log_fix(
+        db, run_id, event, symbol=cand.symbol, market=cand.market, new_date=cand.signal.signal_date
+    )
 
     sig = cand.signal
     event.signal_date = sig.signal_date
@@ -456,6 +464,7 @@ def fix_late_dates(
         events_updated = 0
         outcomes_updated = 0
         outcomes_inserted = 0
+        run_id: int | None = None
         bucket_rows = 0
 
         if write and eligible:
@@ -472,6 +481,7 @@ def fix_late_dates(
             }
 
             with session_factory() as read_db, session_factory() as write_db:
+                run_id = next_run_id(write_db)
                 for batch in stream_ticker_bars(
                     read_db,
                     ticker_ids=sorted(by_ticker),
@@ -482,7 +492,12 @@ def fix_late_dates(
                     for cand in by_ticker[int(batch.ticker_id)]:
                         det = detectors[f"{cand.detector_id}@{cand.detector_version}"]
                         upd, ins = _update_event_and_outcomes(
-                            write_db, cand=cand, bars=batch.bars, detector=det, now=now
+                            write_db,
+                            cand=cand,
+                            bars=batch.bars,
+                            detector=det,
+                            now=now,
+                            run_id=run_id,
                         )
                         events_updated += 1
                         outcomes_updated += upd
@@ -514,6 +529,7 @@ def fix_late_dates(
             events_updated=events_updated,
             outcomes_updated=outcomes_updated,
             outcomes_inserted=outcomes_inserted,
+            run_id=run_id,
             bucket_rows_rebuilt=bucket_rows,
             elapsed_seconds=time.perf_counter() - t0,
             candidates=all_candidates,

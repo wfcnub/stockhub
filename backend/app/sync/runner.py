@@ -23,6 +23,7 @@ from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
+from app.markets import rewrite_market
 from app.models import DailyPrice, Index, SyncJob, Ticker, in_index
 from app.rescale.service import RewriteDeferredError
 from app.services.data_sync import DataSyncService, fetch_start
@@ -355,7 +356,7 @@ def run_job(
                 return JobOutcome(sync_id, "failed", EXIT_FAILED, message=job.error_message)
 
         tickers = db.execute(
-            select(Ticker.id, Ticker.symbol)
+            select(Ticker.id, Ticker.symbol, Ticker.exchange)
             .where(in_index(index.id), Ticker.is_active.is_(True))
             .order_by(Ticker.symbol)
         ).all()
@@ -376,8 +377,9 @@ def run_job(
         failed_symbols: list[str] = []
         first_error: Optional[str] = None
         cancelled = False
-        # Dividend rewrites are limited per run (#372): tickers that need one are first left
-        # unwritten and counted, then rewritten, or only reported when there are too many.
+        # Dividend rewrites are limited per run and market (#372, #381): tickers that need one
+        # are first left unwritten and counted, then each market is rewritten, or only reported
+        # when it has too many.
         limited = settings.DIVIDEND_REWRITE_ENABLED
         deferred: list[int] = []
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sync") as pool:
@@ -421,18 +423,26 @@ def run_job(
             db.refresh(job)
             if job.status == "cancelled":
                 cancelled = True
-            if deferred and not cancelled:
+            market_of = {t.id: rewrite_market(t.exchange) for t in tickers}
+            by_market: dict[str, list[int]] = {}
+            for ticker_id in sorted(deferred):
+                by_market.setdefault(market_of[ticker_id], []).append(ticker_id)
+            for market, ticker_ids in sorted(by_market.items()):
+                if cancelled:
+                    break
                 mode = "apply"
-                if len(deferred) > settings.DIVIDEND_REWRITE_MAX_TICKERS:
+                limit = settings.dividend_rewrite_limit(market) or 0
+                if len(ticker_ids) > limit:
                     mode = "report"
                     logger.warning(
-                        "Sync %s: %d tickers need a dividend rewrite, over the limit of %d; "
-                        "none rewritten",
+                        "Sync %s: %d %s tickers need a dividend rewrite, over the limit of %d; "
+                        "none of them rewritten",
                         sync_id,
-                        len(deferred),
-                        settings.DIVIDEND_REWRITE_MAX_TICKERS,
+                        len(ticker_ids),
+                        market,
+                        limit,
                     )
-                run_pass(sorted(deferred), mode, prefetcher)
+                run_pass(ticker_ids, mode, prefetcher)
 
         db.refresh(job)
         if cancelled or job.status == "cancelled":

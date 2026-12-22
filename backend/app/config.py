@@ -1,9 +1,9 @@
 import ipaddress
 import json
 from datetime import date, time
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Default same-day cutoffs per market (#141): official close + margin, local wall-clock time.
@@ -77,14 +77,23 @@ class Settings(BaseSettings):
     # data source are picked up by the upsert.
     SYNC_REFETCH_DAYS: int = 7
     # Dividend rewrite (#372): scale the older bars by a new dividend's factor during the sync.
-    # Off until the one-time repair is approved and done.
+    # Off until the one-time repair is approved and done. A market is rewritten only when this
+    # switch is on, the market is listed in DIVIDEND_REWRITE_MARKETS and it has a limit (#381).
     DIVIDEND_REWRITE_ENABLED: bool = False
+    # Comma-separated markets, e.g. "IDX,US" (see app.markets.REWRITE_MARKETS; US includes ETFs).
+    DIVIDEND_REWRITE_MARKETS: Annotated[list[str], NoDecode] = []
     # Max spread of fetched/stored ratios that count as one scale, and max gap between that
     # ratio and 1 - dividend / last raw close (basis points).
     DIVIDEND_OVERLAP_TOLERANCE_BPS: float = Field(default=1.0, gt=0)
     DIVIDEND_FACTOR_TOLERANCE_BPS: float = Field(default=1.0, gt=0)
-    # Above this many tickers needing a rewrite in one run, none is rewritten.
-    DIVIDEND_REWRITE_MAX_TICKERS: int = Field(default=50, ge=0)
+    # Above this many tickers of one market needing a rewrite in one run, none of that market is
+    # rewritten. A market without a limit stays off: listing it is refused at startup.
+    DIVIDEND_REWRITE_MAX_TICKERS_IDX: int = Field(default=50, ge=0)
+    DIVIDEND_REWRITE_MAX_TICKERS_US: int = Field(default=50, ge=0)
+    DIVIDEND_REWRITE_MAX_TICKERS_SGX: int | None = Field(default=None, ge=0)
+    DIVIDEND_REWRITE_MAX_TICKERS_HKEX: int | None = Field(default=None, ge=0)
+    DIVIDEND_REWRITE_MAX_TICKERS_KLSE: int | None = Field(default=None, ge=0)
+    DIVIDEND_REWRITE_MAX_TICKERS_TSE: int | None = Field(default=None, ge=0)
     # Worker processes of `python -m app.rescale repair` (CT 202: about 400 MiB each).
     DIVIDEND_REPAIR_WORKERS: int = Field(default=2, ge=1)
     # Macro and cross-asset series (#143): first-sync start and revision window.
@@ -174,6 +183,31 @@ class Settings(BaseSettings):
     MACD_SLOW: int = 26
     MACD_SIGNAL: int = 9
 
+    @model_validator(mode="after")
+    def _check_rewrite_markets(self) -> Self:
+        from app.markets import REWRITE_MARKETS
+
+        markets = list(dict.fromkeys(m.strip().upper() for m in self.DIVIDEND_REWRITE_MARKETS))
+        for market in markets:
+            if market not in REWRITE_MARKETS:
+                raise ValueError(
+                    f"unknown market {market!r} in DIVIDEND_REWRITE_MARKETS; "
+                    f"known: {', '.join(REWRITE_MARKETS)}"
+                )
+            if getattr(self, f"DIVIDEND_REWRITE_MAX_TICKERS_{market}") is None:
+                raise ValueError(
+                    f"DIVIDEND_REWRITE_MARKETS lists {market}: "
+                    f"set DIVIDEND_REWRITE_MAX_TICKERS_{market} first"
+                )
+        self.DIVIDEND_REWRITE_MARKETS = markets
+        return self
+
+    def dividend_rewrite_limit(self, market: str) -> int | None:
+        """Tickers of ``market`` one run may rewrite; None when the market is not rewritten."""
+        if not self.DIVIDEND_REWRITE_ENABLED or market not in self.DIVIDEND_REWRITE_MARKETS:
+            return None
+        return getattr(self, f"DIVIDEND_REWRITE_MAX_TICKERS_{market}", None)
+
     @field_validator("ALERT_WEBHOOK_ALLOWED_TARGETS")
     @classmethod
     def _exact_targets_only(cls, value: list[str]) -> list[str]:
@@ -195,6 +229,7 @@ class Settings(BaseSettings):
         "ACTIVE_EXCHANGES",
         "MA_WINDOWS",
         "ALERT_WEBHOOK_ALLOWED_TARGETS",
+        "DIVIDEND_REWRITE_MARKETS",
         mode="before",
     )
     @classmethod

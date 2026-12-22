@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import Table, delete, select, update
+from sqlalchemy import ColumnElement, Table, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.markets import resolve_fee_profile
+from app.markets import market_code, resolve_fee_profile
+from app.models.index import Index
 from app.models.price import DailyPrice
 from app.models.price_rescale import PriceRescale, PriceRescaleReport
 from app.models.signal import SignalEvent, SignalOutcome
-from app.models.ticker import Ticker
+from app.models.ticker import Ticker, in_index
 from app.rescale.core import Plan, Problem, Rescale, differs, plan_daily
 
 if TYPE_CHECKING:
@@ -84,18 +86,71 @@ class Applied:
     pending_outcomes: int = 0  # pending before the regrade, on signals dated before the ex-date
 
 
-def scale_prices(value: Any, factor: float) -> Any:
-    """Copy of a geometry/context value with the price-valued numbers multiplied."""
+def scale_prices(value: Any, factor: float, keep: Collection[float] = ()) -> Any:
+    """Copy of a geometry/context value with the price-valued numbers multiplied.
+
+    Numbers in ``keep`` are left as they are.
+    """
     if isinstance(value, dict):
         return {
-            key: item * factor
+            key: (item if item in keep else item * factor)
             if key in PRICE_KEYS and isinstance(item, (int, float)) and not isinstance(item, bool)
-            else scale_prices(item, factor)
+            else scale_prices(item, factor, keep)
             for key, item in value.items()
         }
     if isinstance(value, list):
-        return [scale_prices(item, factor) for item in value]
+        return [scale_prices(item, factor, keep) for item in value]
     return value
+
+
+def early_signal_filter(
+    ex_date: Any, ticker_id: Any, before: Any
+) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """Signals created after the ex-date bar was stored but before the older bars were rescaled.
+
+    Yahoo rescales US history one run after the ex-date (#372), so the scan in between saw the
+    dividend as a price drop (#381). ``prices.created_at`` is when a bar was first stored (later
+    upserts keep it), so this finds exactly those signals. When one sync stores the ex-date bar
+    and rescales the older ones (IDX), no signal can match. ``before`` is the rescale's time.
+    """
+    stored_at = (
+        select(DailyPrice.created_at)
+        .where(DailyPrice.ticker_id == ticker_id, DailyPrice.date >= ex_date)
+        .order_by(DailyPrice.date)
+        .limit(1)
+        .scalar_subquery()
+    )
+    return SignalEvent.created_at > stored_at, SignalEvent.created_at < before
+
+
+def early_signal_counts(db: Session, index_code: str | None = None) -> list[tuple[str, str, int]]:
+    """(market, detector, signals) of the early signals behind the daily rewrites; read-only.
+
+    A signal counts once, also when two rewrites match it. The one-time repair is left out: it
+    corrects old steps, for which the time Yahoo rescaled is not known.
+    """
+    query = (
+        select(SignalEvent.id, SignalEvent.detector_id, Ticker.exchange, Ticker.asset_class)
+        .join(Ticker, Ticker.id == SignalEvent.ticker_id)
+        .join(PriceRescale, PriceRescale.ticker_id == SignalEvent.ticker_id)
+        .where(
+            PriceRescale.source == "sync",
+            PriceRescale.undone_at.is_(None),
+            *early_signal_filter(
+                PriceRescale.ex_date, PriceRescale.ticker_id, PriceRescale.applied_at
+            ),
+        )
+        .distinct()
+    )
+    if index_code:
+        index = db.scalar(select(Index).where(Index.code == index_code.upper()))
+        if index is None:
+            raise ValueError(f"index {index_code} not found")
+        query = query.where(in_index(index.id, active_only=False))
+    counts = Counter(
+        (market_code(row.exchange, row.asset_class), row.detector_id) for row in db.execute(query)
+    )
+    return [(market, detector, n) for (market, detector), n in sorted(counts.items())]
 
 
 def logged_ex_dates(db: Session, ticker_id: int, *, include_undone: bool = True) -> set[date]:
@@ -225,6 +280,17 @@ def _scale_bars(
     return snapshot, closes
 
 
+def _signal_levels(event: SignalEvent) -> dict[str, Any]:
+    return {
+        "id": event.id,
+        "entry_price": event.entry_price,
+        "invalidation_level": event.invalidation_level,
+        "target_level": event.target_level,
+        "geometry": event.geometry,
+        "context": event.context,
+    }
+
+
 def _scale_signals(
     db: Session, ticker_id: int, item: Rescale, closes: dict[date, float]
 ) -> list[dict[str, Any]]:
@@ -243,16 +309,7 @@ def _scale_signals(
                 event.entry_price - close
             ):
                 continue
-        snapshot.append(
-            {
-                "id": event.id,
-                "entry_price": event.entry_price,
-                "invalidation_level": event.invalidation_level,
-                "target_level": event.target_level,
-                "geometry": event.geometry,
-                "context": event.context,
-            }
-        )
+        snapshot.append(_signal_levels(event))
         event.entry_price = event.entry_price * item.factor
         if event.invalidation_level is not None:
             event.invalidation_level = event.invalidation_level * item.factor
@@ -260,6 +317,59 @@ def _scale_signals(
             event.target_level = event.target_level * item.factor
         event.geometry = scale_prices(event.geometry, item.factor)
         event.context = scale_prices(event.context, item.factor)
+    db.flush()
+    return snapshot
+
+
+def _entry_anchored(event: SignalEvent) -> set[str]:
+    """Levels a detector sets as a distance from the entry price."""
+    if event.detector_id == "triangle":
+        return {"target_level"}  # entry + pattern height
+    if event.detector_id == "mean_reversion" or "atr_k" in (event.context or {}):
+        return {"invalidation_level"}  # entry - k * ATR (divergence 1.1.0 stores atr_k)
+    return set()
+
+
+def _scale_early_signals(db: Session, ticker_id: int, item: Rescale) -> list[dict[str, Any]]:
+    """Scale the levels of signals on or after the ex-date that were taken from older bars (#381).
+
+    The entry is the close of a bar that is not rescaled, so it stays. A level set as a distance
+    from the entry keeps its anchor and only the distance is scaled. A level equal to a price of
+    a bar on or after the ex-date is already on the new scale and stays.
+    """
+    events = db.scalars(
+        select(SignalEvent).where(
+            SignalEvent.ticker_id == ticker_id,
+            SignalEvent.signal_date >= item.ex_date,
+            *early_signal_filter(item.ex_date, ticker_id, func.now()),
+        )
+    ).all()
+    if not events:
+        return []
+    keep = {
+        float(value)
+        for row in db.execute(
+            select(DailyPrice.high, DailyPrice.low, DailyPrice.close).where(
+                DailyPrice.ticker_id == ticker_id, DailyPrice.date >= item.ex_date
+            )
+        ).all()
+        for value in row
+        if value is not None
+    }
+    snapshot = [_signal_levels(event) for event in events]
+    for event in events:
+        anchored = _entry_anchored(event)
+        for name in ("invalidation_level", "target_level"):
+            level = getattr(event, name)
+            if level is None:
+                continue
+            if name in anchored:
+                level = event.entry_price + (level - event.entry_price) * item.factor
+            elif level not in keep:
+                level = level * item.factor
+            setattr(event, name, level)
+        event.geometry = scale_prices(event.geometry, item.factor, keep)
+        event.context = scale_prices(event.context, item.factor, keep)
     db.flush()
     return snapshot
 
@@ -283,6 +393,8 @@ def apply_rescales(
     for item in rescales:
         bars, closes = _scale_bars(db, ticker_id, item, keep_set, kept_factor)
         signals = _scale_signals(db, ticker_id, item, closes)
+        if source == "sync":
+            signals += _scale_early_signals(db, ticker_id, item)
         log = PriceRescale(
             ticker_id=ticker_id,
             ex_date=item.ex_date,
@@ -351,7 +463,13 @@ def regrade(db: Session, ticker: Ticker, applied: Sequence[Applied]) -> None:
         rows = db.execute(
             select(SignalOutcome, SignalEvent)
             .join(SignalEvent, SignalEvent.id == SignalOutcome.event_id)
-            .where(SignalEvent.ticker_id == ticker.id, SignalEvent.signal_date < log.ex_date)
+            .where(
+                SignalEvent.ticker_id == ticker.id,
+                or_(
+                    SignalEvent.signal_date < log.ex_date,
+                    SignalEvent.id.in_([row["id"] for row in log.snapshot["signals"]]),
+                ),
+            )
         ).all()
         entry.pending_outcomes = sum(1 for outcome, _ in rows if outcome.status == "pending")
         snapshot: list[dict[str, Any]] = []

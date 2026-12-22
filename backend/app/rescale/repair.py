@@ -42,6 +42,9 @@ from app.tools.yfinance import download_stock_data, fetch_actions
 
 logger = logging.getLogger(__name__)
 
+# Tickers one repair may rewrite, over all selected markets, unless --max-tickers is given.
+DEFAULT_MAX_TICKERS = 50
+
 
 class RepairError(RuntimeError):
     """The command cannot run; nothing was written."""
@@ -259,7 +262,7 @@ def run_repair(
 ) -> list[TickerResult]:
     """Repair the selected tickers. Without ``options.write`` nothing is stored."""
     workers = workers or settings.DIVIDEND_REPAIR_WORKERS
-    limit = settings.DIVIDEND_REWRITE_MAX_TICKERS if max_tickers is None else max_tickers
+    limit = DEFAULT_MAX_TICKERS if max_tickers is None else max_tickers
     kwargs = {"fetch_bars": fetch_bars, "actions": actions, "now": now()}
     with session_factory() as db:
         ticker_ids = select_tickers(db, index_code, symbols)

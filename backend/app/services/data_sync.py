@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
-from app.markets import US_EXCHANGES
+from app.markets import US_EXCHANGES, rewrite_market
 from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.key_metric import KeyMetric
@@ -408,7 +408,9 @@ class DataSyncService:
         listing_today: date,
     ) -> list[Applied]:
         """Scale the older bars by a new dividend's factor, before the window is upserted."""
-        if not settings.DIVIDEND_REWRITE_ENABLED or last_stored is None:
+        market = rewrite_market(ticker.exchange)
+        limit = settings.dividend_rewrite_limit(market)
+        if limit is None or last_stored is None:
             return []
         plan: Plan = plan_for_sync(
             self.db,
@@ -426,7 +428,7 @@ class DataSyncService:
         if self.rewrite_mode == "defer":
             raise RewriteDeferredError(ticker.symbol)
         if self.rewrite_mode == "report":
-            detail = f"more than {settings.DIVIDEND_REWRITE_MAX_TICKERS} tickers in one run"
+            detail = f"more than {limit} {market} tickers in one run"
             record_report(
                 self.db, ticker.id, Problem("over_limit", plan.rescales[0].ex_date, detail)
             )

@@ -6,6 +6,7 @@ from app.models.index import Index
 from app.models.indicator import TechnicalIndicator
 from app.models.journal import JournalTrade
 from app.models.key_metric import KeyMetric
+from app.models.late_date_fix import SignalLateDateFix
 from app.models.macro import MacroObservation, MacroSeries
 from app.models.price import DailyPrice, SyncStatus
 from app.models.price_correction import PriceCorrectionStatus
@@ -48,6 +49,7 @@ __all__ = [
     "SyncJob",
     "TechnicalIndicator",
     "SignalEvent",
+    "SignalLateDateFix",
     "SignalOutcome",
     "SignalBucketStats",
     "SignalMarketRating",

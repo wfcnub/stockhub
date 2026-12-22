@@ -132,6 +132,15 @@ def market_code(exchange: str | None, asset_class: str | None = "equity") -> str
     return ex
 
 
+REWRITE_MARKETS: Final[tuple[str, ...]] = ("IDX", "US", "SGX", "HKEX", "KLSE", "TSE")
+
+
+def rewrite_market(exchange: str | None) -> str:
+    """Market whose dividend-rewrite switch and limit apply (#381). US ETFs count as ``US``."""
+    ex = (exchange or "IDX").strip().upper()
+    return "US" if ex in US_EXCHANGES else ex
+
+
 MARKET_LABELS: Final[Mapping[str, str]] = {
     "US_EQ": "US stocks",
     "US_ETF": "US ETFs",

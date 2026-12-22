@@ -27,7 +27,7 @@ from app.models import (
 from app.rescale.__main__ import format_results, main
 from app.rescale.core import MAX_STEP_BARS, Problem, dividend_factors, plan_daily, solve
 from app.rescale.repair import Options, RepairError, run_repair, run_undo
-from app.rescale.service import record_report
+from app.rescale.service import early_signal_counts, record_report
 from app.services.data_sync import DataSyncService
 from app.sync.runner import run_job
 from tests.test_price_corrections import _make_jci_ticker
@@ -121,6 +121,7 @@ def db(factory: sessionmaker[Session]) -> Iterator[Session]:
 @pytest.fixture(autouse=True)
 def switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "DIVIDEND_REWRITE_ENABLED", True)
+    monkeypatch.setattr(settings, "DIVIDEND_REWRITE_MARKETS", ["IDX", "US"])
     monkeypatch.setattr(settings, "SYNC_COMPANY_INFO", False)
 
 
@@ -546,7 +547,7 @@ def test_sync_job_ticker_limit(
     limit: int,
     rewritten: int,
 ) -> None:
-    monkeypatch.setattr(settings, "DIVIDEND_REWRITE_MAX_TICKERS", limit)
+    monkeypatch.setattr(settings, "DIVIDEND_REWRITE_MAX_TICKERS_IDX", limit)
     for symbol in ("AAA", "BBB"):
         load(db, symbol, adjusted([], day(12, 14)))
     feed = Feed(adjusted([DIV], day(12, 16)), [DIV])
@@ -569,8 +570,194 @@ def test_sync_job_ticker_limit(
     assert (outcome.processed, outcome.failed, outcome.status) == (2, 0, "completed")
     db.expire_all()
     assert len(db.scalars(select(PriceRescale)).all()) == rewritten
-    reports = db.scalars(select(PriceRescaleReport.reason)).all()
-    assert reports == ["over_limit"] * (2 - rewritten)
+    reports = db.execute(select(PriceRescaleReport.reason, PriceRescaleReport.detail)).all()
+    assert reports == [("over_limit", "more than 1 IDX tickers in one run")] * (2 - rewritten)
+
+
+def _run_mixed_job(
+    db: Session, factory: sessionmaker[Session], markets: dict[str, tuple[str, str]]
+) -> tuple[set[str], set[str]]:
+    """One job over tickers of several markets; (rewritten, reported) symbols."""
+    for symbol, (exchange, asset_class) in markets.items():
+        ticker = load(db, symbol, adjusted([], day(12, 14)))
+        ticker.exchange, ticker.asset_class = exchange, asset_class
+        db.commit()
+    feed = Feed(adjusted([DIV], day(12, 16)), [DIV])
+
+    def service(session: Session) -> DataSyncService:
+        return DataSyncService(
+            session,
+            fetch_bars=feed.bars,
+            fetch_actions_fn=feed.actions,
+            now=lambda: at(day(12, 16)),
+        )
+
+    outcome = run_job(
+        factory, index_code="JCI", skip_ticker_list=True, service_factory=service, batch_size=1
+    )
+    assert (outcome.processed, outcome.failed, outcome.status) == (len(markets), 0, "completed")
+    db.expire_all()
+
+    def symbols(model) -> set[str]:
+        return set(db.scalars(select(Ticker.symbol).join(model, model.ticker_id == Ticker.id)))
+
+    return symbols(PriceRescale), symbols(PriceRescaleReport)
+
+
+MIXED = {
+    "AAA": ("IDX", "equity"),
+    "BBB": ("NASDAQ", "equity"),
+    "CCC": ("NYSEARCA", "etf"),
+    "DDD": ("SGX", "equity"),
+}
+
+
+def test_only_the_market_over_its_limit_is_held(
+    db: Session, factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """US stocks and ETFs count together; IDX is still rewritten; SGX is not listed."""
+    monkeypatch.setattr(settings, "DIVIDEND_REWRITE_MAX_TICKERS_IDX", 1)
+    monkeypatch.setattr(settings, "DIVIDEND_REWRITE_MAX_TICKERS_US", 1)
+    rewritten, reported = _run_mixed_job(db, factory, MIXED)
+    assert (rewritten, reported) == ({"AAA"}, {"BBB", "CCC"})
+    for symbol in ("BBB", "CCC", "DDD"):
+        ticker = db.scalars(select(Ticker).where(Ticker.symbol == symbol)).one()
+        assert closes_of(db, ticker)[DAYS[0]] == RAW[DAYS[0]]
+    details = set(db.scalars(select(PriceRescaleReport.detail)))
+    assert details == {"more than 1 US tickers in one run"}
+
+
+@pytest.mark.parametrize("markets, want", [([], set()), (["US"], {"BBB", "CCC"})])
+def test_a_market_not_listed_is_never_rewritten(
+    db: Session,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    markets: list[str],
+    want: set[str],
+) -> None:
+    monkeypatch.setattr(settings, "DIVIDEND_REWRITE_MARKETS", markets)
+    assert _run_mixed_job(db, factory, MIXED) == (want, set())
+
+
+def _early_signal_setup(db: Session) -> tuple[Ticker, dict[str, SignalEvent]]:
+    """US timing: the ex-date bar is stored and scanned while the older bars are still raw."""
+    ticker = load(db, "DPZ", adjusted([], day(12, 14)))
+    ticker.exchange = "NYSE"
+    db.commit()
+    events = {"before": add_signal(db, ticker, day(12, 1), RAW[day(12, 1)])}
+    ex_date = DIV[0]
+    sync(db, ticker, Feed({d: c for d, c in RAW.items() if d <= ex_date}, [DIV]), ex_date)
+    assert not db.scalars(select(PriceRescale)).all()
+    close = RAW[ex_date]
+    old_low, new_low = RAW[day(12, 9)] * 0.98, close * 0.98
+
+    def early(detector: str, on: date, **levels) -> SignalEvent:
+        event = SignalEvent(
+            ticker_id=ticker.id,
+            detector_id=detector,
+            detector_version="1.0.0",
+            params_hash="x",
+            dedup_key=on.isoformat(),
+            signal_date=on,
+            direction="bullish",
+            sub_type="t",
+            entry_price=RAW[on],
+            **{"target_level": None, "geometry": {}, "context": {}, **levels},
+        )
+        db.add(event)
+        db.commit()
+        return event
+
+    events["old_low"] = early(
+        "divergence",
+        ex_date,
+        invalidation_level=old_low,
+        geometry={"p1": {"price": old_low, "rsi": 30.0}, "p2": {"price": new_low}},
+    )
+    events["new_low"] = early("rs_breakout", ex_date, invalidation_level=new_low)
+    events["atr_stop"] = early(
+        "mean_reversion",
+        ex_date,
+        invalidation_level=close - 6.0,
+        target_level=350.0,
+        context={"z": -2.1, "atr": 4.0},
+    )
+    events["triangle"] = early(
+        "triangle", ex_date, invalidation_level=340.0, target_level=close + 20.0
+    )
+    events["rescanned"] = early("triangle", day(12, 8), invalidation_level=340.0)
+    db.add(
+        SignalOutcome(event_id=events["old_low"].id, horizon_bars=5, status="pending", fee_bps=70.0)
+    )
+    db.commit()
+    return ticker, events
+
+
+def test_signals_scanned_before_the_rescale_are_found_and_scaled(
+    db: Session,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ticker, events = _early_signal_setup(db)
+    before = state(db, ticker)
+    ids = {name: event.id for name, event in events.items()}
+    created = {e.id: e.created_at for e in events.values()}
+    close, old_low = RAW[DIV[0]], RAW[day(12, 9)] * 0.98
+
+    sync(db, ticker, Feed(adjusted([DIV], day(12, 16)), [DIV]), day(12, 16))
+    # Found by a scan after the rewrite: not one of them.
+    late = add_signal(db, ticker, day(12, 16), RAW[day(12, 16)])
+    db.expire_all()
+    row = {name: db.get(SignalEvent, i) for name, i in ids.items()}
+    assert {e.id: e.created_at for e in row.values()} == created
+
+    for name in ("old_low", "new_low", "atr_stop", "triangle"):
+        assert row[name].entry_price == close  # the ex-date bar itself is not rescaled
+    assert row["old_low"].invalidation_level == pytest.approx(old_low * FACTOR)
+    assert row["old_low"].geometry["p1"] == {"price": pytest.approx(old_low * FACTOR), "rsi": 30.0}
+    assert row["old_low"].geometry["p2"]["price"] == close * 0.98
+    assert row["new_low"].invalidation_level == close * 0.98
+    assert row["atr_stop"].invalidation_level == pytest.approx(close - 6.0 * FACTOR)
+    assert row["atr_stop"].target_level == pytest.approx(350.0 * FACTOR)
+    assert row["atr_stop"].context == {"z": -2.1, "atr": pytest.approx(4.0 * FACTOR)}
+    assert row["triangle"].invalidation_level == pytest.approx(340.0 * FACTOR)
+    assert row["triangle"].target_level == pytest.approx(close + 20.0 * FACTOR)
+    assert row["rescanned"].entry_price == pytest.approx(RAW[day(12, 8)] * FACTOR)
+    assert row["before"].entry_price == pytest.approx(RAW[day(12, 1)] * FACTOR)
+    assert db.get(SignalEvent, late.id).entry_price == RAW[day(12, 16)]
+
+    want = [
+        ("US_EQ", "divergence", 1),
+        ("US_EQ", "mean_reversion", 1),
+        ("US_EQ", "rs_breakout", 1),
+        ("US_EQ", "triangle", 2),
+    ]
+    assert early_signal_counts(db) == want == early_signal_counts(db, "JCI")
+    monkeypatch.setattr("app.db.database.SessionLocal", factory)
+    assert main(["early-signals"]) == 0
+    out = capsys.readouterr().out
+    assert "US_EQ triangle 2" in out and "total: 5" in out
+    assert main(["early-signals", "--index", "NOPE"]) == 1
+
+    db.delete(db.get(SignalEvent, late.id))
+    db.commit()
+    run_undo(factory, db.scalars(select(PriceRescale.id)).one())
+    assert state(db, ticker)[2:] == before[2:]
+    assert early_signal_counts(db) == []
+
+
+def test_no_early_signals_when_one_sync_stores_and_rescales(db: Session) -> None:
+    """IDX timing: the scan never sees the ex-date bar next to old-scale bars."""
+    ticker = load(db, "DPZ", adjusted([], day(12, 14)))
+    add_signal(db, ticker, day(12, 10), RAW[day(12, 10)])
+    sync(db, ticker, Feed(adjusted([DIV], DIV[0]), [DIV]), DIV[0])
+    event = add_signal(db, ticker, DIV[0], RAW[DIV[0]])
+    sync(db, ticker, Feed(adjusted([DIV], day(12, 16)), [DIV]), day(12, 16))
+    assert len(db.scalars(select(PriceRescale)).all()) == 1
+    assert early_signal_counts(db) == []
+    db.expire_all()
+    assert db.get(SignalEvent, event.id).entry_price == RAW[DIV[0]]
 
 
 @pytest.mark.parametrize(
