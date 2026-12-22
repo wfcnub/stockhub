@@ -873,3 +873,33 @@ export class SignalLevelsPrimitive implements ISeriesPrimitive<Time> {
     return [this.view];
   }
 }
+
+export const CURRENT_LISTINGS_ONLY_NOTE = 'Current listings only';
+export const CURRENT_LISTINGS_ONLY_HINT =
+  'No stock that has left the market is in this track record yet, so it may look better than it was.';
+
+/**
+ * Coverage line of a track record (#355): inactive (departed) stocks it includes and open signals closed provisionally
+ * because the stock stopped trading. `null` counts mean "not rebuilt yet" and show nothing. Information only.
+ */
+export function describeTrackRecordCoverage(counts: { inactive?: number | null; provisional?: number | null }): {
+  note: string | null;
+  text: string | null;
+} {
+  const inactive = typeof counts.inactive === 'number' && Number.isFinite(counts.inactive) ? counts.inactive : null;
+  const provisional =
+    typeof counts.provisional === 'number' && Number.isFinite(counts.provisional) ? counts.provisional : null;
+  const parts: string[] = [];
+  if (inactive !== null && inactive > 0) {
+    parts.push(`Includes ${formatStatCount(inactive)} departed ${inactive === 1 ? 'stock' : 'stocks'}`);
+  }
+  if (provisional !== null && provisional > 0) {
+    parts.push(
+      `${formatStatCount(provisional)} open ${provisional === 1 ? 'signal' : 'signals'} closed provisionally because the stock stopped trading`,
+    );
+  }
+  return {
+    note: inactive === 0 ? CURRENT_LISTINGS_ONLY_NOTE : null,
+    text: parts.length > 0 ? parts.join('; ') : null,
+  };
+}
