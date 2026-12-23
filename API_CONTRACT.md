@@ -1,4 +1,4 @@
-# StockHub API Contract (v1.36.0)
+# StockHub API Contract (v1.36.1)
 
 > **Source of Truth** - This document defines the API contract. Backend must implement these endpoints. Frontend must consume these endpoints.
 
@@ -592,7 +592,7 @@ Returns divergence events for chart overlays for a single ticker.
   - `BULLISH_AGGRESSIVE`: fresh pivots (0-1 right bars), both anchors are strict RSI swing lows.
   - `BULLISH_EMERGING`: relaxed p1 rule (allows one RSI bar in left window to be slightly lower), detects forming divergences earlier.
 - **Timestamps (no look-ahead):** `trough_timestamp` is the `p2` bar, while `confirmation_timestamp` and `signal_timestamp` are stamped at the confirming bar (`p2 + confirmation_degree`) so signals are never dated before the bars needed to confirm them.
-- All three strategy types (confirmed, aggressive, emerging) are invalidated when any later candle prints `low < invalidation_level`.
+- All three strategy types (confirmed, aggressive, emerging) are invalidated when the signal bar itself closes below the level (`close < invalidation_level`) or any later candle prints `low < invalidation_level`.
 - For confirmed events, the invalidation level is `p1.low` (the first low; product decision 2026-12-08, #72). For aggressive and emerging events, it is `p2.close`.
 - `/screener/divergences` and `/charts/{ticker_symbol}/divergences` exclude invalidated events by default; set `include_invalidated=true` for audit mode.
 
@@ -1955,6 +1955,7 @@ Keep API status contract stable: normalize legacy DB status `running` to `in_pro
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.36.1 | 2026-12-23 | No shape change (#72): `/charts/{ticker_symbol}/divergences` and `/screener/divergences` now also mark an event invalidated when its signal bar closes below `invalidation_level`. Before, only later candles counted, so a new signal could be listed as valid below its own level. The levels, stored signals and ratings are unchanged. |
 | 1.36.0 | 2026-12-22 | Additive (#360): `GET /health/data` gets the check `jobs` (results of the scheduled server jobs) and every check gets the field `jobs`, `null` on the other checks. The check is left out while `JOB_STATUS_DIR` is not set. |
 | 1.35.3 | 2026-12-22 | CLI only (#380): `python -m app.health check` also prints `cleared_rewrite_snapshots`. No endpoint changes. |
 | 1.35.2 | 2026-12-22 | No shape change (#381): the `dividend_rewrites` data-health check now reports tickers held by a limit per market, not per run over all markets. |

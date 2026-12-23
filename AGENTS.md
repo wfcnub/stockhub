@@ -220,7 +220,7 @@ Run every model: `cd backend && uv run python ../scripts/check_fv_manifest.py --
 Known findings (`bug` label, current milestone; fix only in the assigned issue, pin with strict xfail until then): none currently open.
 
 Pin any new finding with `pytest.mark.xfail(strict=True, reason="#<issue>")` (or `KNOWN_FAILURES` in `backend/tests/test_schemathesis_api.py`): when the fix lands, its test starts passing, strict mode fails the run, and you remove the marker in the same PR. Property tests (Hypothesis) live in `test_divergence_properties.py` and `test_triangle_properties.py`; the default profile is small and derandomized, `HYPOTHESIS_PROFILE=explore uv run pytest tests/test_*_properties.py` runs 1000 examples per test and is worth a run after any detector change. The tests call the detectors without a database (`db=None`, `points=` / replaced `_fetch_prices`).
-- A confirmed regular divergence uses `p1.low` (the first low) as its invalidation level, which is above `p2.low`, so the bars right after the signal normally invalidate it. This is the intended rule (Aditya, 2026-12-08, #72); the tests pin it.
+- A confirmed regular divergence uses `p1.low` (the first low) as its invalidation level, which is above `p2.low`, so the signal bar's own close or the bars right after it normally invalidate it. This is the intended rule (Aditya, 2026-12-08, #72); the tests pin it. `_is_event_invalidated` only decides what the screener and the ticker endpoint show; stored signals are graded in `app/signals/grader.py`.
 
 ## 11) Agent Knowledge Hygiene
 
