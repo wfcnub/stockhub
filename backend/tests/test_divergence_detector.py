@@ -8,7 +8,10 @@ the bug is fixed the test passes unexpectedly and CI forces the marker (and this
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
+
+import pytest
 
 from app.services.divergence_detector import (
     ACTION_HINT_AGGRESSIVE,
@@ -191,13 +194,13 @@ def test_grade_is_oversold_at_rsi_30_inclusive() -> None:
     assert d._build_aggressive_event(points, 0, 1, "regular", 0)["grade"] == "neutral"
 
 
-def test_invalidation_is_strictly_below_the_level_and_only_after_the_signal() -> None:
+def test_invalidation_is_strictly_below_the_level_and_not_before_the_signal() -> None:
     d = divergence_detector()
     base = regular_series(1)  # aggressive event, invalidation level = p2.close = 86
     event = only(d.detect_for_ticker(0, points=base), AGGRESSIVE)
     level = event["invalidation_level"]
     assert level == 86.0
-    # p2's own low (85) is below the level but is not after the signal; bar 23's low equals it
+    # p2's own low (85) is below the level but before the signal; the signal bar closes at 87
     assert not d._is_event_invalidated(base, event)
 
     def after(low: float):
@@ -212,18 +215,37 @@ def test_invalidation_is_strictly_below_the_level_and_only_after_the_signal() ->
 
 
 def test_confirmed_regular_event_is_invalidated_by_bars_that_stay_below_p1_low() -> None:
-    # Characterization of API_CONTRACT "confirmed: invalidation_level = p1.low". For a REGULAR
-    # divergence p2.low < p1.low, so any bar after the confirming bar that stays below p1.low
-    # invalidates it. Flagged to the lead (#72); pinned, not a known bug.
+    # Characterization of API_CONTRACT "confirmed: invalidation_level = p1.low" (#72). For a
+    # REGULAR divergence p2.low < p1.low, so the level can be above the price from the start.
     d = divergence_detector()
     points = regular_series(3)
     event = only(d.detect_for_ticker(0, points=points), CONFIRMED)
     assert event["invalidation_level"] == 90.0
-    # On the confirming bar itself there are no subsequent bars yet.
-    assert not d._is_event_invalidated(points, event)
-    # The next bar (low 89 < p1.low 90) invalidates it immediately.
-    next_bar = make_points([p.low for p in points] + [89.0], [p.rsi for p in points] + [40.0])
-    assert d._is_event_invalidated(next_bar, event)
+    # The signal bar itself closes at 89, below p1.low: never listed as valid.
+    assert d._is_event_invalidated(points, event)
+    # With a signal bar that closes above the level, the next bar (low 89) invalidates it.
+    recovered = [*points[:-1], replace(points[-1], close=91.0)]
+    assert not d._is_event_invalidated(recovered, event)
+    next_bar = replace(points[-1], date=date.fromordinal(points[-1].date.toordinal() + 1), low=89.0)
+    assert d._is_event_invalidated([*recovered, next_bar], event)
+
+
+@pytest.mark.parametrize("strategy", [CONFIRMED, AGGRESSIVE, EMERGING])
+def test_signal_bar_counts_by_its_close_not_its_low(strategy: str) -> None:
+    d = divergence_detector()
+    points = regular_series(3)
+    event = {
+        "strategy_type": strategy,
+        "invalidation_level": 90.0,
+        "signal_timestamp": ts(points[-1].date),
+    }
+
+    def signal_bar(low: float, close: float):
+        return [*points[:-1], replace(points[-1], low=low, close=close)]
+
+    assert d._is_event_invalidated(signal_bar(88.0, 89.99), event)
+    assert not d._is_event_invalidated(signal_bar(88.0, 90.0), event)  # equal is not below
+    assert not d._is_event_invalidated(signal_bar(1.0, 95.0), event)  # a wick on the signal bar
 
 
 def test_events_sort_by_stamp_then_strategy_priority() -> None:

@@ -572,6 +572,10 @@ class DivergenceDetectorService:
         points: List[PriceRsiPoint],
         event: Dict[str, object],
     ) -> bool:
+        """Display check of the screener and the ticker endpoint; stored signals never use it.
+
+        True when the signal bar itself closed below the level, or a later bar's low is below it.
+        """
         strategy = str(event.get("strategy_type"))
         if strategy not in (STRATEGY_AGGRESSIVE, STRATEGY_EMERGING, STRATEGY_CONFIRMED):
             return False
@@ -586,9 +590,12 @@ class DivergenceDetectorService:
         signal_timestamp = as_int(signal_timestamp_raw)
 
         for point in points:
-            if self._to_unix_seconds(point.date) <= signal_timestamp:
+            timestamp = self._to_unix_seconds(point.date)
+            if timestamp < signal_timestamp:
                 continue
-            if point.low < invalidation_level:
+            # The signal is known at its bar's close, so only the close counts on that bar.
+            price = point.close if timestamp == signal_timestamp else point.low
+            if price < invalidation_level:
                 return True
 
         return False

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.models import Index, Ticker
 from app.routers.market_filters import MarketFilter
 from app.services.divergence_detector import DivergenceDetectorService
 from app.services.triangle_detector import TriangleDetectorService
+from tests.detector_helpers import regular_series
 
 FUND = "/api/v1/screener/fundamentals"
 DIV = "/api/v1/screener/divergences"
@@ -147,6 +149,31 @@ def test_divergence_service_filters_tickers(
     assert by_symbol["SPY"]["asset_class"] == "etf"
     assert by_symbol["AAPL"]["currency"] == "USD"
     assert len(svc.detect_recent_market_divergences()) == 4
+
+
+@pytest.mark.parametrize(("signal_close", "valid"), [(89.0, False), (91.0, True)])
+def test_signal_that_closes_below_its_level_is_not_listed_as_valid(
+    client: TestClient,
+    seeded: None,
+    monkeypatch: pytest.MonkeyPatch,
+    signal_close: float,
+    valid: bool,
+) -> None:
+    # Confirmed regular divergence, level 90 (p1.low), signal on the newest bar (today).
+    points = regular_series(3)
+    shift = datetime.now(timezone.utc).date() - points[-1].date
+    points = [replace(p, date=p.date + shift) for p in points]
+    points[-1] = replace(points[-1], close=signal_close)
+    monkeypatch.setattr(
+        DivergenceDetectorService, "_fetch_joined_price_rsi", lambda *_a, **_k: points
+    )
+
+    for url, key in ((DIV, "results"), ("/api/v1/charts/BBCA/divergences", "events")):
+        params = {"include_invalidated": True}
+        rows = client.get(url, params=params).json()[key]
+        assert rows and all(r["invalidation_level"] == 90.0 for r in rows)
+        assert {r["is_invalidated"] for r in rows} == {not valid}
+        assert bool(client.get(url).json()[key]) is valid
 
 
 def test_triangle_service_filters_tickers(
